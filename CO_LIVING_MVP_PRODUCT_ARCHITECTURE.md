@@ -1,0 +1,1168 @@
+# Co-living MVP 제품·프론트·예약 아키텍처
+
+> 문서 상태: MVP 1차 기준  
+> 작성일: 2026-07-28  
+> 기준 자료: Notion `재설계 DB`, `design-md/airbnb`, 맹그로브·아일라·이지램스 참고 방향
+
+---
+
+## 1. 문서 목적
+
+이 문서는 Co-living 서비스를 웹앱으로 먼저 구축하고 향후 모바일 앱으로 확장하기 위한 MVP 기준 문서다.
+
+이번 MVP의 중심은 다음 두 제품이다.
+
+1. 사용자가 건물과 객실 상품을 탐색하고 견적을 확인한 뒤 예약하는 공개 웹
+2. 관리자가 건물, 객실 상품 구조, 실제 호실, 가격, 재고와 예약을 관리하는 관리자 웹
+
+핵심 제품 원칙은 다음과 같다.
+
+> 관리자는 `RoomType`이라는 객실 상품 템플릿을 커스텀하고, `Room`은 해당 템플릿을 상속받는 실제 예약 재고로 관리한다.
+
+MVP에서 관리자가 커스텀하는 것은 DB 컬럼이나 자유로운 화면 자체가 아니라 다음 항목이다.
+
+- 객실 타입의 기본 정보
+- 침실·욕실·주방·거실 등 공간 구성
+- 전용 공간과 공용 공간 구분
+- 가구와 시설
+- 객실 사진과 평면도
+- 공개 페이지에 노출되는 콘텐츠 순서
+- 연결되는 실제 호실
+- 요금제와 숙박 규칙
+
+---
+
+## 2. 주요 용어
+
+| 용어 | 의미 |
+|---|---|
+| Building | 사용자에게 공개되는 건물 또는 지점 |
+| RoomType | 사용자가 보고 선택하는 객실 상품 템플릿 |
+| Room | 예약 시 실제 배정되는 물리적 호실 |
+| RatePlan | 객실 타입에 적용되는 기본 가격 |
+| StayRule | 최소 숙박, 최대 숙박, 장기 체류 할인 등의 규칙 |
+| CalendarDay | 특정 날짜의 가격 또는 판매중지 예외 |
+| ScheduleBlock | 특정 Room을 일정 기간 사용할 수 없게 하는 홀드·예약·정비 블록 |
+| Quote | 날짜·인원·요금규칙을 반영한 만료형 견적 |
+| Hold | 예약 진행 중 실제 Room 하나를 일정 시간 임시 확보한 상태 |
+| Reservation | 고객에게 확정되거나 진행 중인 예약 |
+
+---
+
+## 3. 서비스 접근과 역할
+
+서비스는 하나의 브랜드와 도메인 안에서 운영하지만 공개 사용자 영역과 관리자 영역은 서로 다른 화면 구조를 사용한다.
+
+```text
+flexible-stay.com/            공개 메인
+flexible-stay.com/stays/...   건물·객실 검색과 상세
+flexible-stay.com/book/...    예약
+flexible-stay.com/login       로그인
+flexible-stay.com/admin/...   관리자 전용
+```
+
+### 3.1 비로그인 사용자
+
+비로그인 사용자도 다음 내용을 모두 확인할 수 있다.
+
+- 메인 페이지
+- 지역·입주일·퇴실일·인원 검색
+- 건물 목록과 건물 상세
+- RoomType별 객실 구조
+- 객실 사진·평면도·가구·시설
+- 예상 가격
+- 선택 날짜의 예약 가능 여부
+
+로그인 또는 본인정보 입력은 `예약하기` 이후에 요구한다.
+
+### 3.2 일반 사용자
+
+일반 사용자는 다음 작업을 할 수 있다.
+
+- 예약자 정보 입력
+- 예약 확정
+- 예약 완료 확인
+- 향후 내 예약 조회 및 취소
+
+MVP에서 회원 시스템을 최소화한다면 이메일·휴대폰 인증 기반의 비회원 예약을 우선 적용할 수 있다.
+
+### 3.3 관리자
+
+관리자 로그인 후에는 공개 웹이 아니라 관리자 App Shell로 이동한다.
+
+```text
+/login
+→ 서버에서 역할 확인
+→ ADMIN 또는 MANAGER
+→ /admin/dashboard
+```
+
+역할별 기본 이동:
+
+| 역할 | 로그인 후 이동 |
+|---|---|
+| GUEST | 진행 중이던 예약 또는 `/account/bookings` |
+| MANAGER | 담당 건물 기준 `/admin/dashboard` |
+| ADMIN | 전체 건물 기준 `/admin/dashboard` |
+
+관리자 메뉴를 숨기는 것만으로 권한을 처리하지 않는다. 모든 관리자 API에서 사용자 역할과 Organization/Building 소유권을 서버가 검사해야 한다.
+
+### 3.4 역할별 전체 흐름
+
+```mermaid
+flowchart TD
+    Main["메인 페이지<br/>누구나 접근 가능"]
+
+    Main --> Search["지역 · 날짜 · 인원 검색"]
+    Search --> List["RoomType 검색 결과"]
+    List --> Detail["건물 · 객실 상세"]
+    Detail --> Quote["가격 · 예약 가능 여부 확인"]
+
+    Quote --> Book["예약하기"]
+    Book --> LoginCheck{"로그인 또는 예약자 정보 존재?"}
+
+    LoginCheck -- 없음 --> Login["로그인 · 휴대폰/이메일 인증"]
+    LoginCheck -- 있음 --> Booking["예약 정보 입력"]
+    Login --> Booking
+    Booking --> Complete["예약 완료"]
+
+    Main --> AdminLogin["관리자 로그인"]
+    AdminLogin --> RoleCheck{"관리자 권한 확인"}
+    RoleCheck -- 관리자 --> Dashboard["관리자 Dashboard"]
+    RoleCheck -- 권한 없음 --> Denied["접근 제한"]
+```
+
+---
+
+## 4. 전체 시스템 아키텍처
+
+MVP는 단일 PostgreSQL을 사용하는 모듈러 모놀리스로 구성한다.
+
+마이크로서비스, 이벤트 버스, 별도의 가격 서비스·재고 서비스는 현재 MVP 범위에 필요하지 않다. 코드 내부의 모듈 경계만 명확히 나누고 하나의 API 서버로 배포한다.
+
+```mermaid
+flowchart TB
+    subgraph Channel["사용 채널"]
+        Public["사용자 웹<br/>검색 · 상세 · 견적 · 예약"]
+        Admin["관리자 웹<br/>객실 빌더 · 가격 · 재고 · 예약관리"]
+        Mobile["향후 모바일 앱"]
+    end
+
+    subgraph Shared["프론트 공유 영역"]
+        Tokens["design-md 기반<br/>디자인 토큰"]
+        Domain["Building · RoomType · Quote<br/>Reservation 타입"]
+        Schema["RoomType Builder Schema<br/>검증 · 렌더링 규칙"]
+        Client["API Client"]
+    end
+
+    Gateway["API v1 / BFF"]
+
+    subgraph Backend["MVP API 서버 · 모듈러 모놀리스"]
+        Auth["인증 · Organization"]
+        Catalog["Catalog Builder<br/>Building · RoomType · Room"]
+        Publish["검증 · 미리보기 · 게시"]
+        Pricing["가격 · 견적"]
+        Inventory["가용성 · Hold · Block"]
+        Booking["Guest · Reservation"]
+        Audit["Activity Log"]
+    end
+
+    DB[("PostgreSQL")]
+    Storage[("이미지 스토리지 · CDN")]
+    Worker["Background Worker<br/>홀드 만료 · 상태 정리"]
+
+    Public --> Gateway
+    Admin --> Gateway
+    Mobile -. 향후 연결 .-> Gateway
+
+    Tokens -. 공유 .-> Public
+    Tokens -. 공유 .-> Admin
+    Domain -. 공유 .-> Public
+    Domain -. 공유 .-> Admin
+    Schema -. 공유 .-> Public
+    Schema -. 공유 .-> Admin
+    Client -. 공유 .-> Public
+    Client -. 공유 .-> Admin
+
+    Gateway --> Auth
+    Gateway --> Catalog
+    Gateway --> Publish
+    Gateway --> Pricing
+    Gateway --> Inventory
+    Gateway --> Booking
+    Gateway --> Audit
+
+    Catalog --> DB
+    Publish --> DB
+    Pricing --> DB
+    Inventory --> DB
+    Booking --> DB
+    Audit --> DB
+    Publish --> Storage
+    Worker --> DB
+```
+
+### 4.1 백엔드 모듈 책임
+
+| 모듈 | 주요 책임 | 주요 데이터 |
+|---|---|---|
+| Auth | 인증, 역할, Organization 권한 | Organization, OrganizationMember |
+| Catalog | 건물, 객실 타입, 실제 호실 | Building, RoomType, Room |
+| Publish | 입력 검증, 미리보기, 게시 | RoomType 공개 상태와 스냅샷 |
+| Pricing | 기본 요금, 날짜별 예외, 숙박 규칙 | RatePlan, StayRule, CalendarDay |
+| Inventory | 실제 Room 가용성, 홀드, 판매중지 | RoomScheduleBlock |
+| Booking | 게스트, 예약 생성과 상태 변경 | Guest, Reservation |
+| Billing | 금액 스냅샷과 결제 | ReservationCharge, Payment |
+| Audit | 관리자 변경 이력 | ActivityLog |
+
+MVP 구현은 `Auth`, `Catalog`, `Publish`, `Pricing`, `Inventory`, `Booking`, `Audit`에 집중한다.
+
+---
+
+## 5. 프론트엔드와 모바일 확장 구조
+
+권장 모노레포 구조:
+
+```text
+apps/
+├─ public-web/       사용자 공개 웹
+├─ admin-web/        관리자 웹
+└─ mobile/           향후 모바일 앱
+
+packages/
+├─ design-tokens/    색상, 타이포, 간격, radius
+├─ domain/           Building, RoomType, Quote, Reservation 타입
+├─ room-schema/      객실 구조 JSON Schema와 검증
+├─ api-client/       공통 API 호출
+├─ pricing-rules/    가격 명세와 표시 로직
+└─ ui/               공유 가능한 기본 UI
+```
+
+웹과 모바일에서 공유할 대상:
+
+- API 타입과 API Client
+- 가격·예약·가용성 계산 계약
+- RoomType 구조 스키마
+- 입력 검증 규칙
+- 디자인 토큰
+- Headless UI 로직
+
+웹 DOM 컴포넌트 자체를 모바일과 억지로 공유하지 않는다.
+
+---
+
+## 6. DB 도메인 아키텍처
+
+```mermaid
+flowchart LR
+    Org["Organization"] --> Building["Building<br/>건물 · 지점"]
+
+    Building --> RoomType["RoomType<br/>공개 객실 상품 템플릿"]
+    RoomType --> Room["Room<br/>실제 호실 재고"]
+
+    RoomType --> Content["room_info · furniture<br/>facility · floor_plan · gallery"]
+
+    RoomType --> RatePlan["RatePlan"]
+    RatePlan --> StayRule["Stay Rule"]
+    RatePlan --> Calendar["Calendar Day<br/>날짜별 가격 예외"]
+    RoomType --> Utility["Utility Rule<br/>관리비 · 공과금"]
+
+    Room --> Block["Room Schedule Block<br/>HOLD · 예약 · 정비"]
+
+    Guest["Guest"] --> Reservation["Reservation"]
+    Room --> Reservation
+    RatePlan --> Reservation
+    Reservation --> Block
+    Reservation --> Charge["Reservation Charge<br/>가격 스냅샷"]
+    Reservation --> Payment["Payment<br/>결제 적용 시"]
+```
+
+### 6.1 데이터 책임
+
+| 데이터 | 책임 |
+|---|---|
+| Building | 주소, 지점 소개, 공용공간, 주변 정보, 입주 정책 |
+| RoomType | 상품명, 정원, 면적, 구조, 가구, 시설, 평면도, 사진 |
+| Room | 호수, 층, 현재 운영상태, 판매 가능 여부 |
+| RatePlan | 기본 요금 |
+| StayRule | 최소·최대 숙박과 체류기간별 할인 |
+| CalendarDay | 특정 날짜의 가격과 판매중지 예외 |
+| ScheduleBlock | 실제 Room의 홀드·예약·정비 기간 |
+| Reservation | 고객, 배정 Room, 요금제, 예약 상태 |
+| ReservationCharge | 예약 당시 항목별 가격 스냅샷 |
+
+---
+
+## 7. RoomType과 Room의 상속 구조
+
+```mermaid
+flowchart TB
+    RT["RoomType<br/>Studio A"]
+
+    RT --> Structure["공간 구조<br/>침실 · 욕실 · 주방 · 거실"]
+    RT --> Amenity["가구 · 시설"]
+    RT --> Media["사진 · 평면도"]
+    RT --> Policy["정원 · 면적 · 상품 안내"]
+
+    RT --> R101["Room 101<br/>1층 · 판매 가능"]
+    RT --> R102["Room 102<br/>1층 · 정비 중"]
+    RT --> R201["Room 201<br/>2층 · 판매 가능"]
+
+    R101 --> I1["호수 · 층 · 운영상태만 관리"]
+    R102 --> I2["호수 · 층 · 운영상태만 관리"]
+    R201 --> I3["호수 · 층 · 운영상태만 관리"]
+```
+
+### 7.1 MVP 상속 원칙
+
+- `Building`은 모든 객실 타입이 공유하는 건물 정보를 소유한다.
+- `RoomType`은 사용자가 보고 선택하는 판매 상품이다.
+- `Room`은 예약 시 배정되는 실제 재고다.
+- `Room`은 RoomType의 면적·구조·가구·시설을 덮어쓰지 않는다.
+- 고객의 선택에 영향을 줄 정도로 구조·면적·시설이 다르면 별도 RoomType을 만든다.
+- 층·방향을 고객에게 보장해야 한다면 해당 조건도 별도 RoomType으로 분리한다.
+- 미래 예약이 있는 Room은 타입 변경이나 삭제를 금지하고 비활성·보관 처리한다.
+- `room.building_id`와 연결된 `room_type.building_id`는 항상 같아야 한다.
+
+### 7.2 MVP에서 제외하는 것
+
+- 관리자가 DB 컬럼 자체를 만드는 기능
+- 자유 HTML 편집
+- 범용 EAV/custom-field 시스템
+- 개별 Room마다 구조를 무제한 override하는 기능
+- 가구를 도면 위에 자유롭게 배치하는 CAD형 편집기
+- 침대 단위 판매
+- 복층·여러 층에 걸친 단일 호실
+- 공용공간 시간 예약
+
+침대 단위 판매가 필요해지면 `Room` 아래에 별도의 판매 가능한 `Bed/Space Inventory` 엔터티가 필요하다.
+
+---
+
+## 8. 객실 타입 구조 스키마
+
+`room_info`는 자유 HTML이나 무검증 JSON이 아니라 버전이 있는 제한형 문서로 사용한다.
+
+예시:
+
+```json
+{
+  "schema_version": 1,
+  "spaces": [
+    {
+      "id": "bedroom-1",
+      "type": "bedroom",
+      "label": "개인 침실",
+      "privacy": "private",
+      "count": 1,
+      "area_sqm": 8.5,
+      "sort_order": 10
+    },
+    {
+      "id": "bathroom-1",
+      "type": "bathroom",
+      "label": "전용 욕실",
+      "privacy": "private",
+      "count": 1,
+      "sort_order": 20
+    }
+  ],
+  "blocks": [
+    {
+      "id": "space-summary",
+      "type": "space_summary",
+      "source": "spaces",
+      "visible": true,
+      "sort_order": 10
+    },
+    {
+      "id": "amenities",
+      "type": "amenity_group",
+      "source": "facility",
+      "visible": true,
+      "sort_order": 20
+    },
+    {
+      "id": "plan",
+      "type": "floor_plan",
+      "source": "floor_plan",
+      "visible": true,
+      "sort_order": 30
+    }
+  ]
+}
+```
+
+허용할 공간 유형 예시:
+
+- bedroom
+- bathroom
+- kitchen
+- living
+- workspace
+- balcony
+- storage
+
+허용할 콘텐츠 블록 예시:
+
+- space_summary
+- amenity_group
+- floor_plan
+- facts
+- rich_text
+- checklist
+- notice
+
+가구·시설·공간 정보는 한 번만 저장하고, 콘텐츠 블록은 공개 페이지의 노출 여부와 순서만 정의한다.
+
+---
+
+## 9. 관리자 UX 구조
+
+관리자 MVP의 주 내비게이션은 다음 6개 영역으로 시작한다.
+
+1. Dashboard
+2. 건물 관리
+3. 객실 상품
+4. 실제 호실
+5. 요금·캘린더
+6. 예약
+
+### 9.1 관리자 Dashboard
+
+Dashboard에는 운영상 바로 확인해야 하는 내용만 배치한다.
+
+- 오늘 입주
+- 오늘 퇴실
+- 신규 예약
+- 취소 예약
+- 활성 HOLD
+- 예약 가능한 Room 수
+- 판매중지·정비 Room
+- 게시 준비가 완료되지 않은 RoomType
+- 최근 관리자 변경 이력
+
+### 9.2 객실 타입 빌더
+
+권장 화면 구조:
+
+```text
+┌────────────────┬───────────────────────────┬──────────────────────┐
+│ 왼쪽 단계 메뉴 │ 가운데 편집 영역          │ 오른쪽 공개 미리보기 │
+├────────────────┼───────────────────────────┼──────────────────────┤
+│ 기본 정보      │ 이름, 정원, 면적          │ 사용자 카드          │
+│ 공간 구성      │ 공간 추가·정렬            │ 공간 구성 섹션        │
+│ 가구·시설      │ 코드 선택·수량            │ 시설 목록             │
+│ 사진·평면도    │ 업로드·정렬               │ 갤러리·도면           │
+│ 가격           │ 요금제·관리비             │ 예약 카드             │
+│ 게시           │ 검증 결과                 │ 전체 상세 페이지      │
+└────────────────┴───────────────────────────┴──────────────────────┘
+```
+
+관리자 미리보기와 실제 공개 페이지는 동일한 `RoomType Renderer`를 사용한다.
+
+---
+
+## 10. 관리자 객실 제작·게시 흐름
+
+```mermaid
+flowchart LR
+    Start["Building 생성"] --> BuildingInfo["건물 소개 · 위치<br/>공용시설 · 정책"]
+    BuildingInfo --> Draft["RoomType 초안 생성"]
+    Draft --> Basic["기본 정보<br/>이름 · 정원 · 면적"]
+    Basic --> Space["공간 구조 빌더<br/>침실 · 욕실 · 주방"]
+    Space --> Amenity["가구 · 시설 구성"]
+    Amenity --> Media["사진 · 평면도"]
+    Media --> Rooms["실제 Room 생성<br/>호실 일괄 연결"]
+    Rooms --> Rates["요금제 · 숙박규칙<br/>관리비 설정"]
+    Rates --> Preview["공개 페이지 미리보기"]
+
+    Preview --> Validation{"게시 조건 검증"}
+
+    Validation -- 실패 --> Error["누락된 섹션 표시"]
+    Error --> Basic
+
+    Validation -- 통과 --> Snapshot["Published Snapshot vN"]
+    Snapshot --> PublicPage["사용자 웹에 자동 반영"]
+
+    PublicPage --> Edit["수정 시 새 Draft vN+1"]
+    Edit --> Preview
+```
+
+### 10.1 게시 검증 조건
+
+```text
+Building 활성
+AND RoomType 필수정보 입력 완료
+AND 대표 이미지와 갤러리 존재
+AND 판매 가능한 Room 1개 이상
+AND 유효한 RatePlan 존재
+AND RoomType JSON Schema 검증 통과
+```
+
+만실은 게시 해제 사유가 아니다. 상품은 계속 공개하고 `선택한 날짜 예약 마감`을 표시한다.
+
+게시된 상품을 수정할 때는 현재 공개 버전을 바로 바꾸지 않고 새 초안을 만든다.
+
+```text
+Published v1 유지
+→ Draft v2 편집
+→ 검증
+→ 재게시
+→ Published v2
+```
+
+---
+
+## 11. 공개 사용자 UX 구조
+
+공개 웹은 맹그로브처럼 공간의 분위기와 경험을 전달하되, 검색과 예약 과정은 Airbnb 방식처럼 명확하게 구성한다.
+
+### 11.1 메인
+
+- 지역
+- 입주일
+- 퇴실일 또는 체류기간
+- 인원
+- 추천 Building
+- 대표 RoomType
+
+### 11.2 검색 결과
+
+검색 결과의 카드 단위는 실제 Room이 아니라 `Building + RoomType`이다.
+
+카드 정보:
+
+- 대표 이미지
+- Building 이름과 지역
+- RoomType 이름
+- 정원
+- 면적
+- 주요 시설
+- 선택 기간 총액 또는 월 환산 금액
+- 예약 가능 여부
+
+### 11.3 건물 상세
+
+권장 표시 순서:
+
+```text
+건물 Hero와 스토리
+→ 공용공간
+→ 동네와 교통
+→ 주요 시설
+→ RoomType 목록
+→ 운영 정책
+→ 유의사항
+```
+
+### 11.4 RoomType 상세
+
+권장 표시 순서:
+
+```text
+객실 갤러리
+→ 기본 사양
+→ 개인/공용 공간 구성
+→ 가구와 시설
+→ 평면도
+→ 콘텐츠 블록
+→ 가격과 예약 카드
+→ 취소·입주 정책
+```
+
+---
+
+## 12. 공개 라우트
+
+```text
+/
+├─ /stays?location=&checkIn=&checkOut=&guests=
+├─ /stays/:buildingSlug
+├─ /stays/:buildingSlug/rooms/:roomTypeSlug
+├─ /book/:buildingId/:roomTypeId
+├─ /booking/:publicToken/confirmation
+├─ /login
+├─ /terms
+├─ /privacy
+└─ /cancellation-policy
+```
+
+실제 `room_id`, `room_number`, 순차적인 내부 예약 ID는 공개 URL과 공개 API 응답에 노출하지 않는다.
+
+검색 조건은 URL에 유지한다. 최종 가격과 재고는 서버가 발급한 만료형 Quote/Hold를 진실의 원천으로 사용한다.
+
+---
+
+## 13. 관리자 라우트
+
+```text
+/admin
+├─ /dashboard
+├─ /buildings
+│  ├─ /new
+│  └─ /:buildingId
+│     ├─ /overview
+│     ├─ /content
+│     ├─ /room-types
+│     │  ├─ /new
+│     │  └─ /:roomTypeId
+│     │     ├─ /basic
+│     │     ├─ /spaces
+│     │     ├─ /amenities
+│     │     ├─ /media
+│     │     ├─ /rates
+│     │     └─ /preview
+│     ├─ /rooms
+│     ├─ /rooms/:roomId
+│     ├─ /rates
+│     └─ /calendar
+└─ /reservations
+   └─ /:reservationId
+```
+
+MVP에서는 Guest 전용 관리 메뉴를 별도로 만들지 않고 Reservation 상세 안에서 게스트 정보를 확인·수정한다.
+
+---
+
+## 14. 사용자 검색·예약 흐름
+
+```mermaid
+flowchart LR
+    Home["홈<br/>지역 · 날짜 · 인원"] --> Search["검색"]
+    Search --> Result["Building / RoomType 결과"]
+    Result --> Building["Building 상세"]
+    Building --> Detail["RoomType 상세"]
+    Detail --> Quote["서버 견적 요청"]
+
+    Quote --> Check{"가격 · 규칙 · 재고 유효?"}
+
+    Check -- 재고 없음 --> Other["다른 날짜 안내"]
+    Check -- 가격 변경 --> Requote["변경된 가격 재확인"]
+    Requote --> Quote
+
+    Check -- 유효 --> Hold["실제 Room 1개<br/>10~15분 HOLD"]
+    Hold --> Form["게스트 · 계약정보 입력"]
+    Form --> Payment["결제 또는 예약 승인"]
+    Payment --> Confirm["HOLD를 예약 Block으로 전환"]
+    Confirm --> Reservation["Reservation CONFIRMED"]
+    Reservation --> Complete["예약 완료"]
+
+    Hold -. 시간 만료 .-> Release["HOLD EXPIRED<br/>객실 자동 반환"]
+```
+
+핵심 규칙:
+
+- 검색 결과는 객실을 보장하지 않는다.
+- 사용자는 RoomType을 선택한다.
+- 예약 단계에서 서버가 가능한 실제 Room 하나를 배정한다.
+- 실제 Room을 일정 시간 HOLD한 뒤 예약 정보를 입력한다.
+- 가격이나 재고가 변경되면 사용자에게 재확인을 요청한다.
+- 예약 확정 시 HOLD를 새 블록으로 복사하지 않고 동일 블록을 예약 블록으로 전환한다.
+
+---
+
+## 15. 가격 계산 흐름
+
+```mermaid
+flowchart TB
+    Input["RoomType · 입퇴실일 · 인원"]
+
+    Base["RatePlan 기본 일일 요금"]
+    Override["CalendarDay 가격 우선 적용"]
+    Sum["숙박일별 요금 합산"]
+    Discount["StayRule<br/>체류기간 할인"]
+    Fee["관리비 · 공과금<br/>청소비 · 세금 · 보증금"]
+    Quote["Quote<br/>항목별 금액 · 총액 · 만료시간"]
+
+    Input --> Base
+    Base --> Override
+    Override --> Sum
+    Sum --> Discount
+    Discount --> Fee
+    Fee --> Quote
+```
+
+고정 계산 순서:
+
+```text
+기본 일일요금
+→ 날짜별 Calendar override
+→ 숙박일수 할인
+→ 관리비·공과금
+→ 청소비·세금·보증금
+→ 최종 견적
+```
+
+가격 계산 조건:
+
+- 숙박 구간은 `[check_in, check_out)`으로 통일한다.
+- 날짜 판단은 브라우저 시간이 아닌 `building.timezone`을 사용한다.
+- CalendarDay 가격이 있으면 기본 일일요금보다 우선한다.
+- 적용 가능한 할인 규칙의 선택 우선순위를 고정한다.
+- 견적은 `quote_id`, 항목별 금액, 총액, 통화, 적용 규칙, `expires_at`을 반환한다.
+- 예약 직전 가격이 달라졌다면 자동으로 바꾸지 않고 `PRICE_CHANGED`를 반환한다.
+- 확정된 가격은 ReservationCharge 등에 스냅샷으로 저장한다.
+- 이후 RatePlan 변경으로 기존 예약 금액을 재계산하지 않는다.
+
+---
+
+## 16. 가용성 계산 흐름
+
+```mermaid
+flowchart TB
+    Input["RoomType · 선택 기간"]
+    Eligible["sales_enabled Room 조회"]
+    Operating["OUT_OF_SERVICE · RETIRED 제외"]
+    Overlap["기간과 겹치는 활성<br/>HOLD · 예약 · 정비 Block 제외"]
+    Candidate["예약 가능한 실제 Room 후보"]
+    Result["RoomType별 가용 수량"]
+
+    Input --> Eligible
+    Eligible --> Operating
+    Operating --> Overlap
+    Overlap --> Candidate
+    Candidate --> Result
+```
+
+MVP의 가용 수량은 별도 컬럼으로 저장하지 않고 계산한다.
+
+```text
+판매 가능한 전체 Room 수
+- 선택 기간과 겹치는 활성 Block 수
+= 가용 Room 수
+```
+
+`room.status`는 현재 운영 상태다. 미래 날짜의 예약 가능 여부는 ScheduleBlock의 기간 중첩으로 판단한다.
+
+현재 Room이 입주 중이어도 사용자가 검색한 미래 기간에 Block이 겹치지 않으면 예약 후보가 될 수 있다.
+
+---
+
+## 17. HOLD와 이중 예약 방지 흐름
+
+```mermaid
+sequenceDiagram
+    participant U as 사용자 웹
+    participant API as Booking API
+    participant DB as PostgreSQL
+    participant PAY as 결제 서비스
+    participant W as 만료 Worker
+
+    U->>API: quote_id로 예약 시작
+    API->>DB: 후보 Room 조회 및 잠금
+    API->>DB: 가격·Block 중복 재검증
+    API->>DB: HOLD Block 생성
+    DB-->>API: hold_id, expires_at
+    API-->>U: 홀드 완료
+
+    U->>PAY: 결제 또는 승인
+    PAY-->>API: 결제 결과 Webhook
+    API->>DB: HOLD 재잠금 및 유효성 확인
+    API->>DB: 같은 HOLD를 RESERVATION으로 전환
+    API->>DB: Reservation CONFIRMED
+    API-->>U: 예약 완료
+
+    W->>DB: 만료 HOLD 조회
+    W->>DB: HOLD 상태를 EXPIRED로 변경
+```
+
+필수 동시성 규칙:
+
+- 후보 Room 선택과 HOLD 생성은 한 DB 트랜잭션으로 처리한다.
+- 트랜잭션 안에서 Room을 잠그고 Block 중복을 다시 검사한다.
+- PostgreSQL에서도 동일 Room의 활성 기간 중복을 금지한다.
+- HOLD 만료시간은 기본 10~15분으로 둔다.
+- 만료된 HOLD는 삭제하지 않고 `EXPIRED`로 기록한다.
+- 결제 API 호출을 DB 트랜잭션 안에서 기다리지 않는다.
+- 결제 Webhook과 예약 재시도는 `idempotency_key`로 중복 처리하지 않는다.
+- 취소 시 Reservation 상태와 Block 해제를 같은 트랜잭션에서 처리한다.
+
+---
+
+## 18. 상태 전이
+
+```mermaid
+flowchart TB
+    subgraph Product["RoomType 게시 상태"]
+        PD["DRAFT"] --> PR["READY"]
+        PR --> PP["PUBLISHED"]
+        PP --> PU["UNPUBLISHED"]
+        PU --> PP
+        PU --> PA["ARCHIVED"]
+    end
+
+    subgraph HoldState["재고 Block 상태"]
+        HA["ACTIVE HOLD"] --> HC["CONSUMED<br/>예약 Block 전환"]
+        HA --> HE["EXPIRED"]
+        HA --> HR["RELEASED"]
+    end
+
+    subgraph ReservationState["예약 상태"]
+        RP["PENDING"] --> RC["CONFIRMED"]
+        RP --> RX["EXPIRED"]
+        RP --> RCN["CANCELLED"]
+        RC --> RI["CHECKED_IN"]
+        RC --> RCN
+        RI --> RO["CHECKED_OUT"]
+    end
+
+    subgraph RoomState["Room 운영 상태"]
+        RA["ACTIVE"] --> RM["OUT_OF_SERVICE"]
+        RM --> RA
+        RA --> RR["RETIRED"]
+    end
+```
+
+상태 원칙:
+
+- `Room.status`에는 예약됨·입주 중을 저장하지 않는다.
+- Room의 운영 상태와 특정 기간의 가용성을 분리한다.
+- `Room.sales_enabled`와 운영 상태를 분리한다.
+- `PENDING → EXPIRED/CANCELLED` 시 HOLD도 해제한다.
+- `PENDING → CONFIRMED` 시 HOLD를 예약 블록으로 전환한다.
+- `CHECKED_IN` 시 실제 입주 시각을 기록한다.
+- `CHECKED_OUT` 시 실제 퇴실 시각을 기록한다.
+
+---
+
+## 19. 공개·예약 가능 판정
+
+상품 공개 가능:
+
+```text
+building.status = ACTIVE
+AND room_type.publish_status = PUBLISHED
+AND 필수 콘텐츠와 사진 존재
+AND sales_enabled Room 1개 이상 존재
+AND 유효한 RatePlan 존재
+```
+
+선택 기간 예약 가능:
+
+```text
+상품 공개 가능
+AND RoomType.capacity >= guests
+AND StayRule 충족
+AND 적용 가능한 가격 존재
+AND 선택 기간과 겹치지 않는 Room 존재
+AND 활성 판매중지·정비 Block 없음
+```
+
+이 판정 로직은 화면별로 복사하지 않고 백엔드의 하나의 `sellable/bookable` 정책으로 관리한다.
+
+---
+
+## 20. 현재 DB 필드의 MVP 계약
+
+| DB 필드 | 저장 계약 | 관리자 UI | 공개 웹 |
+|---|---|---|---|
+| `Building.infra` | 코드가 있는 JSONB 배열 | 공용시설 추가·정렬 | 건물 공용시설 |
+| `Building.spots` | 장소·거리·도보시간 배열 | 주변 장소 등록 | 동네 안내 |
+| `room_types.furniture` | 코드·수량·연결 공간 배열 | 가구 선택·수량 | 객실 가구 |
+| `room_types.facility` | 안정적인 시설 코드 배열 | 시설 선택 | 객실 시설 |
+| `room_types.floor_plan` | 이미지/PDF URL과 설명 | 업로드·교체 | 평면도 |
+| `room_types.room_info` | 버전형 공간·콘텐츠 문서 | 구조 빌더 | 객실 상세 |
+| `room.floor_information` | 층·전망·접근 메모 | 호실 정보 | 특정 호실 보장 시만 표시 |
+
+추가 계약:
+
+- `area`는 숫자형 `m²`를 원본으로 저장한다.
+- 평은 프론트에서 `m² / 3.305785`로 계산해 함께 표시할 수 있다.
+- `furniture`, `facility`, `infra`에서 검색 필터에 사용하는 항목은 안정적인 `code`를 가져야 한다.
+- 자유 입력 설명은 표시용이며 검색·가격 계산에 사용하지 않는다.
+- `floor_plan`에 객실 갤러리 사진을 섞지 않는다.
+- 내부 메모는 `room_info` 공개 블록에 저장하지 않는다.
+
+---
+
+## 21. 최소 스키마 보완
+
+현재 DB를 최대한 활용하되 다음 항목은 추가하거나 의미를 확정해야 한다.
+
+### 21.1 RoomType 게시 상태
+
+```text
+room_types.publish_status
+
+DRAFT
+READY
+PUBLISHED
+UNPUBLISHED
+ARCHIVED
+```
+
+스키마를 바로 변경하기 어려우면 MVP 임시안으로 `room_info._meta.publish_state`에 저장할 수 있으나, 장기적으로는 명시적인 컬럼을 권장한다.
+
+### 21.2 RoomType 갤러리
+
+```json
+[
+  {
+    "url": "https://...",
+    "alt": "객실 전체 모습",
+    "role": "cover",
+    "sort_order": 10
+  }
+]
+```
+
+객실 사진과 평면도는 분리한다.
+
+### 21.3 Room 판매 상태
+
+콘텐츠 공개와 실제 재고 포함 여부를 분리한다.
+
+```text
+room.status          = ACTIVE | OUT_OF_SERVICE | RETIRED
+room.sales_enabled   = true | false
+```
+
+기존 `room.is_published`를 `sales_enabled` 의미로 사용할 수도 있지만 명칭을 명확히 하는 것이 좋다.
+
+### 21.4 예약 예정 기간
+
+다음 중 하나를 명확히 선택한다.
+
+1. `reservation.check_in_date/check_out_date`를 불변 스냅샷으로 추가
+2. 연결된 예약 ScheduleBlock의 시작·종료를 예약 기간의 유일한 기준으로 사용
+
+두 값을 동시에 변경 가능한 기준으로 사용하면 안 된다.
+
+### 21.5 견적
+
+MVP 구현 방식:
+
+- `price_quote`, `price_quote_line` 테이블
+- 또는 가격·조건·만료시간을 포함한 서버 서명 Quote Token
+
+최소 Quote 정보:
+
+- quote_id
+- building_id
+- room_type_id
+- check_in
+- check_out
+- guests
+- rate_plan_id 또는 version
+- 금액 상세
+- 총액
+- 통화
+- expires_at
+
+### 21.6 Block 중복 방지
+
+활성 ScheduleBlock은 동일 Room에서 기간이 겹칠 수 없다.
+
+모든 기간은 `[start_at, end_at)` 형태로 통일한다.
+
+---
+
+## 22. 필수 데이터 불변식
+
+- Room은 정확히 하나의 RoomType을 참조한다.
+- `room.building_id = room_type.building_id`여야 한다.
+- 연결된 Organization이 서로 같아야 한다.
+- 건물 안에서 실제 호실번호가 중복되면 안 된다.
+- RoomType의 `capacity`는 1 이상 정수다.
+- RoomType의 `area`는 0보다 큰 m² 숫자다.
+- 공간 구성의 ID는 RoomType 안에서 고유해야 한다.
+- 가구·시설 코드는 중복될 수 없다.
+- `(rate_plan_id, date)`의 CalendarDay는 하나만 존재한다.
+- 같은 기간에 적용되는 활성 기본 RatePlan은 하나만 존재한다.
+- `min_stay <= max_stay`여야 한다.
+- 동일 Room의 활성 ScheduleBlock 기간은 겹칠 수 없다.
+- 예약의 RatePlan은 예약 당시 RoomType과 일치해야 한다.
+- 미래 예약이 있는 Room은 RoomType 변경·삭제가 불가능하다.
+- 금액은 부동소수점이 아닌 정수 KRW 또는 고정소수점으로 저장한다.
+- DB 시각은 UTC로 저장하고 숙박일 계산은 Building timezone을 사용한다.
+- 관리자 변경과 ActivityLog 기록은 같은 트랜잭션에서 처리한다.
+
+---
+
+## 23. 디자인 방향
+
+### 23.1 사용자 웹
+
+맹그로브·아일라의 공간 중심 브랜딩과 Airbnb의 탐색·예약 UX를 결합한다.
+
+주요 특성:
+
+- 큰 공간 사진
+- 건물과 동네의 스토리
+- 개인 공간과 공용 공간의 명확한 구분
+- 날짜·인원·가격이 유지되는 예약 카드
+- 가격 상세와 취소 정책의 명확한 표시
+- 모바일에서 하단 고정 예약 CTA
+
+### 23.2 관리자 웹
+
+이지램스의 정보 범위는 참고하되 복잡한 팝업 중심 운영 UI는 사용하지 않는다.
+
+주요 특성:
+
+- 왼쪽 고정 내비게이션
+- 표·캘린더·상태 Badge 중심
+- 건물 단위 Context 유지
+- RoomType과 Room을 다른 메뉴로 분리
+- Drawer 또는 상세 페이지 기반 편집
+- 명시적인 저장·검증·게시 상태
+- 미저장 변경 경고
+- 일괄 생성·일괄 상태 변경 지원
+
+### 23.3 design-md 사용 원칙
+
+- 색상·타이포·간격·radius를 디자인 토큰으로 먼저 정의한다.
+- 공개 웹과 관리자 웹은 브랜드 토큰을 공유한다.
+- 공개 웹은 사진과 여백을 넓게 사용한다.
+- 관리자 웹은 동일 브랜드를 유지하되 밀도를 높인다.
+- Airbnb 레퍼런스는 검색·달력·예약 카드·가격 상세의 UX 패턴에 사용한다.
+- 레퍼런스 화면을 그대로 복제하지 않고 제품의 데이터 구조에 맞게 재구성한다.
+
+---
+
+## 24. MVP 구현 범위
+
+### 24.1 반드시 포함
+
+- 관리자 인증과 권한
+- Organization/Building 기준 접근 제어
+- Building 생성·수정
+- RoomType 생성·복제·수정
+- 구조화된 공간 빌더
+- 가구·시설 관리
+- 이미지·평면도 관리
+- 실제 Room 일괄 생성과 타입 연결
+- RatePlan과 StayRule
+- CalendarDay 가격 예외
+- 관리자 미리보기
+- 게시 검증과 공개
+- 공개 검색
+- Building/RoomType 상세
+- 서버 견적
+- 가용성 재검증
+- 실제 Room HOLD
+- 예약 생성과 확정
+- 관리자 예약 목록과 상세
+- ActivityLog
+
+### 24.2 이후 단계
+
+- 일반 사용자 마이페이지
+- 예약 변경·취소 자동화
+- 계약서 전자서명
+- PG 결제·부분취소·환불
+- 청소 업무
+- 유지보수 업무
+- 게스트 CRM
+- 정산
+- 대시보드 분석
+- 프로모션 코드
+- 대기 예약
+- 채널 매니저
+- 모바일 앱
+
+---
+
+## 25. 구현 순서
+
+### Phase 1 — 기반
+
+- 프로젝트 구조
+- 인증
+- Organization 권한
+- Building CRUD
+- RoomType/Room 데이터 계약
+- RoomType Schema 검증
+- 디자인 토큰
+
+### Phase 2 — 관리자 상품 빌더
+
+- Building 편집
+- RoomType 목록
+- RoomType 빌더
+- 실제 Room 일괄 생성
+- 가격·규칙
+- 미리보기
+- 게시 검증
+
+### Phase 3 — 공개 탐색
+
+- 메인 검색
+- 검색 결과
+- Building 상세
+- RoomType 상세
+- 공개 Renderer
+
+### Phase 4 — 예약 엔진
+
+- Quote
+- Availability
+- Hold
+- Guest 입력
+- Reservation
+- 중복 방지
+- Hold 만료 Worker
+
+### Phase 5 — 관리자 운영
+
+- Dashboard
+- 예약 목록·상세
+- 취소와 상태 전이
+- Room 판매중지·정비 Block
+- ActivityLog
+
+---
+
+## 26. 개발 체크리스트
+
+### 데이터
+
+- [ ] RoomType과 Room의 책임이 분리되어 있는가?
+- [ ] RoomType 구조 JSON Schema 버전이 있는가?
+- [ ] RoomType 공개 상태가 있는가?
+- [ ] 객실 갤러리와 평면도가 분리되어 있는가?
+- [ ] Room 운영 상태와 판매 가능 여부가 분리되어 있는가?
+- [ ] 가격 계산 순서가 고정되어 있는가?
+- [ ] 확정 가격이 스냅샷으로 저장되는가?
+- [ ] ScheduleBlock의 기간 중복 DB 제약이 있는가?
+- [ ] Building timezone 기준으로 숙박일을 계산하는가?
+
+### 관리자
+
+- [ ] RoomType과 실제 Room이 다른 화면에 있는가?
+- [ ] 공간 구조를 추가·삭제·정렬할 수 있는가?
+- [ ] 전용/공용 공간을 선택할 수 있는가?
+- [ ] 실제 공개 Renderer로 미리보기 하는가?
+- [ ] 게시 전 필수정보를 검증하는가?
+- [ ] 미래 예약이 있는 Room 변경을 차단하는가?
+- [ ] 관리자 변경이 ActivityLog에 남는가?
+
+### 사용자
+
+- [ ] 로그인하지 않아도 객실 상세와 견적을 볼 수 있는가?
+- [ ] 검색 조건이 상세·예약 화면까지 유지되는가?
+- [ ] 검색 결과가 RoomType 단위인가?
+- [ ] 실제 Room 정보가 공개되지 않는가?
+- [ ] 예약 직전 가격과 재고를 다시 검증하는가?
+- [ ] 가격 변경을 사용자에게 재확인시키는가?
+- [ ] HOLD 만료시간이 보이는가?
+- [ ] 예약 완료 URL에 내부 예약 ID가 노출되지 않는가?
+
+### 보안·동시성
+
+- [ ] 관리자 API가 역할과 Organization 소유권을 검사하는가?
+- [ ] Room 선택과 HOLD 생성이 한 트랜잭션인가?
+- [ ] 동일 Room의 활성 기간 중복을 DB에서도 막는가?
+- [ ] API 재시도에 idempotency_key가 적용되는가?
+- [ ] 결제 API를 DB 트랜잭션 안에서 기다리지 않는가?
+- [ ] 취소 시 예약과 Block이 함께 변경되는가?
+
+---
+
+## 27. 최종 MVP 정의
+
+이 프로젝트의 MVP는 다음 한 문장으로 정의한다.
+
+> 관리자가 Building 안에서 재사용 가능한 RoomType 상품을 구성하고 실제 Room 재고와 가격을 연결하면, 사용자는 로그인 없이 이를 탐색하고 견적을 확인한 뒤 실제 Room을 안전하게 HOLD하여 예약할 수 있는 Co-living 웹서비스다.
+
