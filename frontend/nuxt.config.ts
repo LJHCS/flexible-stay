@@ -2,6 +2,9 @@ export default defineNuxtConfig({
   compatibilityDate: "2026-07-28",
   devtools: { enabled: true },
   css: ["~/assets/css/main.css"],
+  pages: {
+    pattern: "**/*.vue",
+  },
   runtimeConfig: {
     public: {
       authMode: "mock",

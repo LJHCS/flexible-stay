@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
-const root = new URL("..", import.meta.url).pathname;
+const root = fileURLToPath(new URL("..", import.meta.url));
 
 function walk(directory) {
   return readdirSync(directory).flatMap((entry) => {
@@ -35,11 +36,18 @@ test("the mock client never creates or persists a JWT", () => {
 });
 
 test("the MVP exposes the required public and admin routes", () => {
+  const nuxtConfig = readFileSync(join(root, "nuxt.config.ts"), "utf8");
   const required = [
     "app/pages/stays/index.vue",
     "app/pages/login.vue",
-    "app/pages/admin/dashboard.vue",
+    "app/pages/admin/dashboard/index.vue",
   ];
+
+  assert.match(
+    nuxtConfig,
+    /pages:\s*{\s*pattern:\s*["']\*\*\/\*\.vue["']/,
+    "the pages directory must only scan Vue route files",
+  );
 
   for (const path of required) {
     assert.equal(existsSync(join(root, path)), true, `${path} is missing`);
