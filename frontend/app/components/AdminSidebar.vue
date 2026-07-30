@@ -1,16 +1,40 @@
 <script setup lang="ts">
+import {
+  BedDouble,
+  Building2,
+  CalendarCheck2,
+  ExternalLink,
+  LayoutDashboard,
+  LogOut,
+} from "@lucide/vue";
+
 const route = useRoute();
 const auth = useAuth();
+const hasMounted = ref(false);
+
+const accountName = computed(() =>
+  hasMounted.value ? (auth.user.value?.name ?? "운영 매니저") : "운영 매니저",
+);
+
+const accountEmail = computed(() =>
+  hasMounted.value
+    ? (auth.user.value?.email ?? "데모 계정")
+    : "데모 계정",
+);
+
+onMounted(() => {
+  hasMounted.value = true;
+});
 
 const navigation = [
-  { label: "대시보드", to: "/admin/dashboard", mark: "01" },
-  { label: "지점 관리", to: "/admin/buildings", mark: "02" },
+  { label: "대시보드", to: "/admin/dashboard", icon: LayoutDashboard },
+  { label: "지점 관리", to: "/admin/buildings", icon: Building2 },
   {
     label: "객실 타입",
     to: "/admin/room-types/room-standard-seongsu",
-    mark: "03",
+    icon: BedDouble,
   },
-  { label: "예약 관리", to: "/admin/reservations", mark: "04" },
+  { label: "예약 관리", to: "/admin/reservations", icon: CalendarCheck2 },
 ];
 
 const isActive = (path: string) =>
@@ -43,20 +67,34 @@ const handleSignOut = async () => {
         class="admin-nav-link"
         :class="{ active: isActive(item.to) }"
       >
-        <span class="nav-mark" aria-hidden="true">{{ item.mark }}</span>
+        <component :is="item.icon" class="nav-icon" :size="18" aria-hidden="true" />
         <span>{{ item.label }}</span>
       </NuxtLink>
     </nav>
 
+    <div class="sidebar-building">
+      <span class="sidebar-building__icon" aria-hidden="true">
+        <Building2 :size="17" />
+      </span>
+      <span>
+        <small>현재 건물</small>
+        <strong>진성빌딩</strong>
+      </span>
+      <NuxtLink to="/admin/buildings" aria-label="현재 건물 관리">
+        <ExternalLink :size="14" aria-hidden="true" />
+      </NuxtLink>
+    </div>
+
     <div class="sidebar-account">
       <div class="account-avatar" aria-hidden="true">
-        {{ auth.user.value?.name.slice(0, 1) ?? "관" }}
+        {{ accountName.slice(0, 1) }}
       </div>
       <div class="account-copy">
-        <strong>{{ auth.user.value?.name ?? "운영 매니저" }}</strong>
-        <span>{{ auth.user.value?.email ?? "데모 계정" }}</span>
+        <strong>{{ accountName }}</strong>
+        <span>{{ accountEmail }}</span>
       </div>
       <button type="button" class="signout-button" @click="handleSignOut">
+        <LogOut :size="14" aria-hidden="true" />
         로그아웃
       </button>
     </div>
@@ -69,15 +107,15 @@ const handleSignOut = async () => {
   inset: 0 auto 0 0;
   z-index: 20;
   display: flex;
-  width: 248px;
+  width: 224px;
   flex-direction: column;
   border-right: 1px solid #dce2df;
-  background: #123f37;
+  background: var(--admin-sidebar);
   color: #fff;
 }
 
 .brand {
-  padding: 28px 24px 24px;
+  padding: 24px 18px 21px;
   border-bottom: 1px solid rgb(255 255 255 / 12%);
 }
 
@@ -95,8 +133,8 @@ const handleSignOut = async () => {
   height: 38px;
   place-items: center;
   border-radius: 12px;
-  background: #f2c96d;
-  color: #123f37;
+  background: var(--admin-accent);
+  color: var(--admin-sidebar);
   font-size: 18px;
   font-weight: 850;
 }
@@ -120,17 +158,17 @@ const handleSignOut = async () => {
 
 .admin-nav {
   display: grid;
-  gap: 7px;
-  padding: 22px 14px;
+  gap: 5px;
+  padding: 18px 12px;
 }
 
 .admin-nav-link {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 46px;
-  padding: 0 14px;
-  border-radius: 12px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 8px;
   color: rgb(255 255 255 / 68%);
   font-size: 14px;
   font-weight: 700;
@@ -147,27 +185,65 @@ const handleSignOut = async () => {
 
 .admin-nav-link.active {
   background: #fff;
-  color: #123f37;
+  color: var(--admin-sidebar);
 }
 
-.nav-mark {
+.nav-icon {
+  flex: 0 0 auto;
+  opacity: 0.88;
+}
+
+.sidebar-building {
   display: grid;
-  width: 26px;
-  height: 26px;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  margin: auto 12px 0;
+  padding: 12px;
+  border: 1px solid rgb(255 255 255 / 13%);
+  border-radius: 10px;
+  background: rgb(255 255 255 / 6%);
+}
+
+.sidebar-building__icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
   place-items: center;
-  border: 1px solid currentColor;
   border-radius: 8px;
+  color: var(--admin-accent);
+  background: rgb(255 255 255 / 8%);
+}
+
+.sidebar-building small,
+.sidebar-building strong {
+  display: block;
+}
+
+.sidebar-building small {
+  color: rgb(255 255 255 / 52%);
   font-size: 9px;
-  letter-spacing: 0.05em;
-  opacity: 0.85;
+}
+
+.sidebar-building strong {
+  margin-top: 1px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.sidebar-building > a {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  color: rgb(255 255 255 / 58%);
 }
 
 .sidebar-account {
   display: grid;
   grid-template-columns: 38px minmax(0, 1fr);
   gap: 8px 10px;
-  margin-top: auto;
-  padding: 20px;
+  padding: 16px;
   border-top: 1px solid rgb(255 255 255 / 12%);
 }
 
@@ -205,6 +281,10 @@ const handleSignOut = async () => {
 }
 
 .signout-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
   grid-column: 1 / -1;
   width: 100%;
   padding: 8px;
@@ -257,6 +337,10 @@ const handleSignOut = async () => {
   .sidebar-account {
     display: none;
   }
+
+  .sidebar-building {
+    display: none;
+  }
 }
 
 @media (max-width: 620px) {
@@ -274,8 +358,9 @@ const handleSignOut = async () => {
     font-size: 12px;
   }
 
-  .nav-mark {
-    display: none;
+  .nav-icon {
+    width: 16px;
+    height: 16px;
   }
 }
 </style>

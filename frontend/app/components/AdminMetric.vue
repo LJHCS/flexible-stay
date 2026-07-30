@@ -22,11 +22,10 @@ withDefaults(defineProps<Props>(), {
 <style scoped>
 .metric-card {
   min-width: 0;
-  padding: 22px;
-  border: 1px solid #dde3e0;
-  border-radius: 18px;
-  background: #fff;
-  box-shadow: 0 1px 0 rgb(26 53 45 / 3%);
+  padding: 20px;
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-card);
+  background: var(--admin-canvas);
 }
 
 .metric-label,
@@ -35,27 +34,28 @@ withDefaults(defineProps<Props>(), {
 }
 
 .metric-label {
-  color: #68736f;
+  color: var(--admin-muted);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .metric-value {
   display: block;
   margin: 12px 0 8px;
-  color: #1d2925;
-  font-size: clamp(24px, 3vw, 32px);
-  font-weight: 850;
+  color: var(--admin-ink);
+  font-size: clamp(26px, 3vw, 31px);
+  font-weight: 650;
   letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
 }
 
 .metric-detail {
-  color: #78827f;
+  color: var(--admin-muted);
   font-size: 12px;
 }
 
 .metric-detail.up {
-  color: #176b5b;
+  color: var(--admin-primary);
 }
 
 .metric-detail.down {

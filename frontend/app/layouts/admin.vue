@@ -1,6 +1,15 @@
 <script setup lang="ts">
 const route = useRoute();
 const auth = useAuth();
+const isDashboard = computed(() => route.path === "/admin/dashboard");
+const hasMounted = ref(false);
+const accountName = computed(() =>
+  hasMounted.value ? (auth.user.value?.name ?? "운영 매니저") : "운영 매니저",
+);
+
+onMounted(() => {
+  hasMounted.value = true;
+});
 
 const pageTitle = computed(() => {
   if (route.path.includes("/room-types/")) return "객실 타입 편집";
@@ -26,20 +35,23 @@ const handleSignOut = async () => {
   <div class="admin-shell">
     <AdminSidebar />
     <div class="admin-workspace">
-      <header class="admin-topbar">
+      <header v-if="!isDashboard" class="admin-topbar">
         <div>
           <span class="topbar-date">{{ today }}</span>
           <strong>{{ pageTitle }}</strong>
         </div>
         <div class="topbar-actions">
           <NuxtLink to="/" class="view-site">고객 화면 보기</NuxtLink>
-          <span class="user-chip">{{ auth.user.value?.name ?? "운영 매니저" }}</span>
+          <span class="user-chip">{{ accountName }}</span>
           <button type="button" class="mobile-signout" @click="handleSignOut">
             로그아웃
           </button>
         </div>
       </header>
-      <main class="admin-content">
+      <main
+        class="admin-content"
+        :class="{ 'admin-content--dashboard': isDashboard }"
+      >
         <slot />
       </main>
     </div>
@@ -49,13 +61,13 @@ const handleSignOut = async () => {
 <style scoped>
 .admin-shell {
   min-height: 100vh;
-  background: #f5f7f5;
-  color: #1d2925;
+  background: var(--admin-surface);
+  color: var(--admin-ink);
 }
 
 .admin-workspace {
   min-width: 0;
-  margin-left: 248px;
+  margin-left: 224px;
 }
 
 .admin-topbar {
@@ -136,6 +148,10 @@ const handleSignOut = async () => {
   padding: 30px;
 }
 
+.admin-content--dashboard {
+  padding: 30px 32px 48px;
+}
+
 @media (max-width: 900px) {
   .admin-workspace {
     margin-left: 0;
@@ -149,6 +165,10 @@ const handleSignOut = async () => {
 
   .admin-content {
     padding: 24px 18px;
+  }
+
+  .admin-content--dashboard {
+    padding: 24px 18px 40px;
   }
 
   .mobile-signout {

@@ -26,6 +26,21 @@
   --radius-xl: 30px;
   --radius-full: 999px;
   --container: 1280px;
+  --admin-primary: #176b5b;
+  --admin-primary-hover: #0f584b;
+  --admin-sidebar: #123f37;
+  --admin-accent: #f2c96d;
+  --admin-canvas: #ffffff;
+  --admin-surface: #f6f5f4;
+  --admin-surface-soft: #fafaf9;
+  --admin-border: #e5e3df;
+  --admin-border-strong: #c8c4be;
+  --admin-ink: #1a1a1a;
+  --admin-charcoal: #37352f;
+  --admin-muted: #787671;
+  --admin-radius-control: 8px;
+  --admin-radius-card: 12px;
+  --admin-radius-status: 9999px;
   color-scheme: light;
   font-family:
     Pretendard,
