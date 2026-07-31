@@ -13,6 +13,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   "update:selectedDate": [value: string];
+  selectDate: [value: string];
   selectItem: [item: DashboardCalendarItem];
 }>();
 
@@ -295,7 +296,9 @@ function goToToday() {
 }
 
 function selectDate(date: Date) {
-  emit("update:selectedDate", toISODate(date));
+  const value = toISODate(date);
+  emit("update:selectedDate", value);
+  emit("selectDate", value);
 }
 
 function isInDisplayMonth(date: Date) {
@@ -391,7 +394,7 @@ function dateAriaLabel(date: Date) {
     <div class="calendar-legend">
       <p>
         <CalendarDays :size="15" aria-hidden="true" />
-        날짜를 누르면 기준일이 바뀌고, 일정을 누르면 객실 상세를 확인할 수 있습니다.
+        날짜를 누르면 그날의 일정이 열리고, 일정을 누르면 객실 상세를 확인할 수 있습니다.
       </p>
       <ul aria-label="일정 범례">
         <li><span class="legend legend--contract-start" />계약일</li>
@@ -440,6 +443,7 @@ function dateAriaLabel(date: Date) {
                 class="date-number"
                 :aria-label="`${dateAriaLabel(date)} 선택`"
                 :aria-current="toISODate(date) === todayISO ? 'date' : undefined"
+                :aria-pressed="toISODate(date) === selectedDate"
                 @click="selectDate(date)"
               >
                 <span v-if="date.getDate() === 1">

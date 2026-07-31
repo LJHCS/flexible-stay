@@ -13,6 +13,7 @@ import type { DashboardRoom } from "~/pages/admin/dashboard/dashboard.types";
 
 const props = defineProps<{
   room: DashboardRoom;
+  stacked?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -73,11 +74,15 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <div class="drawer-overlay" @click.self="emit('close')">
+    <div
+      class="drawer-overlay"
+      :class="{ 'drawer-overlay--stacked': stacked }"
+      @click.self="emit('close')"
+    >
       <aside
         class="room-drawer"
         role="dialog"
-        aria-modal="true"
+        :aria-modal="stacked ? 'false' : 'true'"
         :aria-labelledby="`drawer-title-${room.id}`"
         @keydown.esc="emit('close')"
       >
@@ -184,6 +189,17 @@ onBeforeUnmount(() => {
   justify-content: flex-end;
   background: rgb(26 26 26 / 30%);
   backdrop-filter: blur(2px);
+}
+
+.drawer-overlay--stacked {
+  z-index: 120;
+  pointer-events: none;
+  background: transparent;
+  backdrop-filter: none;
+}
+
+.drawer-overlay--stacked .room-drawer {
+  pointer-events: auto;
 }
 
 .room-drawer {
@@ -426,6 +442,14 @@ onBeforeUnmount(() => {
   from {
     opacity: 0;
     transform: translateX(24px);
+  }
+}
+
+@media (max-width: 960px) {
+  .drawer-overlay--stacked {
+    pointer-events: auto;
+    background: rgb(26 26 26 / 30%);
+    backdrop-filter: blur(2px);
   }
 }
 

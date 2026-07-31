@@ -18,6 +18,7 @@ import {
   X,
 } from "@lucide/vue";
 import DashboardCalendar from "~/components/admin/dashboard/DashboardCalendar.vue";
+import DashboardDateAgendaDialog from "~/components/admin/dashboard/DashboardDateAgendaDialog.vue";
 import DashboardRoomBoard from "~/components/admin/dashboard/DashboardRoomBoard.vue";
 import DashboardRoomDrawer from "~/components/admin/dashboard/DashboardRoomDrawer.vue";
 import {
@@ -53,6 +54,7 @@ const selectedStatuses = ref<RoomOperationalStatus[]>([]);
 const searchQuery = ref("");
 const sortBy = ref<"room_asc" | "floor_desc" | "status">("room_asc");
 const selectedRoom = ref<DashboardRoom | null>(null);
+const isDateAgendaOpen = ref(false);
 const previousTrigger = ref<HTMLElement | null>(null);
 
 const statusOrder: RoomOperationalStatus[] = [
@@ -200,6 +202,19 @@ const openRoom = (room: DashboardRoom) => {
 const openCalendarItem = (item: DashboardCalendarItem) => {
   const room = dashboardRooms.find((candidate) => candidate.id === item.roomId);
   if (room) openRoom(room);
+};
+
+const openDateAgenda = (date: string) => {
+  selectedDate.value = date;
+  isDateAgendaOpen.value = true;
+};
+
+const closeDateAgenda = () => {
+  isDateAgendaOpen.value = false;
+};
+
+const openDateAgendaItem = (item: DashboardCalendarItem) => {
+  openCalendarItem(item);
 };
 
 const closeRoom = async () => {
@@ -514,6 +529,7 @@ const quickActions = [
         :items="visibleCalendarItems"
         :selected-date="selectedDate"
         @update:selected-date="selectedDate = $event"
+        @select-date="openDateAgenda"
         @select-item="openCalendarItem"
       />
     </section>
@@ -550,7 +566,18 @@ const quickActions = [
     <DashboardRoomDrawer
       v-if="selectedRoom"
       :room="selectedRoom"
+      :stacked="isDateAgendaOpen"
       @close="closeRoom"
+    />
+
+    <DashboardDateAgendaDialog
+      v-if="isDateAgendaOpen"
+      :date="selectedDate"
+      :detail-open="Boolean(selectedRoom)"
+      :items="visibleCalendarItems"
+      :rooms="filteredRooms"
+      @close="closeDateAgenda"
+      @select-item="openDateAgendaItem"
     />
   </div>
 </template>
