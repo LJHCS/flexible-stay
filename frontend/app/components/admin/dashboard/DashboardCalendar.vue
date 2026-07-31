@@ -164,8 +164,16 @@ const calendarDisplayItems = computed<CalendarDisplayItem[]>(() =>
 const calendarWeeks = computed<CalendarWeek[]>(() => {
   const gridStart = new Date(displayMonth.value);
   gridStart.setDate(gridStart.getDate() - gridStart.getDay());
+  const daysInMonth = new Date(
+    displayMonth.value.getFullYear(),
+    displayMonth.value.getMonth() + 1,
+    0,
+  ).getDate();
+  const weekCount = Math.ceil(
+    (displayMonth.value.getDay() + daysInMonth) / 7,
+  );
 
-  return Array.from({ length: 6 }, (_, weekIndex) => {
+  return Array.from({ length: weekCount }, (_, weekIndex) => {
     const weekStart = addDays(gridStart, weekIndex * 7);
     const weekEnd = addDays(weekStart, 7);
     const dates = Array.from({ length: 7 }, (_, dayIndex) =>
@@ -290,9 +298,35 @@ function selectDate(date: Date) {
   emit("update:selectedDate", toISODate(date));
 }
 
+function isInDisplayMonth(date: Date) {
+  return (
+    date.getFullYear() === displayMonth.value.getFullYear() &&
+    date.getMonth() === displayMonth.value.getMonth()
+  );
+}
+
 function weekStyle(week: CalendarWeek) {
+  let leadingOutsideDayCount = 0;
+  let trailingOutsideDayCount = 0;
+
+  while (
+    leadingOutsideDayCount < week.dates.length &&
+    !isInDisplayMonth(week.dates[leadingOutsideDayCount]!)
+  ) {
+    leadingOutsideDayCount += 1;
+  }
+
+  while (
+    trailingOutsideDayCount < week.dates.length - leadingOutsideDayCount &&
+    !isInDisplayMonth(week.dates[week.dates.length - 1 - trailingOutsideDayCount]!)
+  ) {
+    trailingOutsideDayCount += 1;
+  }
+
   return {
     height: `${Math.max(132, 62 + week.laneCount * 24)}px`,
+    "--outside-month-leading-width": `${(leadingOutsideDayCount / 7) * 100}%`,
+    "--outside-month-trailing-width": `${(trailingOutsideDayCount / 7) * 100}%`,
   };
 }
 
@@ -394,7 +428,7 @@ function dateAriaLabel(date: Date) {
               :key="toISODate(date)"
               class="day-cell"
               :class="{
-                'outside-month': date.getMonth() !== displayMonth.getMonth(),
+                'outside-month': !isInDisplayMonth(date),
                 weekend: date.getDay() === 0 || date.getDay() === 6,
                 selected: toISODate(date) === selectedDate,
                 today: toISODate(date) === todayISO,
@@ -606,6 +640,7 @@ function dateAriaLabel(date: Date) {
 
 .calendar-scroll {
   overflow-x: auto;
+  overflow-y: hidden;
   overscroll-behavior-inline: contain;
 }
 
@@ -727,7 +762,30 @@ function dateAriaLabel(date: Date) {
   position: absolute;
   z-index: 2;
   inset: 0;
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
   pointer-events: none;
+}
+
+.calendar-event-layer::before,
+.calendar-event-layer::after {
+  position: absolute;
+  z-index: 4;
+  top: 36px;
+  bottom: 0;
+  background: rgb(247 246 244 / 58%);
+  content: "";
+  pointer-events: none;
+}
+
+.calendar-event-layer::before {
+  left: 0;
+  width: var(--outside-month-leading-width);
+}
+
+.calendar-event-layer::after {
+  right: 0;
+  width: var(--outside-month-trailing-width);
 }
 
 .calendar-event {
@@ -735,6 +793,8 @@ function dateAriaLabel(date: Date) {
   display: block;
   height: 20px;
   min-width: 0;
+  grid-row: 1;
+  align-self: start;
   overflow: hidden;
   margin-right: 3px;
   margin-left: 3px;
