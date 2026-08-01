@@ -1,111 +1,26 @@
 import type {
-  DashboardAlert,
-  DashboardCalendarItem,
-  DashboardMetric,
-  DashboardRoom,
-  DashboardStatusOption,
-  DashboardTask,
-} from "./dashboard.types";
+  RoomCalendarItem,
+  RoomOperationsRoom,
+  RoomOperationalStatus,
+  RoomReservationSummary,
+  RoomStatusOption,
+} from "~/types/room-operations";
 
-export const DEFAULT_DASHBOARD_DATE = "2026-07-30";
+export const ROOM_OPERATIONS_MOCK_AS_OF = "2026-07-30";
+export const DEFAULT_ROOM_OPERATIONS_DATE = ROOM_OPERATIONS_MOCK_AS_OF;
 
-export const dashboardMetrics: DashboardMetric[] = [
-  {
-    label: "전체 점유율",
-    value: "75.0%",
-    detail: "지난달보다 3.2%p 상승",
-    trend: "up",
-  },
-  {
-    label: "판매 가능 객실",
-    value: "2실",
-    detail: "전체 12실 중 즉시 판매 가능",
-    trend: "neutral",
-  },
-  {
-    label: "이번 달 입주",
-    value: "18건",
-    detail: "앞으로 7일 내 4건",
-    trend: "up",
-  },
-  {
-    label: "이번 달 예상 매출",
-    value: "₩27.4M",
-    detail: "월 목표 대비 92%",
-    trend: "neutral",
-  },
-];
-
-export const dashboardAlerts: DashboardAlert[] = [
-  {
-    id: "alert-conflict",
-    label: "예약 충돌 확인",
-    detail: "동일 객실에 일정이 겹친 예약이 있습니다.",
-    count: 1,
-    tone: "critical",
-    href: "/admin/reservations",
-  },
-  {
-    id: "alert-overdue",
-    label: "연체 미수금",
-    detail: "납부 예정일을 지난 결제가 있습니다.",
-    count: 2,
-    tone: "warning",
-    href: "/admin/reservations",
-  },
-  {
-    id: "alert-maintenance",
-    label: "수리로 판매 중지",
-    detail: "판매 재개 전 현장 확인이 필요합니다.",
-    count: 1,
-    tone: "info",
-    filterStatus: "maintenance",
-  },
-];
-
-export const dashboardTasks: DashboardTask[] = [
-  {
-    id: "task-checkin",
-    label: "오늘 체크인",
-    detail: "서류와 객실 준비 확인",
-    count: 1,
-    status: "move_in",
-  },
-  {
-    id: "task-checkout",
-    label: "오늘 체크아웃",
-    detail: "퇴실 확인 및 보증금 정산",
-    count: 1,
-    status: "move_out",
-  },
-  {
-    id: "task-cleaning",
-    label: "청소 대기",
-    detail: "완료 후 판매 가능 전환",
-    count: 2,
-    status: "cleaning",
-  },
-  {
-    id: "task-maintenance",
-    label: "수리 대기",
-    detail: "현장 조치가 필요한 객실",
-    count: 1,
-    status: "maintenance",
-  },
-];
-
-export const dashboardStatusOptions: DashboardStatusOption[] = [
+export const roomOperationsStatusOptions: RoomStatusOption[] = [
   { value: "available", label: "판매 가능" },
+  { value: "active_hold", label: "활성 HOLD" },
   { value: "reserved", label: "예약 완료" },
   { value: "move_in", label: "입주 예정" },
   { value: "occupied", label: "재실 중" },
   { value: "move_out", label: "체크아웃 예정" },
-  { value: "cleaning", label: "청소 중" },
   { value: "maintenance", label: "수리 중" },
   { value: "blocked", label: "판매 중지" },
 ];
 
-export const dashboardRooms: DashboardRoom[] = [
+export const roomOperationsRooms: RoomOperationsRoom[] = [
   {
     id: "room-401",
     buildingId: "building-jinsung",
@@ -120,10 +35,9 @@ export const dashboardRooms: DashboardRoom[] = [
       startDate: "2026-07-10",
       endDate: "2026-08-15",
       status: "checked_in",
-      paymentStatus: "paid",
     },
     nextAction: "8월 15일 체크아웃",
-    activity: ["7월 10일 체크인 완료", "7월 이용료 결제 완료"],
+    activity: ["7월 10일 체크인 완료", "입주 안내 확인 완료"],
   },
   {
     id: "room-402",
@@ -139,10 +53,9 @@ export const dashboardRooms: DashboardRoom[] = [
       startDate: "2026-07-30",
       endDate: "2026-08-28",
       status: "confirmed",
-      paymentStatus: "paid",
     },
     nextAction: "오늘 15:00 체크인",
-    activity: ["체크인 서류 확인 완료", "객실 비밀번호 발급 대기"],
+    activity: ["입주 안내 발송 완료", "객실 비밀번호 발급 대기"],
   },
   {
     id: "room-403",
@@ -151,9 +64,9 @@ export const dashboardRooms: DashboardRoom[] = [
     roomNumber: "403",
     floor: 4,
     roomTypeName: "컴팩트",
-    status: "cleaning",
-    nextAction: "오늘 16:00 청소 완료 예정",
-    activity: ["7월 29일 체크아웃 완료", "청소팀 배정 완료"],
+    status: "available",
+    nextAction: "즉시 판매 가능",
+    activity: ["7월 29일 체크아웃 완료", "객실 점검 완료"],
   },
   {
     id: "room-404",
@@ -169,7 +82,6 @@ export const dashboardRooms: DashboardRoom[] = [
       startDate: "2026-08-04",
       endDate: "2026-08-20",
       status: "confirmed",
-      paymentStatus: "partial",
     },
     nextAction: "8월 4일 입주 예정",
     activity: ["객실 점검 완료", "즉시 판매 가능"],
@@ -188,10 +100,9 @@ export const dashboardRooms: DashboardRoom[] = [
       startDate: "2026-08-01",
       endDate: "2026-08-31",
       status: "confirmed",
-      paymentStatus: "paid",
     },
     nextAction: "8월 1일 입주 준비",
-    activity: ["예약금 결제 완료", "계약서 전자서명 완료"],
+    activity: ["예약 확인 완료", "입주 안내 발송 완료"],
   },
   {
     id: "room-302",
@@ -207,7 +118,6 @@ export const dashboardRooms: DashboardRoom[] = [
       startDate: "2026-07-12",
       endDate: "2026-08-10",
       status: "checked_in",
-      paymentStatus: "paid",
     },
     nextAction: "8월 10일 체크아웃",
     activity: ["7월 12일 체크인 완료", "시설 문의 1건 처리 완료"],
@@ -226,10 +136,9 @@ export const dashboardRooms: DashboardRoom[] = [
       startDate: "2026-07-01",
       endDate: "2026-07-30",
       status: "checking_out",
-      paymentStatus: "paid",
     },
     nextAction: "오늘 11:00 체크아웃",
-    activity: ["퇴실 안내 발송 완료", "청소팀 자동 배정 예정"],
+    activity: ["퇴실 안내 발송 완료", "퇴실 확인 예정"],
   },
   {
     id: "room-304",
@@ -256,7 +165,6 @@ export const dashboardRooms: DashboardRoom[] = [
       startDate: "2026-08-06",
       endDate: "2026-09-05",
       status: "confirmed",
-      paymentStatus: "partial",
     },
     nextAction: "8월 6일 입주 예정",
     activity: ["객실 점검 완료", "사진 업데이트 완료"],
@@ -275,10 +183,9 @@ export const dashboardRooms: DashboardRoom[] = [
       startDate: "2026-07-20",
       endDate: "2026-08-02",
       status: "checked_in",
-      paymentStatus: "overdue",
     },
-    nextAction: "연체 결제 확인 필요",
-    activity: ["7월 20일 체크인 완료", "결제 안내 자동 발송"],
+    nextAction: "8월 2일 체크아웃",
+    activity: ["7월 20일 체크인 완료", "시설 문의 확인 완료"],
   },
   {
     id: "room-203",
@@ -298,13 +205,13 @@ export const dashboardRooms: DashboardRoom[] = [
     roomNumber: "204",
     floor: 2,
     roomTypeName: "스탠다드",
-    status: "cleaning",
-    nextAction: "오늘 14:30 청소 검수",
-    activity: ["체크아웃 완료", "청소 진행 중"],
+    status: "available",
+    nextAction: "즉시 판매 가능",
+    activity: ["체크아웃 완료", "객실 점검 완료"],
   },
 ];
 
-export const dashboardCalendarItems: DashboardCalendarItem[] = [
+export const roomOperationsCalendarItems: RoomCalendarItem[] = [
   {
     id: "calendar-401",
     roomId: "room-401",
@@ -313,7 +220,7 @@ export const dashboardCalendarItems: DashboardCalendarItem[] = [
     startAt: "2026-07-10",
     endAt: "2026-08-15",
     label: "이서윤 · 재실",
-    startLabel: "계약일 · 이서윤",
+    startLabel: "입주일 · 이서윤",
     endLabel: "퇴소일 · 이서윤",
   },
   {
@@ -324,17 +231,8 @@ export const dashboardCalendarItems: DashboardCalendarItem[] = [
     startAt: "2026-07-30",
     endAt: "2026-08-28",
     label: "박민서 · 오늘 입주",
-    startLabel: "계약일 · 박민서",
+    startLabel: "입주일 · 박민서",
     endLabel: "퇴소일 · 박민서",
-  },
-  {
-    id: "calendar-403",
-    roomId: "room-403",
-    kind: "cleaning",
-    status: "cleaning",
-    startAt: "2026-07-29",
-    endAt: "2026-07-31",
-    label: "퇴실 청소",
   },
   {
     id: "calendar-404",
@@ -344,8 +242,17 @@ export const dashboardCalendarItems: DashboardCalendarItem[] = [
     startAt: "2026-08-04",
     endAt: "2026-08-20",
     label: "윤지호 · 예약",
-    startLabel: "계약일 · 윤지호",
+    startLabel: "입주일 · 윤지호",
     endLabel: "퇴소일 · 윤지호",
+  },
+  {
+    id: "calendar-hold-404",
+    roomId: "room-404",
+    kind: "hold",
+    status: "active_hold",
+    startAt: "2026-07-30",
+    endAt: "2026-08-01",
+    label: "견적 응답 대기 HOLD",
   },
   {
     id: "calendar-301",
@@ -355,7 +262,7 @@ export const dashboardCalendarItems: DashboardCalendarItem[] = [
     startAt: "2026-08-01",
     endAt: "2026-08-31",
     label: "최지호 · 예약",
-    startLabel: "계약일 · 최지호",
+    startLabel: "입주일 · 최지호",
     endLabel: "퇴소일 · 최지호",
   },
   {
@@ -366,7 +273,7 @@ export const dashboardCalendarItems: DashboardCalendarItem[] = [
     startAt: "2026-07-12",
     endAt: "2026-08-10",
     label: "강하늘 · 재실",
-    startLabel: "계약일 · 강하늘",
+    startLabel: "입주일 · 강하늘",
     endLabel: "퇴소일 · 강하늘",
   },
   {
@@ -377,7 +284,7 @@ export const dashboardCalendarItems: DashboardCalendarItem[] = [
     startAt: "2026-07-01",
     endAt: "2026-07-30",
     label: "한예린 · 오늘 퇴실",
-    startLabel: "계약일 · 한예린",
+    startLabel: "입주일 · 한예린",
     endLabel: "퇴소일 · 한예린",
   },
   {
@@ -397,7 +304,7 @@ export const dashboardCalendarItems: DashboardCalendarItem[] = [
     startAt: "2026-08-06",
     endAt: "2026-09-05",
     label: "김도윤 · 예약",
-    startLabel: "계약일 · 김도윤",
+    startLabel: "입주일 · 김도윤",
     endLabel: "퇴소일 · 김도윤",
   },
   {
@@ -408,7 +315,7 @@ export const dashboardCalendarItems: DashboardCalendarItem[] = [
     startAt: "2026-07-20",
     endAt: "2026-08-02",
     label: "정가람 · 재실",
-    startLabel: "계약일 · 정가람",
+    startLabel: "입주일 · 정가람",
     endLabel: "퇴소일 · 정가람",
   },
   {
@@ -420,13 +327,164 @@ export const dashboardCalendarItems: DashboardCalendarItem[] = [
     endAt: "2026-08-06",
     label: "판매 중지",
   },
-  {
-    id: "calendar-204",
-    roomId: "room-204",
-    kind: "cleaning",
-    status: "cleaning",
-    startAt: "2026-07-30",
-    endAt: "2026-08-01",
-    label: "퇴실 청소",
-  },
 ];
+
+const saleRestrictionPriority: RoomOperationalStatus[] = [
+  "blocked",
+  "maintenance",
+];
+
+const secondaryOperationPriority: RoomOperationalStatus[] = ["active_hold"];
+
+function isActiveRange(item: RoomCalendarItem, date: string) {
+  if (item.startAt === item.endAt) return item.startAt === date;
+  return item.startAt <= date && date < item.endAt;
+}
+
+export function isRoomSellableAtDate(roomId: string, date: string) {
+  return !roomOperationsCalendarItems.some(
+    (item) =>
+      item.roomId === roomId &&
+      isActiveRange(item, date) &&
+      ["reservation", "hold", "maintenance", "block"].includes(item.kind),
+  );
+}
+
+function formatShortDate(value: string) {
+  const [, month, day] = value.split("-");
+  return `${Number(month)}월 ${Number(day)}일`;
+}
+
+function roomReservations(room: RoomOperationsRoom) {
+  return [room.currentReservation, room.nextReservation].filter(
+    (reservation): reservation is RoomReservationSummary => Boolean(reservation),
+  );
+}
+
+function representativeStatus(
+  room: RoomOperationsRoom,
+  date: string,
+  items: RoomCalendarItem[],
+): RoomOperationalStatus {
+  const activeSaleRestriction = saleRestrictionPriority.find((status) =>
+    items.some(
+      (item) =>
+        item.roomId === room.id &&
+        item.status === status &&
+        item.kind !== "reservation" &&
+        isActiveRange(item, date),
+    ),
+  );
+
+  if (activeSaleRestriction) return activeSaleRestriction;
+
+  const reservation = items.find(
+    (item) =>
+      item.roomId === room.id &&
+      item.kind === "reservation" &&
+      item.startAt <= date &&
+      date <= item.endAt,
+  );
+
+  if (reservation) {
+    if (reservation.endAt === date) return "move_out";
+    if (reservation.startAt === date) return "move_in";
+    return reservation.status === "reserved" || reservation.status === "move_in"
+      ? "reserved"
+      : "occupied";
+  }
+
+  const activeSecondaryOperation = secondaryOperationPriority.find((status) =>
+    items.some(
+      (item) =>
+        item.roomId === room.id &&
+        item.status === status &&
+        item.kind !== "reservation" &&
+        isActiveRange(item, date),
+    ),
+  );
+
+  return activeSecondaryOperation ?? "available";
+}
+
+function actionForDate(
+  room: RoomOperationsRoom,
+  date: string,
+  status: RoomOperationalStatus,
+  items: RoomCalendarItem[],
+  currentReservation?: RoomReservationSummary,
+  nextReservation?: RoomReservationSummary,
+) {
+  const operationStatuses: RoomOperationalStatus[] = [
+    "blocked",
+    "maintenance",
+    "active_hold",
+  ];
+  const activeOperation = operationStatuses.includes(status)
+    ? items.find(
+        (item) =>
+          item.roomId === room.id &&
+          item.kind !== "reservation" &&
+          item.status === status &&
+          isActiveRange(item, date),
+      )
+    : undefined;
+
+  if (activeOperation) {
+    if (status === "blocked") return activeOperation.label;
+    return `${activeOperation.label} · ${formatShortDate(activeOperation.endAt)} 종료 예정`;
+  }
+
+  if (status === "move_in") return `${formatShortDate(date)} 입주 예정`;
+  if (status === "move_out") return `${formatShortDate(date)} 체크아웃 예정`;
+  if (status === "occupied" && currentReservation) {
+    return `${formatShortDate(currentReservation.endDate)} 체크아웃`;
+  }
+  if (status === "reserved" && currentReservation) {
+    return `예약 확정 · ${formatShortDate(currentReservation.endDate)} 퇴실 예정`;
+  }
+  if (nextReservation) {
+    return `${formatShortDate(nextReservation.startDate)} 입주 예정`;
+  }
+  return "즉시 판매 가능";
+}
+
+export function getRoomOperationsRooms(date: string): RoomOperationsRoom[] {
+  return roomOperationsRooms.map((room) => {
+    const reservations = roomReservations(room);
+    const currentReservation = reservations.find(
+      (reservation) =>
+        reservation.startDate <= date && date <= reservation.endDate,
+    );
+    const nextReservation = reservations
+      .filter((reservation) => reservation.startDate > date)
+      .sort((reservationA, reservationB) =>
+        reservationA.startDate.localeCompare(reservationB.startDate),
+      )[0];
+    const status = representativeStatus(
+      room,
+      date,
+      roomOperationsCalendarItems,
+    );
+    const {
+      currentReservation: _currentReservation,
+      nextReservation: _nextReservation,
+      ...baseRoom
+    } = room;
+
+    return {
+      ...baseRoom,
+      status,
+      nextAction: actionForDate(
+        room,
+        date,
+        status,
+        roomOperationsCalendarItems,
+        currentReservation,
+        nextReservation,
+      ),
+      ...(currentReservation ? { currentReservation } : {}),
+      ...(nextReservation ? { nextReservation } : {}),
+    };
+  });
+}

@@ -41,6 +41,9 @@ test("the MVP exposes the required public and admin routes", () => {
     "app/pages/stays/index.vue",
     "app/pages/login.vue",
     "app/pages/admin/dashboard/index.vue",
+    "app/pages/admin/rooms/index.vue",
+    "app/pages/admin/reservations.vue",
+    "app/pages/admin/reservations/new.vue",
   ];
 
   assert.match(
@@ -54,15 +57,89 @@ test("the MVP exposes the required public and admin routes", () => {
   }
 });
 
-test("calendar agenda shifts into the remaining space while reusing the existing drawer", () => {
-  const calendar = readFileSync(
+test("the admin shell exposes the operating IA through an accessible mobile drawer", () => {
+  const sidebar = readFileSync(
+    join(root, "app", "components", "AdminSidebar.vue"),
+    "utf8",
+  );
+  const layout = readFileSync(
+    join(root, "app", "layouts", "admin.vue"),
+    "utf8",
+  );
+
+  for (const label of [
+    "운영 홈",
+    "예약 관리",
+    "객실 운영",
+    "숙소 설정",
+    "지점 관리",
+    "객실 타입",
+  ]) {
+    assert.match(sidebar, new RegExp(label));
+  }
+
+  assert.match(sidebar, /to:\s*["']\/admin\/rooms\?view=status["']/);
+  assert.match(sidebar, /activePath:\s*["']\/admin\/rooms["']/);
+  assert.match(sidebar, /aria-controls="admin-navigation-drawer"/);
+  assert.match(sidebar, /:aria-expanded="isMobileOpen"/);
+  assert.match(sidebar, /event\.key === ["']Escape["']/);
+  assert.match(sidebar, /route\.fullPath/);
+  assert.match(sidebar, /class="drawer-overlay"/);
+  assert.match(sidebar, /현재 건물/);
+  assert.match(sidebar, /handleSignOut/);
+  assert.doesNotMatch(layout, /admin-topbar/);
+});
+
+test("reservation routes validate dashboard drilldowns and calendar prefills", () => {
+  const reservations = readFileSync(
+    join(root, "app", "pages", "admin", "reservations.vue"),
+    "utf8",
+  );
+  const createReservation = readFileSync(
+    join(root, "app", "pages", "admin", "reservations", "new.vue"),
+    "utf8",
+  );
+
+  for (const query of [
+    "reservation_id",
+    "activity_date",
+    "arrival_date",
+    "departure_date",
+  ]) {
+    assert.match(reservations, new RegExp(query));
+  }
+  assert.match(reservations, /isValidIsoDate/);
+  assert.match(reservations, /visibleReservations\.length === 0/);
+  assert.match(reservations, /\/admin\/reservations\/new/);
+  assert.doesNotMatch(reservations, /결제 예정액/);
+
+  for (const query of ["room_id", "check_in", "check_out"]) {
+    assert.match(createReservation, new RegExp(query));
+  }
+  assert.match(createReservation, /form\.checkOut <= form\.checkIn/);
+  assert.match(createReservation, /실제 예약은 생성되거나\s*저장되지 않습니다/);
+});
+
+test("room operations owns the calendar agenda and reuses its detail drawer", () => {
+  const timeline = readFileSync(
     join(
       root,
       "app",
       "components",
       "admin",
-      "dashboard",
-      "DashboardCalendar.vue",
+      "rooms",
+      "RoomCalendar.vue",
+    ),
+    "utf8",
+  );
+  const monthCalendar = readFileSync(
+    join(
+      root,
+      "app",
+      "components",
+      "admin",
+      "rooms",
+      "RoomMonthCalendar.vue",
     ),
     "utf8",
   );
@@ -72,8 +149,8 @@ test("calendar agenda shifts into the remaining space while reusing the existing
       "app",
       "components",
       "admin",
-      "dashboard",
-      "DashboardDateAgendaDialog.vue",
+      "rooms",
+      "RoomDateAgendaDialog.vue",
     ),
     "utf8",
   );
@@ -83,34 +160,66 @@ test("calendar agenda shifts into the remaining space while reusing the existing
       "app",
       "components",
       "admin",
-      "dashboard",
-      "DashboardRoomDrawer.vue",
+      "rooms",
+      "RoomDetailDrawer.vue",
     ),
+    "utf8",
+  );
+  const rooms = readFileSync(
+    join(root, "app", "pages", "admin", "rooms", "index.vue"),
     "utf8",
   );
   const dashboard = readFileSync(
     join(root, "app", "pages", "admin", "dashboard", "index.vue"),
     "utf8",
   );
+  const dashboardMapper = readFileSync(
+    join(
+      root,
+      "app",
+      "pages",
+      "admin",
+      "dashboard",
+      "dashboard-home.mapper.ts",
+    ),
+    "utf8",
+  );
 
-  assert.match(calendar, /selectDate:\s*\[value:\s*string\]/);
-  assert.match(calendar, /emit\("selectDate", value\)/);
-  assert.match(dashboard, /<DashboardDateAgendaDialog/);
+  assert.match(timeline, /selectDate:\s*\[value:\s*string\]/);
+  assert.match(monthCalendar, /selectDate:\s*\[value:\s*string\]/);
+  assert.match(monthCalendar, /emit\("selectDate", value\)/);
+  assert.match(monthCalendar, /const weekCount = Math\.ceil/);
+  assert.match(monthCalendar, /--outside-month-leading-width/);
+  assert.match(monthCalendar, /calendar-event-layer::before/);
+  assert.match(monthCalendar, /displayType:\s*"move-in"/);
+  assert.match(monthCalendar, /displayType:\s*"move-out"/);
+  assert.match(rooms, /v-if="calendarRange === 'month'"/);
+  assert.match(rooms, /<RoomMonthCalendar/);
+  assert.match(rooms, /<RoomDateAgendaDialog/);
   assert.match(agenda, /aria-modal="true"/);
   assert.match(agenda, /emit\("selectItem", entry\.item\)/);
   assert.match(
-    dashboard,
-    /const openDateAgendaItem = \(item: DashboardCalendarItem\) => \{\s*openCalendarItem\(item\);\s*\}/,
+    rooms,
+    /function openDateAgendaItem\([^)]*\)\s*\{\s*openCalendarItem\(item\);\s*\}/,
   );
-  assert.match(dashboard, /:stacked="isDateAgendaOpen"/);
-  assert.match(dashboard, /:detail-open="Boolean\(selectedRoom\)"/);
+  assert.match(rooms, /:stacked="isDateAgendaOpen"/);
+  assert.match(rooms, /:detail-open="Boolean\(selectedRoom\)"/);
+  assert.match(rooms, /query\.sellable/);
+  assert.match(rooms, /isRoomSellableAtDate/);
+  assert.match(dashboardMapper, /sellable:\s*["']true["']/);
   assert.match(agenda, /agenda-overlay--detail-open/);
   assert.match(
     agenda,
     /padding-right:\s*calc\(var\(--detail-drawer-width\) \+ 24px\)/,
   );
   assert.match(drawer, /drawer-overlay--stacked/);
+  assert.match(drawer, /reservation_id/);
+  assert.match(drawer, /calendarItem\.id\.replace/);
   assert.match(drawer, /pointer-events:\s*none/);
-  assert.doesNotMatch(agenda, /<DashboardRoomDrawer/);
+  assert.doesNotMatch(agenda, /<RoomDetailDrawer/);
   assert.doesNotMatch(drawer, /drawer-overlay--embedded/);
+  assert.doesNotMatch(
+    dashboard,
+    /<(?:Dashboard|Room)(?:RoomBoard|StatusBoard|Calendar)/,
+  );
 });

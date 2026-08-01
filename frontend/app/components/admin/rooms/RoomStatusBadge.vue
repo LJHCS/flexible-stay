@@ -3,14 +3,14 @@ import {
   Ban,
   CalendarClock,
   CircleCheck,
+  Clock3,
   DoorOpen,
   LogIn,
   LogOut,
-  Sparkles,
   Wrench,
 } from "@lucide/vue";
 import type { Component } from "vue";
-import type { RoomOperationalStatus } from "~/pages/admin/dashboard/dashboard.types";
+import type { RoomOperationalStatus } from "~/types/room-operations";
 
 const props = withDefaults(
   defineProps<{
@@ -27,11 +27,11 @@ const statusMeta: Record<
   { label: string; icon: Component }
 > = {
   available: { label: "판매 가능", icon: CircleCheck },
+  active_hold: { label: "활성 HOLD", icon: Clock3 },
   reserved: { label: "예약 완료", icon: CalendarClock },
   move_in: { label: "입주 예정", icon: LogIn },
   occupied: { label: "재실 중", icon: DoorOpen },
   move_out: { label: "체크아웃 예정", icon: LogOut },
-  cleaning: { label: "청소 중", icon: Sparkles },
   maintenance: { label: "수리 중", icon: Wrench },
   blocked: { label: "판매 중지", icon: Ban },
 };
@@ -80,6 +80,12 @@ const meta = computed(() => statusMeta[props.status]);
   background: #e9f6f1;
 }
 
+.status-badge[data-status="active_hold"] {
+  border-color: #ead9a7;
+  color: #765c14;
+  background: #fff8df;
+}
+
 .status-badge[data-status="reserved"] {
   border-color: #c7dced;
   color: #315f7c;
@@ -102,12 +108,6 @@ const meta = computed(() => statusMeta[props.status]);
   border-color: #eadb9b;
   color: #755d0c;
   background: #fff7d9;
-}
-
-.status-badge[data-status="cleaning"] {
-  border-color: #d9cff0;
-  color: #6b538f;
-  background: #f4effb;
 }
 
 .status-badge[data-status="maintenance"] {

@@ -1,19 +1,19 @@
 <script setup lang="ts">
 import { RotateCcw } from "@lucide/vue";
-import DashboardRoomCard from "./DashboardRoomCard.vue";
-import type { DashboardRoom } from "~/pages/admin/dashboard/dashboard.types";
+import RoomStatusCard from "./RoomStatusCard.vue";
+import type { RoomOperationsRoom } from "~/types/room-operations";
 
 const props = defineProps<{
-  rooms: DashboardRoom[];
+  rooms: RoomOperationsRoom[];
 }>();
 
 const emit = defineEmits<{
-  select: [room: DashboardRoom];
+  select: [room: RoomOperationsRoom];
   reset: [];
 }>();
 
 const floorGroups = computed(() => {
-  const groups = new Map<number, DashboardRoom[]>();
+  const groups = new Map<number, RoomOperationsRoom[]>();
 
   props.rooms.forEach((room) => {
     const floorRooms = groups.get(room.floor) ?? [];
@@ -31,7 +31,10 @@ const floorGroups = computed(() => {
       ).length,
       available: rooms.filter((room) => room.status === "available").length,
       service: rooms.filter((room) =>
-        ["cleaning", "maintenance", "blocked"].includes(room.status),
+        ["maintenance", "blocked"].includes(room.status),
+      ).length,
+      hold: rooms.filter((room) =>
+        ["active_hold", "reserved"].includes(room.status),
       ).length,
     }));
 });
@@ -63,11 +66,15 @@ const floorGroups = computed(() => {
             <dt>현장 조치</dt>
             <dd>{{ group.service }}</dd>
           </div>
+          <div>
+            <dt>예약·홀드</dt>
+            <dd>{{ group.hold }}</dd>
+          </div>
         </dl>
       </header>
 
       <div class="room-grid">
-        <DashboardRoomCard
+        <RoomStatusCard
           v-for="room in group.rooms"
           :key="room.id"
           :room="room"

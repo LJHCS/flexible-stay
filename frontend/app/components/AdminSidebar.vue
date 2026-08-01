@@ -3,14 +3,22 @@ import {
   BedDouble,
   Building2,
   CalendarCheck2,
+  DoorOpen,
   ExternalLink,
   LayoutDashboard,
   LogOut,
+  Menu,
+  X,
 } from "@lucide/vue";
 
 const route = useRoute();
 const auth = useAuth();
 const hasMounted = ref(false);
+const isMobileOpen = ref(false);
+const mobileMenuButton = ref<HTMLButtonElement | null>(null);
+const mobileCloseButton = ref<HTMLButtonElement | null>(null);
+const mobileDrawer = ref<HTMLElement | null>(null);
+let previousBodyOverflow = "";
 
 const accountName = computed(() =>
   hasMounted.value ? (auth.user.value?.name ?? "운영 매니저") : "운영 매니저",
@@ -22,33 +30,178 @@ const accountEmail = computed(() =>
     : "데모 계정",
 );
 
+const closeMobileNav = async (restoreFocus = false) => {
+  if (!isMobileOpen.value) return;
+  isMobileOpen.value = false;
+  if (restoreFocus) {
+    await nextTick();
+    mobileMenuButton.value?.focus();
+  }
+};
+
+const openMobileNav = async () => {
+  isMobileOpen.value = true;
+  await nextTick();
+  mobileCloseButton.value?.focus();
+};
+
+const handleKeydown = (event: KeyboardEvent) => {
+  if (event.key === "Escape" && isMobileOpen.value) {
+    void closeMobileNav(true);
+    return;
+  }
+
+  if (event.key !== "Tab" || !isMobileOpen.value || !mobileDrawer.value) {
+    return;
+  }
+
+  const focusableElements = Array.from(
+    mobileDrawer.value.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ),
+  );
+  const firstElement = focusableElements[0];
+  const lastElement = focusableElements.at(-1);
+  if (!firstElement || !lastElement) return;
+
+  if (event.shiftKey && document.activeElement === firstElement) {
+    event.preventDefault();
+    lastElement.focus();
+  } else if (!event.shiftKey && document.activeElement === lastElement) {
+    event.preventDefault();
+    firstElement.focus();
+  }
+};
+
+const handleResize = () => {
+  if (window.innerWidth > 900 && isMobileOpen.value) {
+    void closeMobileNav();
+  }
+};
+
 onMounted(() => {
   hasMounted.value = true;
+  window.addEventListener("keydown", handleKeydown);
+  window.addEventListener("resize", handleResize);
 });
 
-const navigation = [
-  { label: "대시보드", to: "/admin/dashboard", icon: LayoutDashboard },
-  { label: "지점 관리", to: "/admin/buildings", icon: Building2 },
-  {
-    label: "객실 타입",
-    to: "/admin/room-types/room-standard-seongsu",
-    icon: BedDouble,
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", handleKeydown);
+  window.removeEventListener("resize", handleResize);
+  document.body.style.overflow = previousBodyOverflow;
+});
+
+watch(
+  () => route.fullPath,
+  () => {
+    void closeMobileNav();
   },
-  { label: "예약 관리", to: "/admin/reservations", icon: CalendarCheck2 },
+);
+
+watch(isMobileOpen, (isOpen) => {
+  if (isOpen) {
+    previousBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return;
+  }
+
+  document.body.style.overflow = previousBodyOverflow;
+});
+
+const navigationGroups = [
+  {
+    id: "operations",
+    label: "운영",
+    items: [
+      {
+        label: "운영 홈",
+        to: "/admin/dashboard",
+        activePath: "/admin/dashboard",
+        icon: LayoutDashboard,
+      },
+      {
+        label: "예약 관리",
+        to: "/admin/reservations",
+        activePath: "/admin/reservations",
+        icon: CalendarCheck2,
+      },
+      {
+        label: "객실 운영",
+        to: "/admin/rooms?view=status",
+        activePath: "/admin/rooms",
+        icon: BedDouble,
+      },
+    ],
+  },
+  {
+    id: "property-settings",
+    label: "숙소 설정",
+    items: [
+      {
+        label: "지점 관리",
+        to: "/admin/buildings",
+        activePath: "/admin/buildings",
+        icon: Building2,
+      },
+      {
+        label: "객실 타입",
+        to: "/admin/room-types/room-standard-seongsu",
+        activePath: "/admin/room-types",
+        icon: DoorOpen,
+      },
+    ],
+  },
 ];
 
 const isActive = (path: string) =>
-  route.path === path ||
-  (path !== "/admin/dashboard" && route.path.startsWith(path));
+  route.path === path || route.path.startsWith(`${path}/`);
 
 const handleSignOut = async () => {
+  await closeMobileNav();
   await auth.signOut();
   await navigateTo("/login");
 };
 </script>
 
 <template>
-  <aside class="admin-sidebar">
+  <header class="admin-mobile-bar">
+    <NuxtLink to="/" class="mobile-brand" aria-label="Flexible Stay 홈">
+      <span class="brand-symbol" aria-hidden="true">F</span>
+      <span>
+        <strong>Flexible Stay</strong>
+        <small>진성빌딩</small>
+      </span>
+    </NuxtLink>
+    <button
+      ref="mobileMenuButton"
+      type="button"
+      class="mobile-menu-button"
+      aria-label="관리자 메뉴 열기"
+      aria-controls="admin-navigation-drawer"
+      :aria-expanded="isMobileOpen"
+      @click="openMobileNav"
+    >
+      <Menu :size="21" aria-hidden="true" />
+    </button>
+  </header>
+
+  <button
+    v-if="isMobileOpen"
+    type="button"
+    class="drawer-overlay"
+    aria-label="관리자 메뉴 닫기"
+    @click="closeMobileNav(true)"
+  />
+
+  <aside
+    id="admin-navigation-drawer"
+    ref="mobileDrawer"
+    class="admin-sidebar"
+    :class="{ 'mobile-open': isMobileOpen }"
+    :role="isMobileOpen ? 'dialog' : undefined"
+    :aria-modal="isMobileOpen ? 'true' : undefined"
+    :aria-label="isMobileOpen ? '관리자 메뉴' : undefined"
+  >
     <div class="brand">
       <NuxtLink to="/" class="brand-link" aria-label="Flexible Stay 홈">
         <span class="brand-symbol" aria-hidden="true">F</span>
@@ -57,20 +210,53 @@ const handleSignOut = async () => {
           <small>Operations</small>
         </span>
       </NuxtLink>
+      <button
+        ref="mobileCloseButton"
+        type="button"
+        class="mobile-drawer-close"
+        aria-label="관리자 메뉴 닫기"
+        @click="closeMobileNav(true)"
+      >
+        <X :size="20" aria-hidden="true" />
+      </button>
     </div>
 
     <nav class="admin-nav" aria-label="관리자 메뉴">
-      <NuxtLink
-        v-for="item in navigation"
-        :key="item.to"
-        :to="item.to"
-        class="admin-nav-link"
-        :class="{ active: isActive(item.to) }"
+      <section
+        v-for="group in navigationGroups"
+        :key="group.id"
+        class="admin-nav-group"
+        :aria-labelledby="`admin-nav-${group.id}`"
       >
-        <component :is="item.icon" class="nav-icon" :size="18" aria-hidden="true" />
-        <span>{{ item.label }}</span>
-      </NuxtLink>
+        <p :id="`admin-nav-${group.id}`" class="admin-nav-label">
+          {{ group.label }}
+        </p>
+        <div class="admin-nav-list">
+          <NuxtLink
+            v-for="item in group.items"
+            :key="item.to"
+            :to="item.to"
+            class="admin-nav-link"
+            :class="{ active: isActive(item.activePath) }"
+            :aria-current="isActive(item.activePath) ? 'page' : undefined"
+            @click="closeMobileNav()"
+          >
+            <component
+              :is="item.icon"
+              class="nav-icon"
+              :size="18"
+              aria-hidden="true"
+            />
+            <span>{{ item.label }}</span>
+          </NuxtLink>
+        </div>
+      </section>
     </nav>
+
+    <NuxtLink to="/" class="sidebar-site-link">
+      <ExternalLink :size="15" aria-hidden="true" />
+      고객 화면 보기
+    </NuxtLink>
 
     <div class="sidebar-building">
       <span class="sidebar-building__icon" aria-hidden="true">
@@ -102,6 +288,12 @@ const handleSignOut = async () => {
 </template>
 
 <style scoped>
+.admin-mobile-bar,
+.drawer-overlay,
+.mobile-drawer-close {
+  display: none;
+}
+
 .admin-sidebar {
   position: fixed;
   inset: 0 auto 0 0;
@@ -115,6 +307,10 @@ const handleSignOut = async () => {
 }
 
 .brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   padding: 24px 18px 21px;
   border-bottom: 1px solid rgb(255 255 255 / 12%);
 }
@@ -158,8 +354,25 @@ const handleSignOut = async () => {
 
 .admin-nav {
   display: grid;
-  gap: 5px;
+  gap: 20px;
   padding: 18px 12px;
+}
+
+.admin-nav-group {
+  min-width: 0;
+}
+
+.admin-nav-label {
+  margin: 0 12px 7px;
+  color: rgb(255 255 255 / 42%);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.admin-nav-list {
+  display: grid;
+  gap: 5px;
 }
 
 .admin-nav-link {
@@ -193,12 +406,31 @@ const handleSignOut = async () => {
   opacity: 0.88;
 }
 
+.sidebar-site-link {
+  display: flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 9px;
+  margin: auto 12px 8px;
+  padding: 0 12px;
+  border-radius: 8px;
+  color: rgb(255 255 255 / 62%);
+  font-size: 11px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.sidebar-site-link:hover {
+  background: rgb(255 255 255 / 8%);
+  color: #fff;
+}
+
 .sidebar-building {
   display: grid;
   grid-template-columns: 34px minmax(0, 1fr) auto;
   align-items: center;
   gap: 9px;
-  margin: auto 12px 0;
+  margin: 0 12px;
   padding: 12px;
   border: 1px solid rgb(255 255 255 / 13%);
   border-radius: 10px;
@@ -303,30 +535,130 @@ const handleSignOut = async () => {
 }
 
 @media (max-width: 900px) {
-  .admin-sidebar {
+  .admin-mobile-bar {
     position: sticky;
     top: 0;
-    width: 100%;
-    height: auto;
-    flex-direction: row;
+    z-index: 30;
+    display: flex;
+    min-height: 60px;
     align-items: center;
-    overflow-x: auto;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 0 14px;
+    border-bottom: 1px solid rgb(255 255 255 / 12%);
+    background: var(--admin-sidebar);
+    color: #fff;
+  }
+
+  .mobile-brand {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 10px;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .mobile-brand .brand-symbol {
+    width: 34px;
+    height: 34px;
+    flex: 0 0 auto;
+    border-radius: 10px;
+    font-size: 15px;
+  }
+
+  .mobile-brand strong,
+  .mobile-brand small {
+    display: block;
+  }
+
+  .mobile-brand strong {
+    overflow: hidden;
+    font-size: 13px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mobile-brand small {
+    margin-top: 2px;
+    color: rgb(255 255 255 / 54%);
+    font-size: 9px;
+  }
+
+  .mobile-menu-button,
+  .mobile-drawer-close {
+    display: inline-grid;
+    width: 44px;
+    height: 44px;
+    flex: 0 0 auto;
+    place-items: center;
+    border: 1px solid rgb(255 255 255 / 18%);
+    border-radius: 9px;
+    background: transparent;
+    color: #fff;
+    cursor: pointer;
+  }
+
+  .drawer-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 35;
+    display: block;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: rgb(8 22 19 / 55%);
+  }
+
+  .admin-sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    z-index: 40;
+    width: min(84vw, 288px);
+    height: 100dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition:
+      transform 180ms ease,
+      visibility 0s linear 180ms;
+  }
+
+  .admin-sidebar.mobile-open {
+    transform: translateX(0);
+    visibility: visible;
+    transition-delay: 0s;
   }
 
   .brand {
-    flex: 0 0 auto;
-    padding: 12px 16px;
-    border: 0;
-  }
-
-  .brand small {
-    display: none;
+    padding: 18px 16px;
   }
 
   .admin-nav {
-    display: flex;
-    flex: 1 0 auto;
-    padding: 8px;
+    display: grid;
+    gap: 20px;
+    padding: 18px 12px;
+  }
+
+  .admin-nav-group {
+    display: block;
+  }
+
+  .admin-nav-list {
+    display: grid;
+    gap: 5px;
+  }
+
+  .admin-nav-label {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    white-space: normal;
   }
 
   .admin-nav-link {
@@ -334,33 +666,34 @@ const handleSignOut = async () => {
     white-space: nowrap;
   }
 
-  .sidebar-account {
-    display: none;
+  .sidebar-site-link {
+    display: flex;
   }
 
   .sidebar-building {
-    display: none;
+    display: grid;
+  }
+
+  .sidebar-account {
+    display: grid;
   }
 }
 
 @media (max-width: 620px) {
-  .brand strong {
-    display: none;
-  }
-
-  .brand-symbol {
-    width: 34px;
-    height: 34px;
-  }
-
   .admin-nav-link {
-    padding: 0 10px;
+    padding: 0 12px;
     font-size: 12px;
   }
 
   .nav-icon {
     width: 16px;
     height: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-sidebar {
+    transition: none;
   }
 }
 </style>

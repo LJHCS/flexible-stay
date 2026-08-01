@@ -3,48 +3,53 @@ import {
   Ban,
   CalendarClock,
   ChevronRight,
+  Clock3,
   DoorOpen,
   LogIn,
   LogOut,
-  Sparkles,
+  Plus,
   Wrench,
   X,
 } from "@lucide/vue";
 import type { Component } from "vue";
 import type {
-  DashboardCalendarItem,
-  DashboardRoom,
-} from "~/pages/admin/dashboard/dashboard.types";
-import DashboardStatusBadge from "./DashboardStatusBadge.vue";
+  RoomCalendarItem,
+  RoomOperationsRoom,
+  RoomOperationalStatus,
+} from "~/types/room-operations";
+import RoomStatusBadge from "./RoomStatusBadge.vue";
 
 type AgendaEntryKind =
-  | "contract-start"
+  | "move-in"
+  | "reservation"
   | "move-out"
-  | "cleaning"
+  | "hold"
   | "maintenance"
   | "block";
 
 interface AgendaEntry {
   key: string;
-  item: DashboardCalendarItem;
-  room: DashboardRoom;
+  item: RoomCalendarItem;
+  room: RoomOperationsRoom;
   kind: AgendaEntryKind;
   typeLabel: string;
   title: string;
   dateLabel: string;
   icon: Component;
+  status: RoomOperationalStatus;
 }
 
 const props = defineProps<{
   date: string;
   detailOpen: boolean;
-  items: DashboardCalendarItem[];
-  rooms: DashboardRoom[];
+  items: RoomCalendarItem[];
+  rooms: RoomOperationsRoom[];
+  sellableRoomIds: string[];
 }>();
 
 const emit = defineEmits<{
   close: [];
-  selectItem: [item: DashboardCalendarItem];
+  selectItem: [item: RoomCalendarItem];
 }>();
 
 const workspace = ref<HTMLElement | null>(null);
@@ -69,9 +74,10 @@ const entryKindMeta: Record<
   AgendaEntryKind,
   { typeLabel: string; icon: Component }
 > = {
-  "contract-start": { typeLabel: "계약 시작", icon: LogIn },
+  "move-in": { typeLabel: "입주 예정", icon: LogIn },
+  reservation: { typeLabel: "예약·재실", icon: CalendarClock },
   "move-out": { typeLabel: "퇴소 예정", icon: LogOut },
-  cleaning: { typeLabel: "청소", icon: Sparkles },
+  hold: { typeLabel: "임시 홀드", icon: Clock3 },
   maintenance: { typeLabel: "수리", icon: Wrench },
   block: { typeLabel: "판매 중지", icon: Ban },
 };
@@ -84,8 +90,8 @@ function formatShortDate(value: string) {
 }
 
 function createEntry(
-  item: DashboardCalendarItem,
-  room: DashboardRoom,
+  item: RoomCalendarItem,
+  room: RoomOperationsRoom,
   kind: AgendaEntryKind,
   key: string,
   title: string,
@@ -101,6 +107,12 @@ function createEntry(
     title,
     dateLabel: dateLabelValue,
     icon: meta.icon,
+    status:
+      kind === "move-in"
+        ? "move_in"
+        : kind === "move-out"
+          ? "move_out"
+          : item.status,
   };
 }
 
@@ -117,9 +129,9 @@ const agendaEntries = computed<AgendaEntry[]>(() => {
           createEntry(
             item,
             room,
-            "contract-start",
-            `${item.id}-contract-start`,
-            item.startLabel ?? `계약일 · ${item.label}`,
+            "move-in",
+            `${item.id}-move-in`,
+            item.startLabel ?? `입주일 · ${item.label}`,
             "이날 시작",
           ),
         );
@@ -134,6 +146,19 @@ const agendaEntries = computed<AgendaEntry[]>(() => {
             `${item.id}-move-out`,
             item.endLabel ?? `퇴소일 · ${item.label}`,
             "이날 종료",
+          ),
+        );
+      }
+
+      if (item.startAt < props.date && props.date < item.endAt) {
+        reservationEntries.push(
+          createEntry(
+            item,
+            room,
+            "reservation",
+            `${item.id}-active-${props.date}`,
+            item.label,
+            `${formatShortDate(item.startAt)} – ${formatShortDate(item.endAt)}`,
           ),
         );
       }
@@ -162,9 +187,10 @@ const agendaEntries = computed<AgendaEntry[]>(() => {
   });
 
   const kindOrder: AgendaEntryKind[] = [
-    "contract-start",
+    "move-in",
+    "reservation",
     "move-out",
-    "cleaning",
+    "hold",
     "maintenance",
     "block",
   ];
@@ -182,13 +208,30 @@ const reservationEntryCount = computed(
   () =>
     agendaEntries.value.filter(
       (entry) =>
-        entry.kind === "contract-start" || entry.kind === "move-out",
+        entry.kind === "move-in" ||
+        entry.kind === "reservation" ||
+        entry.kind === "move-out",
     ).length,
 );
 
 const operationEntryCount = computed(
   () => agendaEntries.value.length - reservationEntryCount.value,
 );
+
+const availableRooms = computed(() => {
+  const sellableRoomIds = new Set(props.sellableRoomIds);
+  return props.rooms.filter((room) => sellableRoomIds.has(room.id));
+});
+
+function newReservationLocation(room: RoomOperationsRoom) {
+  return {
+    path: "/admin/reservations/new",
+    query: {
+      room_id: room.id,
+      check_in: props.date,
+    },
+  };
+}
 
 function selectEntry(entry: AgendaEntry) {
   emit("selectItem", entry.item);
@@ -274,7 +317,7 @@ onBeforeUnmount(() => {
               <span>선택 날짜 일정</span>
               <h2 id="date-agenda-title">{{ dateLabel }}</h2>
               <p>
-                이날 시작·종료되는 예약과 진행 중인 운영 일정을 확인합니다.
+                이날의 예약·입퇴소와 진행 중인 운영 일정을 확인합니다.
               </p>
             </div>
             <button
@@ -293,7 +336,7 @@ onBeforeUnmount(() => {
               <CalendarClock :size="15" aria-hidden="true" />
               전체 <strong>{{ agendaEntries.length }}</strong>
             </span>
-            <span>입·퇴소 {{ reservationEntryCount }}</span>
+            <span>예약·입퇴소 {{ reservationEntryCount }}</span>
             <span>현장 업무 {{ operationEntryCount }}</span>
           </div>
 
@@ -321,7 +364,7 @@ onBeforeUnmount(() => {
                     {{ entry.dateLabel }}
                   </small>
                 </span>
-                <DashboardStatusBadge :status="entry.item.status" compact />
+                <RoomStatusBadge :status="entry.status" compact />
                 <ChevronRight
                   class="agenda-item__arrow"
                   :size="17"
@@ -335,6 +378,27 @@ onBeforeUnmount(() => {
               <strong>등록된 일정이 없습니다.</strong>
               <p>다른 날짜를 선택하거나 예약 일정을 새로 등록할 수 있습니다.</p>
             </div>
+
+            <section
+              v-if="availableRooms.length"
+              class="available-room-actions"
+              aria-labelledby="available-room-title"
+            >
+              <div>
+                <h3 id="available-room-title">이 날짜에 예약 가능한 객실</h3>
+                <p>객실을 선택하면 입주일이 적용된 예약 등록 화면으로 이동합니다.</p>
+              </div>
+              <div>
+                <NuxtLink
+                  v-for="room in availableRooms"
+                  :key="room.id"
+                  :to="newReservationLocation(room)"
+                >
+                  <Plus :size="14" aria-hidden="true" />
+                  {{ room.roomNumber }}호 예약
+                </NuxtLink>
+              </div>
+            </section>
           </div>
 
           <footer class="agenda-footer">
@@ -527,9 +591,9 @@ onBeforeUnmount(() => {
   background: #fff7d9;
 }
 
-.agenda-item__icon[data-kind="cleaning"] {
-  color: #6b538f;
-  background: #f4effb;
+.agenda-item__icon[data-kind="hold"] {
+  color: #765c14;
+  background: #fff8df;
 }
 
 .agenda-item__icon[data-kind="maintenance"] {
@@ -616,6 +680,49 @@ onBeforeUnmount(() => {
   margin: 7px 0 0;
   font-size: 11px;
   line-height: 1.6;
+}
+
+.available-room-actions {
+  display: grid;
+  gap: 11px;
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid var(--admin-border);
+  border-radius: 11px;
+  background: var(--admin-surface-soft);
+}
+
+.available-room-actions h3 {
+  margin: 0;
+  color: var(--admin-charcoal);
+  font-size: 13px;
+}
+
+.available-room-actions p {
+  margin: 3px 0 0;
+  color: var(--admin-muted);
+  font-size: 10px;
+}
+
+.available-room-actions > div:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.available-room-actions a {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px;
+  border: 1px solid #b9d8d0;
+  border-radius: var(--admin-radius-control);
+  color: var(--admin-primary);
+  background: var(--admin-canvas);
+  font-size: 10px;
+  font-weight: 680;
+  text-decoration: none;
 }
 
 .agenda-footer {
@@ -724,6 +831,11 @@ onBeforeUnmount(() => {
   .agenda-overlay,
   .agenda-workspace {
     transition: none;
+  }
+
+  .agenda-overlay,
+  .agenda-panel {
+    animation: none;
   }
 }
 </style>

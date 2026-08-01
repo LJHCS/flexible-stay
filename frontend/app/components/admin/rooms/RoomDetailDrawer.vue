@@ -2,17 +2,21 @@
 import {
   CalendarDays,
   Clock3,
-  CreditCard,
   ExternalLink,
   History,
   UserRound,
   X,
 } from "@lucide/vue";
-import DashboardStatusBadge from "./DashboardStatusBadge.vue";
-import type { DashboardRoom } from "~/pages/admin/dashboard/dashboard.types";
+import RoomStatusBadge from "./RoomStatusBadge.vue";
+import type {
+  RoomCalendarItem,
+  RoomOperationsRoom,
+} from "~/types/room-operations";
 
 const props = defineProps<{
-  room: DashboardRoom;
+  room: RoomOperationsRoom;
+  selectedDate: string;
+  calendarItem?: RoomCalendarItem;
   stacked?: boolean;
 }>();
 
@@ -20,8 +24,10 @@ const emit = defineEmits<{
   close: [];
 }>();
 
+const drawerRoot = ref<HTMLElement | null>(null);
 const closeButton = ref<HTMLButtonElement | null>(null);
 let previousBodyOverflow = "";
+let previousActiveElement: HTMLElement | null = null;
 
 const reservation = computed(
   () => props.room.currentReservation ?? props.room.nextReservation,
@@ -31,27 +37,99 @@ const reservationTitle = computed(() =>
   props.room.currentReservation ? "현재 예약" : "다음 예약",
 );
 
-const paymentLabel = computed(() => {
-  const status = reservation.value?.paymentStatus;
-  if (status === "paid") return "결제 완료";
-  if (status === "partial") return "일부 결제";
-  if (status === "overdue") return "연체";
-  return "예약 없음";
-});
-
 const primaryActionLabel = computed(() => {
+  if (props.calendarItem?.kind === "reservation") {
+    return "선택 예약 보기";
+  }
+
+  if (props.calendarItem) {
+    return "이 객실 일정 보기";
+  }
+
   const labels = {
-    available: "예약 등록",
-    reserved: "예약 상세 보기",
-    move_in: "체크인 처리",
-    occupied: "예약·계약 보기",
-    move_out: "체크아웃 처리",
-    cleaning: "청소 상태 확인",
-    maintenance: "수리 상태 확인",
-    blocked: "판매 중지 검토",
+    available: "이 객실로 예약 등록",
+    active_hold: "같은 상태 객실 보기",
+    reserved: "예약 목록 보기",
+    move_in: "입주 예약 보기",
+    occupied: "예약 목록 보기",
+    move_out: "퇴실 예약 보기",
+    maintenance: "같은 상태 객실 보기",
+    blocked: "같은 상태 객실 보기",
   };
 
   return labels[props.room.status];
+});
+
+const primaryActionLocation = computed(() => {
+  if (props.calendarItem?.kind === "reservation") {
+    return {
+      path: "/admin/reservations",
+      query: {
+        reservation_id: props.calendarItem.id.replace(
+          /^calendar-/,
+          "reservation-",
+        ),
+      },
+    };
+  }
+
+  if (props.calendarItem) {
+    return {
+      path: "/admin/rooms",
+      query: {
+        view: "calendar",
+        date: props.selectedDate,
+        q: props.room.roomNumber,
+      },
+    };
+  }
+
+  if (props.room.status === "available") {
+    return {
+      path: "/admin/reservations/new",
+      query: {
+        room_id: props.room.id,
+        check_in: props.selectedDate,
+      },
+    };
+  }
+
+  if (props.room.status === "move_in") {
+    return {
+      path: "/admin/reservations",
+      query: { arrival_date: props.selectedDate },
+    };
+  }
+
+  if (props.room.status === "move_out") {
+    return {
+      path: "/admin/reservations",
+      query: { departure_date: props.selectedDate },
+    };
+  }
+
+  if (["reserved", "occupied"].includes(props.room.status)) {
+    return { path: "/admin/reservations" };
+  }
+
+  return {
+    path: "/admin/rooms",
+    query: {
+      view: "status",
+      date: props.selectedDate,
+      status: props.room.status,
+    },
+  };
+});
+
+const calendarItemKindLabel = computed(() => {
+  if (!props.calendarItem) return "";
+  return {
+    reservation: "예약",
+    hold: "활성 HOLD",
+    maintenance: "정비 일정",
+    block: "판매 중지",
+  }[props.calendarItem.kind];
 });
 
 const formatFullDate = (value: string) =>
@@ -61,14 +139,58 @@ const formatFullDate = (value: string) =>
     day: "numeric",
   }).format(new Date(`${value}T12:00:00`));
 
-onMounted(() => {
-  closeButton.value?.focus();
+function getFocusableElements() {
+  if (!drawerRoot.value) return [];
+
+  return Array.from(
+    drawerRoot.value.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ),
+  ).filter(
+    (element) =>
+      element.getAttribute("aria-hidden") !== "true" &&
+      element.getClientRects().length > 0,
+  );
+}
+
+function trapFocus(event: KeyboardEvent) {
+  const focusableElements = getFocusableElements();
+  if (!focusableElements.length) return;
+
+  const firstElement = focusableElements[0]!;
+  const lastElement = focusableElements[focusableElements.length - 1]!;
+  const activeElement = document.activeElement;
+
+  if (event.shiftKey && activeElement === firstElement) {
+    event.preventDefault();
+    lastElement.focus();
+  } else if (!event.shiftKey && activeElement === lastElement) {
+    event.preventDefault();
+    firstElement.focus();
+  }
+}
+
+function handleKeydown(event: KeyboardEvent) {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    emit("close");
+    return;
+  }
+
+  if (event.key === "Tab") trapFocus(event);
+}
+
+onMounted(async () => {
+  previousActiveElement = document.activeElement as HTMLElement | null;
   previousBodyOverflow = document.body.style.overflow;
   document.body.style.overflow = "hidden";
+  await nextTick();
+  closeButton.value?.focus();
 });
 
 onBeforeUnmount(() => {
   document.body.style.overflow = previousBodyOverflow;
+  previousActiveElement?.focus();
 });
 </script>
 
@@ -80,11 +202,12 @@ onBeforeUnmount(() => {
       @click.self="emit('close')"
     >
       <aside
+        ref="drawerRoot"
         class="room-drawer"
         role="dialog"
         :aria-modal="stacked ? 'false' : 'true'"
         :aria-labelledby="`drawer-title-${room.id}`"
-        @keydown.esc="emit('close')"
+        @keydown="handleKeydown"
       >
         <header class="drawer-header">
           <div>
@@ -106,9 +229,24 @@ onBeforeUnmount(() => {
           <section class="drawer-status">
             <div>
               <span>현재 운영 상태</span>
-              <DashboardStatusBadge :status="room.status" />
+              <RoomStatusBadge :status="room.status" />
             </div>
             <p>{{ room.nextAction }}</p>
+          </section>
+
+          <section v-if="calendarItem" class="drawer-section">
+            <header>
+              <CalendarDays :size="17" aria-hidden="true" />
+              <h3>선택 일정</h3>
+            </header>
+            <div class="selected-schedule">
+              <span>{{ calendarItemKindLabel }}</span>
+              <strong>{{ calendarItem.label }}</strong>
+              <p>
+                {{ formatFullDate(calendarItem.startAt) }} –
+                {{ formatFullDate(calendarItem.endAt) }}
+              </p>
+            </div>
           </section>
 
           <section class="drawer-section">
@@ -128,12 +266,6 @@ onBeforeUnmount(() => {
                   <dd>
                     {{ formatFullDate(reservation.startDate) }} –
                     {{ formatFullDate(reservation.endDate) }}
-                  </dd>
-                </div>
-                <div>
-                  <dt><CreditCard :size="14" aria-hidden="true" />결제</dt>
-                  <dd :class="{ overdue: reservation.paymentStatus === 'overdue' }">
-                    {{ paymentLabel }}
                   </dd>
                 </div>
               </dl>
@@ -170,7 +302,7 @@ onBeforeUnmount(() => {
           <button type="button" class="drawer-secondary" @click="emit('close')">
             닫기
           </button>
-          <NuxtLink to="/admin/reservations" class="drawer-primary">
+          <NuxtLink :to="primaryActionLocation" class="drawer-primary">
             {{ primaryActionLabel }}
             <ExternalLink :size="15" aria-hidden="true" />
           </NuxtLink>
@@ -236,8 +368,8 @@ onBeforeUnmount(() => {
 
 .drawer-close {
   display: grid;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   flex: 0 0 auto;
   place-items: center;
   border: 1px solid var(--admin-border);
@@ -337,16 +469,38 @@ onBeforeUnmount(() => {
   text-align: right;
 }
 
-.reservation-summary dd.overdue {
-  color: #aa4439;
-}
-
 .drawer-empty {
   margin: 0;
   padding: 14px;
   border-radius: 8px;
   color: var(--admin-muted);
   background: var(--admin-surface);
+  font-size: 12px;
+}
+
+.selected-schedule {
+  display: grid;
+  gap: 5px;
+  padding: 14px;
+  border: 1px solid var(--admin-border);
+  border-radius: 9px;
+  background: var(--admin-surface-soft);
+}
+
+.selected-schedule span {
+  color: var(--admin-primary);
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.selected-schedule strong {
+  color: var(--admin-charcoal);
+  font-size: 13px;
+}
+
+.selected-schedule p {
+  margin: 0;
+  color: var(--admin-muted);
   font-size: 12px;
 }
 
@@ -456,6 +610,12 @@ onBeforeUnmount(() => {
 @media (max-width: 560px) {
   .room-drawer {
     width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .room-drawer {
+    animation: none;
   }
 }
 </style>

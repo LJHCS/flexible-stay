@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { CalendarDays, ChevronRight, UserRound } from "@lucide/vue";
-import DashboardStatusBadge from "./DashboardStatusBadge.vue";
-import type { DashboardRoom } from "~/pages/admin/dashboard/dashboard.types";
+import RoomStatusBadge from "./RoomStatusBadge.vue";
+import type { RoomOperationsRoom } from "~/types/room-operations";
 
 const props = defineProps<{
-  room: DashboardRoom;
+  room: RoomOperationsRoom;
 }>();
 
 const emit = defineEmits<{
-  select: [room: DashboardRoom];
+  select: [room: RoomOperationsRoom];
 }>();
 
 const reservation = computed(
@@ -18,6 +18,17 @@ const reservation = computed(
 const reservationLabel = computed(() =>
   props.room.currentReservation ? "현재 입주자" : "다음 예약",
 );
+
+const statusLabels = {
+  available: "판매 가능",
+  active_hold: "활성 HOLD",
+  reserved: "예약 완료",
+  move_in: "입주 예정",
+  occupied: "재실 중",
+  move_out: "체크아웃 예정",
+  maintenance: "수리 중",
+  blocked: "판매 중지",
+} as const;
 
 const formatDateRange = (startDate: string, endDate: string) => {
   const format = (value: string) => {
@@ -34,7 +45,7 @@ const formatDateRange = (startDate: string, endDate: string) => {
     type="button"
     class="room-card"
     :data-status="room.status"
-    :aria-label="`${room.roomNumber}호 ${room.roomTypeName} 상세 보기`"
+    :aria-label="`${room.roomNumber}호 ${room.roomTypeName}, ${statusLabels[room.status]}, ${room.nextAction}, 상세 보기`"
     @click="emit('select', room)"
   >
     <span class="room-card__status-line" aria-hidden="true" />
@@ -44,7 +55,7 @@ const formatDateRange = (startDate: string, endDate: string) => {
         <strong>{{ room.roomNumber }}호</strong>
         <small>{{ room.roomTypeName }}</small>
       </span>
-      <DashboardStatusBadge :status="room.status" compact />
+      <RoomStatusBadge :status="room.status" compact />
     </span>
 
     <span v-if="reservation" class="room-card__reservation">
@@ -114,6 +125,10 @@ const formatDateRange = (startDate: string, endDate: string) => {
   background: #3f9a7e;
 }
 
+.room-card[data-status="active_hold"] .room-card__status-line {
+  background: #b9912e;
+}
+
 .room-card[data-status="reserved"] .room-card__status-line {
   background: #6ea2c7;
 }
@@ -128,10 +143,6 @@ const formatDateRange = (startDate: string, endDate: string) => {
 
 .room-card[data-status="move_out"] .room-card__status-line {
   background: #c79b2c;
-}
-
-.room-card[data-status="cleaning"] .room-card__status-line {
-  background: #8e76bc;
 }
 
 .room-card[data-status="maintenance"] .room-card__status-line {

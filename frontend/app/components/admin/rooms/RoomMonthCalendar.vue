@@ -1,36 +1,41 @@
 <script setup lang="ts">
 import { CalendarDays, ChevronLeft, ChevronRight } from "@lucide/vue";
 import type {
-  DashboardCalendarItem,
-  DashboardRoom,
-} from "~/pages/admin/dashboard/dashboard.types";
+  RoomCalendarItem,
+  RoomOperationsRoom,
+} from "~/types/room-operations";
 
 const props = defineProps<{
-  rooms: DashboardRoom[];
-  items: DashboardCalendarItem[];
+  rooms: RoomOperationsRoom[];
+  items: RoomCalendarItem[];
   selectedDate: string;
 }>();
 
 const emit = defineEmits<{
   "update:selectedDate": [value: string];
   selectDate: [value: string];
-  selectItem: [item: DashboardCalendarItem];
+  selectItem: [item: RoomCalendarItem];
 }>();
 
-interface CalendarSegment {
+type CalendarDisplayType =
+  | "move-in"
+  | "move-out"
+  | "hold"
+  | "maintenance"
+  | "block";
+
+interface CalendarDisplayItem {
   key: string;
-  item: DashboardCalendarItem;
-  room: DashboardRoom;
+  item: RoomCalendarItem;
   label: string;
   startAt: string;
   endAt: string;
-  displayType:
-    | "contract-start"
-    | "move-out"
-    | "cleaning"
-    | "maintenance"
-    | "block";
+  displayType: CalendarDisplayType;
   isRange: boolean;
+}
+
+interface CalendarSegment extends CalendarDisplayItem {
+  room: RoomOperationsRoom;
   startColumn: number;
   span: number;
   lane: number;
@@ -44,16 +49,6 @@ interface CalendarWeek {
   laneCount: number;
 }
 
-interface CalendarDisplayItem {
-  key: string;
-  item: DashboardCalendarItem;
-  label: string;
-  startAt: string;
-  endAt: string;
-  displayType: CalendarSegment["displayType"];
-  isRange: boolean;
-}
-
 const DAY_MS = 86_400_000;
 const WEEKDAY_LABELS = ["일", "월", "화", "수", "목", "금", "토"];
 const todayISO = ref("");
@@ -63,7 +58,8 @@ onMounted(() => {
 });
 
 function parseDate(value: string) {
-  return new Date(`${value}T00:00:00`);
+  const [year = 1970, month = 1, day = 1] = value.split("-").map(Number);
+  return new Date(year, month - 1, day, 12);
 }
 
 function addDays(date: Date, amount: number) {
@@ -79,13 +75,17 @@ function toISODate(date: Date) {
   return `${year}-${month}-${day}`;
 }
 
+function dateSerial(date: Date) {
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
 function differenceInDays(date: Date, baseDate: Date) {
-  return Math.round((date.getTime() - baseDate.getTime()) / DAY_MS);
+  return Math.round((dateSerial(date) - dateSerial(baseDate)) / DAY_MS);
 }
 
 const displayMonth = computed(() => {
   const selected = parseDate(props.selectedDate);
-  return new Date(selected.getFullYear(), selected.getMonth(), 1);
+  return new Date(selected.getFullYear(), selected.getMonth(), 1, 12);
 });
 
 const monthLabel = computed(() =>
@@ -99,67 +99,70 @@ const roomById = computed(
   () => new Map(props.rooms.map((room) => [room.id, room])),
 );
 
+/**
+ * 예약은 체류 기간 막대로 채우지 않고 입주일과 퇴소일을 각각 표시한다.
+ * 운영 일정(HOLD/수리)은 기간을 이어서 보여 주고, 판매 중지는 일 단위로
+ * 분리해 월 경계에서 잘리거나 다른 날짜를 가리는 문제를 막는다.
+ */
 const calendarDisplayItems = computed<CalendarDisplayItem[]>(() =>
-  props.items.flatMap<CalendarDisplayItem>(
-    (item): CalendarDisplayItem[] => {
-      if (item.kind === "reservation") {
-        const contractDate = parseDate(item.startAt);
-        const moveOutDate = parseDate(item.endAt);
+  props.items.flatMap<CalendarDisplayItem>((item) => {
+    if (item.kind === "reservation") {
+      const moveInDate = parseDate(item.startAt);
+      const moveOutDate = parseDate(item.endAt);
 
-        return [
-          {
-            key: `${item.id}-contract`,
-            item,
-            label: item.startLabel ?? `계약일 · ${item.label}`,
-            startAt: item.startAt,
-            endAt: toISODate(addDays(contractDate, 1)),
-            displayType: "contract-start",
-            isRange: false,
-          },
-          {
-            key: `${item.id}-move-out`,
-            item,
-            label: item.endLabel ?? `퇴소일 · ${item.label}`,
-            startAt: item.endAt,
-            endAt: toISODate(addDays(moveOutDate, 1)),
-            displayType: "move-out",
-            isRange: false,
-          },
-        ];
-      }
+      return [
+        {
+          key: `${item.id}-move-in`,
+          item,
+          label: item.startLabel ?? `입주일 · ${item.label}`,
+          startAt: item.startAt,
+          endAt: toISODate(addDays(moveInDate, 1)),
+          displayType: "move-in",
+          isRange: false,
+        },
+        {
+          key: `${item.id}-move-out`,
+          item,
+          label: item.endLabel ?? `퇴소일 · ${item.label}`,
+          startAt: item.endAt,
+          endAt: toISODate(addDays(moveOutDate, 1)),
+          displayType: "move-out",
+          isRange: false,
+        },
+      ];
+    }
 
-      if (item.kind === "cleaning" || item.kind === "maintenance") {
-        return [
-          {
-            key: item.id,
-            item,
-            label: item.label,
-            startAt: item.startAt,
-            endAt: item.endAt,
-            displayType: item.kind,
-            isRange: true,
-          },
-        ];
-      }
-
-      const start = parseDate(item.startAt);
-      const end = parseDate(item.endAt);
-      const dayCount = Math.max(differenceInDays(end, start), 1);
-
-      return Array.from({ length: dayCount }, (_, dayIndex) => {
-        const date = addDays(start, dayIndex);
-        return {
-          key: `${item.id}-${toISODate(date)}`,
+    if (item.kind === "hold" || item.kind === "maintenance") {
+      return [
+        {
+          key: item.id,
           item,
           label: item.label,
-          startAt: toISODate(date),
-          endAt: toISODate(addDays(date, 1)),
-          displayType: "block",
-          isRange: false,
-        };
-      });
-    },
-  ),
+          startAt: item.startAt,
+          endAt: item.endAt,
+          displayType: item.kind,
+          isRange: true,
+        },
+      ];
+    }
+
+    const start = parseDate(item.startAt);
+    const end = parseDate(item.endAt);
+    const dayCount = Math.max(differenceInDays(end, start), 1);
+
+    return Array.from({ length: dayCount }, (_, dayIndex) => {
+      const date = addDays(start, dayIndex);
+      return {
+        key: `${item.id}-${toISODate(date)}`,
+        item,
+        label: item.label,
+        startAt: toISODate(date),
+        endAt: toISODate(addDays(date, 1)),
+        displayType: "block",
+        isRange: false,
+      };
+    });
+  }),
 );
 
 const calendarWeeks = computed<CalendarWeek[]>(() => {
@@ -169,7 +172,10 @@ const calendarWeeks = computed<CalendarWeek[]>(() => {
     displayMonth.value.getFullYear(),
     displayMonth.value.getMonth() + 1,
     0,
+    12,
   ).getDate();
+  // 고정 6주가 아니라 실제 필요한 주만 생성한다. 짧은 달의 빈 마지막 줄과
+  // 일정 레이어가 셀 밖으로 잘리는 문제를 해결한 기존 커밋의 핵심 로직이다.
   const weekCount = Math.ceil(
     (displayMonth.value.getDay() + daysInMonth) / 7,
   );
@@ -204,56 +210,49 @@ const calendarWeeks = computed<CalendarWeek[]>(() => {
       });
 
     const laneOccupancy: boolean[][] = [];
-    const segments = overlappingItems.flatMap<CalendarSegment>((displayItem) => {
-      const room = roomById.value.get(displayItem.item.roomId);
-      if (!room) return [];
+    const segments = overlappingItems.flatMap<CalendarSegment>(
+      (displayItem) => {
+        const room = roomById.value.get(displayItem.item.roomId);
+        if (!room) return [];
 
-      const originalStart = parseDate(displayItem.startAt);
-      const originalEnd = parseDate(displayItem.endAt);
-      const clippedStart = originalStart < weekStart ? weekStart : originalStart;
-      const clippedEnd = originalEnd > weekEnd ? weekEnd : originalEnd;
-      const startIndex = differenceInDays(clippedStart, weekStart);
-      const span = Math.max(differenceInDays(clippedEnd, clippedStart), 1);
+        const originalStart = parseDate(displayItem.startAt);
+        const originalEnd = parseDate(displayItem.endAt);
+        const clippedStart =
+          originalStart < weekStart ? weekStart : originalStart;
+        const clippedEnd = originalEnd > weekEnd ? weekEnd : originalEnd;
+        const startIndex = differenceInDays(clippedStart, weekStart);
+        const span = Math.max(differenceInDays(clippedEnd, clippedStart), 1);
 
-      let lane = laneOccupancy.findIndex((occupiedDays) =>
-        Array.from({ length: span }, (_, offset) => startIndex + offset).every(
-          (dayIndex) => !occupiedDays[dayIndex],
-        ),
-      );
+        let lane = laneOccupancy.findIndex((occupiedDays) =>
+          Array.from({ length: span }, (_, offset) => startIndex + offset).every(
+            (dayIndex) => !occupiedDays[dayIndex],
+          ),
+        );
 
-      if (lane === -1) {
-        lane = laneOccupancy.length;
-        laneOccupancy.push(Array.from({ length: 7 }, () => false));
-      }
+        if (lane === -1) {
+          lane = laneOccupancy.length;
+          laneOccupancy.push(Array.from({ length: 7 }, () => false));
+        }
 
-      for (let offset = 0; offset < span; offset += 1) {
-        laneOccupancy[lane]![startIndex + offset] = true;
-      }
+        for (let offset = 0; offset < span; offset += 1) {
+          laneOccupancy[lane]![startIndex + offset] = true;
+        }
 
-      return [
-        {
-          key: displayItem.key,
-          item: displayItem.item,
-          room,
-          label: displayItem.label,
-          startAt: displayItem.startAt,
-          endAt: displayItem.endAt,
-          displayType: displayItem.displayType,
-          isRange: displayItem.isRange,
-          startColumn: startIndex + 1,
-          span,
-          lane,
-          continuesBefore: displayItem.isRange && originalStart < weekStart,
-          continuesAfter: displayItem.isRange && originalEnd > weekEnd,
-        },
-      ];
-    });
+        return [
+          {
+            ...displayItem,
+            room,
+            startColumn: startIndex + 1,
+            span,
+            lane,
+            continuesBefore: displayItem.isRange && originalStart < weekStart,
+            continuesAfter: displayItem.isRange && originalEnd > weekEnd,
+          },
+        ];
+      },
+    );
 
-    return {
-      dates,
-      segments,
-      laneCount: laneOccupancy.length,
-    };
+    return { dates, segments, laneCount: laneOccupancy.length };
   });
 });
 
@@ -263,6 +262,7 @@ const visibleItemCount = computed(() => {
     monthStart.getFullYear(),
     monthStart.getMonth() + 1,
     1,
+    12,
   );
 
   return calendarDisplayItems.value.filter((displayItem) => {
@@ -281,11 +281,13 @@ function moveMonth(amount: number) {
     selected.getFullYear(),
     selected.getMonth() + amount,
     1,
+    12,
   );
   const lastDay = new Date(
     targetMonth.getFullYear(),
     targetMonth.getMonth() + 1,
     0,
+    12,
   ).getDate();
   targetMonth.setDate(Math.min(preferredDay, lastDay));
   emit("update:selectedDate", toISODate(targetMonth));
@@ -321,7 +323,9 @@ function weekStyle(week: CalendarWeek) {
 
   while (
     trailingOutsideDayCount < week.dates.length - leadingOutsideDayCount &&
-    !isInDisplayMonth(week.dates[week.dates.length - 1 - trailingOutsideDayCount]!)
+    !isInDisplayMonth(
+      week.dates[week.dates.length - 1 - trailingOutsideDayCount]!,
+    )
   ) {
     trailingOutsideDayCount += 1;
   }
@@ -397,16 +401,20 @@ function dateAriaLabel(date: Date) {
         날짜를 누르면 그날의 일정이 열리고, 일정을 누르면 객실 상세를 확인할 수 있습니다.
       </p>
       <ul aria-label="일정 범례">
-        <li><span class="legend legend--contract-start" />계약일</li>
+        <li><span class="legend legend--move-in" />입주일</li>
         <li><span class="legend legend--move-out" />퇴소일</li>
-        <li><span class="legend legend--cleaning" />청소</li>
+        <li><span class="legend legend--hold" />임시 HOLD</li>
         <li><span class="legend legend--maintenance" />수리</li>
         <li><span class="legend legend--block" />판매 중지</li>
       </ul>
     </div>
 
     <div class="calendar-scroll">
-      <div class="month-calendar">
+      <div
+        class="month-calendar"
+        role="grid"
+        :aria-label="`${monthLabel} 객실 운영 일정`"
+      >
         <div class="weekday-row" role="row">
           <div
             v-for="(weekday, index) in WEEKDAY_LABELS"
@@ -469,7 +477,7 @@ function dateAriaLabel(date: Date) {
               ]"
               :style="segmentStyle(segment)"
               :aria-label="eventAriaLabel(segment)"
-              @click="emit('selectItem', segment.item)"
+              @click.stop="emit('selectItem', segment.item)"
             >
               <span>{{ eventLabel(segment) }}</span>
             </button>
@@ -622,7 +630,7 @@ function dateAriaLabel(date: Date) {
   border-radius: 3px;
 }
 
-.legend--contract-start {
+.legend--move-in {
   background: #4f83b2;
 }
 
@@ -630,7 +638,7 @@ function dateAriaLabel(date: Date) {
   background: #c18d25;
 }
 
-.legend--cleaning {
+.legend--hold {
   background: #9277bc;
 }
 
@@ -820,7 +828,7 @@ function dateAriaLabel(date: Date) {
   text-overflow: ellipsis;
 }
 
-.calendar-event--contract-start {
+.calendar-event--move-in {
   border-color: #3d719f;
   background: #4f83b2;
 }
@@ -830,7 +838,7 @@ function dateAriaLabel(date: Date) {
   background: #c18d25;
 }
 
-.calendar-event--cleaning {
+.calendar-event--hold {
   border-color: #8065aa;
   background: #9277bc;
 }
