@@ -1,8 +1,13 @@
 # Co-living MVP 제품·프론트·예약 아키텍처
 
-> 문서 상태: MVP 1차 기준  
-> 작성일: 2026-07-28  
+> 문서 상태: MVP 1차 기준
+> 작성일: 2026-07-28
+> 최종 개정일: 2026-08-01
 > 기준 자료: Notion `재설계 DB`, `design-md/airbnb`, 맹그로브·아일라·이지램스 참고 방향
+
+계정·로그인·포털·워크스페이스·권한의 기준은
+[계정·포털·워크스페이스 아키텍처](IDENTITY_PORTAL_WORKSPACE_ARCHITECTURE.md)를
+우선한다.
 
 ---
 
@@ -10,16 +15,17 @@
 
 이 문서는 Co-living 서비스를 웹앱으로 먼저 구축하고 향후 모바일 앱으로 확장하기 위한 MVP 기준 문서다.
 
-이번 MVP의 중심은 다음 두 제품이다.
+Flexible Stay는 다음 세 제품 영역을 갖는다.
 
 1. 사용자가 건물과 객실 상품을 탐색하고 견적을 확인한 뒤 예약하는 공개 웹
-2. 관리자가 건물, 객실 상품 구조, 실제 호실, 가격, 재고와 예약을 관리하는 관리자 웹
+2. 개인 집주인과 회사 운영사가 건물, 객실 상품, 가격, 재고와 예약을 관리하는 운영자 SaaS
+3. Flexible Stay 직원이 고객사와 숙소 공개 승인을 관리하는 플랫폼 내부 운영 도구
 
 핵심 제품 원칙은 다음과 같다.
 
-> 관리자는 `RoomType`이라는 객실 상품 템플릿을 커스텀하고, `Room`은 해당 템플릿을 상속받는 실제 예약 재고로 관리한다.
+> 운영자는 `RoomType`이라는 객실 상품 템플릿을 커스텀하고, `Room`은 해당 템플릿을 상속받는 실제 예약 재고로 관리한다.
 
-MVP에서 관리자가 커스텀하는 것은 DB 컬럼이나 자유로운 화면 자체가 아니라 다음 항목이다.
+MVP에서 운영자가 커스텀하는 것은 DB 컬럼이나 자유로운 화면 자체가 아니라 다음 항목이다.
 
 - 객실 타입의 기본 정보
 - 침실·욕실·주방·거실 등 공간 구성
@@ -46,20 +52,35 @@ MVP에서 관리자가 커스텀하는 것은 DB 컬럼이나 자유로운 화�
 | Quote | 날짜·인원·요금규칙을 반영한 만료형 견적 |
 | Hold | 예약 진행 중 실제 Room 하나를 일정 시간 임시 확보한 상태 |
 | Reservation | 고객에게 확정되거나 진행 중인 예약 |
+| User | 세 포털이 공유하는 자연인 기준 계정. 전역 역할을 갖지 않음 |
+| Consumer | 공개 웹에서 공간을 예약하고 자신의 예약을 관리하는 사용자 문맥 |
+| Workspace | 개인 집주인 또는 운영회사의 데이터·권한·과금 경계 |
+| WorkspaceMember | User와 Workspace 사이의 소속 관계 및 역할 |
+| Operator | Workspace에서 숙소와 예약을 운영하는 사용자 |
+| PlatformStaff | Flexible Stay 내부 직원. Workspace 관리자와 별개 |
+| Entitlement | 구독 상품에 따라 Workspace에 부여되는 기능 사용권 |
 
 ---
 
 ## 3. 서비스 접근과 역할
 
-서비스는 하나의 브랜드와 도메인 안에서 운영하지만 공개 사용자 영역과 관리자 영역은 서로 다른 화면 구조를 사용한다.
+서비스는 공통 계정 기반을 사용하지만 B2C 예약 서비스, 운영자 SaaS, 플랫폼 내부
+운영 도구를 서로 다른 제품 영역으로 구분한다.
 
 ```text
-flexible-stay.com/            공개 메인
-flexible-stay.com/stays/...   건물·객실 검색과 상세
-flexible-stay.com/book/...    예약
-flexible-stay.com/login       로그인
-flexible-stay.com/admin/...   관리자 전용
+flexible-stay.com/             B2C 공개 메인
+flexible-stay.com/stays/...    건물·객실 검색과 상세
+flexible-stay.com/book/...     예약
+flexible-stay.com/login        Consumer 로그인
+flexible-stay.com/signup       Consumer 로컬 회원가입
+flexible-stay.com/account/...  개인 예약 관리
+flexible-stay.com/host         운영자 SaaS 소개
+flexible-stay.com/app/...      개인·회사 운영자 SaaS
+flexible-stay.com/ops/...      Flexible Stay 내부 운영 도구
 ```
+
+독립 배포 단계에서는 `app.flexiblestay.com`, `ops.flexiblestay.com`으로 분리한다.
+MVP의 `/app`, `/ops` Route 경계는 이 분리를 준비하는 계약이다.
 
 ### 3.1 비로그인 사용자
 
@@ -75,65 +96,76 @@ flexible-stay.com/admin/...   관리자 전용
 
 로그인 또는 본인정보 입력은 `예약하기` 이후에 요구한다.
 
-### 3.2 일반 사용자
+### 3.2 Consumer
 
-일반 사용자는 다음 작업을 할 수 있다.
+Consumer는 자체 이메일·비밀번호로 로컬 회원가입하고 다음 작업을 할 수 있다.
 
 - 예약자 정보 입력
 - 예약 확정
 - 예약 완료 확인
-- 향후 내 예약 조회 및 취소
+- 내 예약 조회 및 취소
+- 개인 프로필과 동의 정보 관리
 
-MVP에서 회원 시스템을 최소화한다면 이메일·휴대폰 인증 기반의 비회원 예약을 우선 적용할 수 있다.
+비로그인 상태에서도 탐색과 견적은 가능하지만 개인 예약 관리 기능은 로그인을
+요구한다. Reservation은 수기·외부 채널·비회원 예약도 수용해야 하므로
+`consumer_user_id`를 nullable로 두고 예약 당시 연락처 스냅샷을 별도로 저장한다.
 
-### 3.3 관리자
+### 3.3 운영자와 Workspace
 
-관리자 로그인 후에는 공개 웹이 아니라 관리자 App Shell로 이동한다.
+운영자 SaaS는 회사 전용이 아니다. 개인 집주인은 `PERSONAL`, 운영회사는
+`BUSINESS` Workspace를 사용한다.
 
 ```text
-/login
-→ 서버에서 역할 확인
-→ ADMIN 또는 MANAGER
-→ /admin/dashboard
+/app/login 또는 /app/signup
+→ 공통 User 인증
+→ 활성 WorkspaceMembership 조회
+→ Workspace 선택 또는 Onboarding
+→ /app/dashboard
 ```
 
-역할별 기본 이동:
+멤버십 수에 따른 기본 이동:
 
-| 역할 | 로그인 후 이동 |
+| 상태 | 로그인 후 이동 |
 |---|---|
-| GUEST | 진행 중이던 예약 또는 `/account/bookings` |
-| MANAGER | 담당 건물 기준 `/admin/dashboard` |
-| ADMIN | 기본 건물 기준 `/admin/dashboard` |
+| Workspace 없음 | `/app/onboarding`에서 개인 또는 회사 Workspace 생성 |
+| Workspace 1개 | 해당 Workspace 기준 `/app/dashboard` |
+| Workspace 여러 개 | `/app/workspaces`에서 선택 후 `/app/dashboard` |
 
-MVP는 단일 건물 컨텍스트를 기본으로 한다. 다건물 운영을 도입하면 ADMIN만
-`전체 건물` 또는 권한이 있는 건물을 선택할 수 있고, MANAGER는 담당 건물만
-선택할 수 있다.
+Workspace 역할은 `OWNER | ADMIN | MANAGER | STAFF | VIEWER`다. 역할은 전역
+`users.role`이 아니라 `workspace_memberships.role`에 저장한다. 개인 Workspace도
+필요하면 관리인을 초대할 수 있다.
 
-관리자 메뉴를 숨기는 것만으로 권한을 처리하지 않는다. 모든 관리자 API에서 사용자 역할과 Organization/Building 소유권을 서버가 검사해야 한다.
+메뉴를 숨기는 것만으로 권한을 처리하지 않는다. 모든 운영자 API에서 활성 멤버십,
+역할·Permission, Entitlement, Workspace/Building 소유권을 서버가 검사해야 한다.
 
-### 3.4 역할별 전체 흐름
+### 3.4 PlatformStaff
+
+Flexible Stay 내부 운영 도구는 `/ops/**`에 둔다. Workspace의 `OWNER` 또는
+`ADMIN`은 플랫폼 내부 직원이 아니며 `/ops/**`에 접근할 수 없다. Platform 계정은
+공개 회원가입으로 만들지 않고 내부 초대·프로비저닝과 별도 MFA 정책을 적용한다.
+
+### 3.5 전체 제품 흐름
 
 ```mermaid
 flowchart TD
-    Main["메인 페이지<br/>누구나 접근 가능"]
+    Main["B2C 메인"] --> Search["공간 탐색 · 견적"]
+    Search --> Book["예약하기"]
+    Book --> ConsumerAuth{"Consumer 로그인?"}
+    ConsumerAuth -- 아니요 --> Login["/login 또는 /signup"]
+    Login --> Booking["예약 정보 입력"]
+    ConsumerAuth -- 예 --> Booking
+    Booking --> Account["예약 완료 · /account/bookings"]
 
-    Main --> Search["지역 · 날짜 · 인원 검색"]
-    Search --> List["RoomType 검색 결과"]
-    List --> Detail["건물 · 객실 상세"]
-    Detail --> Quote["가격 · 예약 가능 여부 확인"]
+    Main --> Host["공간 운영하기 · /host"]
+    Host --> AppAuth["/app/login 또는 /app/signup"]
+    AppAuth --> WorkspaceCheck{"활성 Workspace?"}
+    WorkspaceCheck -- 없음 --> Onboarding["개인·회사 Workspace 생성"]
+    WorkspaceCheck -- 있음 --> Dashboard["/app/dashboard"]
+    Onboarding --> Dashboard
 
-    Quote --> Book["예약하기"]
-    Book --> LoginCheck{"로그인 또는 예약자 정보 존재?"}
-
-    LoginCheck -- 없음 --> Login["로그인 · 휴대폰/이메일 인증"]
-    LoginCheck -- 있음 --> Booking["예약 정보 입력"]
-    Login --> Booking
-    Booking --> Complete["예약 완료"]
-
-    Main --> AdminLogin["관리자 로그인"]
-    AdminLogin --> RoleCheck{"관리자 권한 확인"}
-    RoleCheck -- 관리자 --> Dashboard["관리자 운영 홈"]
-    RoleCheck -- 권한 없음 --> Denied["접근 제한"]
+    Dashboard --> ReviewRequest["B2C 공개 검토 요청"]
+    ReviewRequest --> Ops["/ops/approvals"]
+    Ops --> Published["승인된 숙소만 B2C에 공개"]
 ```
 
 ---
@@ -147,8 +179,9 @@ MVP는 단일 PostgreSQL을 사용하는 모듈러 모놀리스로 구성한다.
 ```mermaid
 flowchart TB
     subgraph Channel["사용 채널"]
-        Public["사용자 웹<br/>검색 · 상세 · 견적 · 예약"]
-        Admin["관리자 웹<br/>객실 빌더 · 가격 · 재고 · 예약관리"]
+        Public["B2C 예약 웹<br/>검색 · 상세 · 견적 · 예약"]
+        Operator["운영자 SaaS<br/>객실 빌더 · 가격 · 재고 · 예약관리"]
+        Ops["플랫폼 내부 운영 도구<br/>고객사 · 공개 승인 · 지원"]
         Mobile["향후 모바일 앱"]
     end
 
@@ -162,9 +195,10 @@ flowchart TB
     Gateway["API v1 / BFF"]
 
     subgraph Backend["MVP API 서버 · 모듈러 모놀리스"]
-        Auth["인증 · Organization"]
+        Identity["Identity · Portal Session"]
+        Workspace["Workspace · Membership<br/>Subscription · Entitlement"]
         Catalog["Catalog Builder<br/>Building · RoomType · Room"]
-        Publish["검증 · 미리보기 · 게시"]
+        Publish["검증 · 미리보기<br/>공개 요청 · 승인"]
         Pricing["가격 · 견적"]
         Inventory["가용성 · Hold · Block"]
         Booking["Guest · Reservation"]
@@ -176,19 +210,21 @@ flowchart TB
     Worker["Background Worker<br/>홀드 만료 · 상태 정리"]
 
     Public --> Gateway
-    Admin --> Gateway
+    Operator --> Gateway
+    Ops --> Gateway
     Mobile -. 향후 연결 .-> Gateway
 
     Tokens -. 공유 .-> Public
-    Tokens -. 공유 .-> Admin
+    Tokens -. 공유 .-> Operator
     Domain -. 공유 .-> Public
-    Domain -. 공유 .-> Admin
+    Domain -. 공유 .-> Operator
     Schema -. 공유 .-> Public
-    Schema -. 공유 .-> Admin
+    Schema -. 공유 .-> Operator
     Client -. 공유 .-> Public
-    Client -. 공유 .-> Admin
+    Client -. 공유 .-> Operator
 
-    Gateway --> Auth
+    Gateway --> Identity
+    Gateway --> Workspace
     Gateway --> Catalog
     Gateway --> Publish
     Gateway --> Pricing
@@ -210,16 +246,18 @@ flowchart TB
 
 | 모듈 | 주요 책임 | 주요 데이터 |
 |---|---|---|
-| Auth | 인증, 역할, Organization 권한 | Organization, OrganizationMember |
+| Identity | 공통 계정, 로컬 자격증명, Portal Session | User, LocalCredential, AuthRefreshSession |
+| Workspace | 개인·회사 운영 단위, 멤버십, 구독·기능 권한 | Workspace, WorkspaceMembership, Entitlement |
 | Catalog | 건물, 객실 타입, 실제 호실 | Building, RoomType, Room |
-| Publish | 입력 검증, 미리보기, 게시 | RoomType 공개 상태와 스냅샷 |
+| Publish | 입력 검증, 미리보기, 게시 요청·플랫폼 승인 | RoomType 공개 상태, Snapshot, PublishApproval |
 | Pricing | 기본 요금, 날짜별 예외, 숙박 규칙 | RatePlan, StayRule, CalendarDay |
 | Inventory | 실제 Room 가용성, 홀드, 판매중지 | RoomScheduleBlock |
 | Booking | 게스트, 예약 생성과 상태 변경 | Guest, Reservation |
 | Billing | 금액 스냅샷과 결제 | ReservationCharge, Payment |
-| Audit | 관리자 변경 이력 | ActivityLog |
+| Audit | 운영자·플랫폼 직원 변경 이력 | ActivityLog |
 
-MVP 구현은 `Auth`, `Catalog`, `Publish`, `Pricing`, `Inventory`, `Booking`, `Audit`에 집중한다.
+MVP 구현은 `Identity`, `Workspace`, `Catalog`, `Publish`, `Pricing`, `Inventory`,
+`Booking`, `Audit`에 집중한다.
 
 ---
 
@@ -229,8 +267,9 @@ MVP 구현은 `Auth`, `Catalog`, `Publish`, `Pricing`, `Inventory`, `Booking`, `
 
 ```text
 apps/
-├─ public-web/       사용자 공개 웹
-├─ admin-web/        관리자 웹
+├─ consumer-web/     B2C 예약 웹
+├─ operator-web/     개인·회사 운영자 SaaS
+├─ platform-ops/     Flexible Stay 내부 운영 도구
 └─ mobile/           향후 모바일 앱
 
 packages/
@@ -259,7 +298,7 @@ packages/
 
 ```mermaid
 flowchart LR
-    Org["Organization"] --> Building["Building<br/>건물 · 지점"]
+    Workspace["Workspace<br/>PERSONAL · BUSINESS"] --> Building["Building<br/>건물 · 지점"]
 
     Building --> RoomType["RoomType<br/>공개 객실 상품 템플릿"]
     RoomType --> Room["Room<br/>실제 호실 재고"]
@@ -330,7 +369,7 @@ flowchart TB
 
 ### 7.2 MVP에서 제외하는 것
 
-- 관리자가 DB 컬럼 자체를 만드는 기능
+- 운영자가 DB 컬럼 자체를 만드는 기능
 - 자유 HTML 편집
 - 범용 EAV/custom-field 시스템
 - 개별 Room마다 구조를 무제한 override하는 기능
@@ -421,24 +460,24 @@ flowchart TB
 
 ---
 
-## 9. 관리자 UX 구조
+## 9. 운영자 UX 구조
 
-관리자 MVP의 주 내비게이션은 일상 운영과 숙소 설정을 분리한다.
+운영자 MVP의 주 내비게이션은 일상 운영과 숙소 설정을 분리한다.
 
 클릭 가능한 운영 메뉴는 `운영 홈`, `예약 관리`, `객실 운영` 3개다. `숙소 설정`은
 클릭·Active 상태가 없는 그룹 라벨이고 하위 설정 화면만 메뉴 항목으로 제공한다.
 
 ```text
 운영
-├─ 운영 홈       /admin/dashboard
-├─ 예약 관리     /admin/reservations
-└─ 객실 운영     /admin/rooms?view=status
+├─ 운영 홈       /app/dashboard
+├─ 예약 관리     /app/reservations
+└─ 객실 운영     /app/rooms?view=status
                  ├─ 객실 현황
                  └─ 예약 달력
 
 숙소 설정
-├─ 지점 관리     /admin/buildings
-├─ 객실 타입     /admin/buildings/:buildingId/room-types
+├─ 지점 관리     /app/buildings
+├─ 객실 타입     /app/buildings/:buildingId/room-types
 └─ 요금·판매 설정  구현 시 노출
 ```
 
@@ -448,9 +487,9 @@ flowchart TB
 `range=14d|60d`에서는 객실별 기간 Timeline으로 전환하며, 숙소 설정의
 `요금·판매 설정`과 이름과 책임을 분리한다.
 
-### 9.1 관리자 운영 홈
+### 9.1 운영자 운영 홈
 
-`/admin/dashboard`는 로그인 직후 보는 `운영 홈`이다. Bento Grid 안에 운영상
+`/app/dashboard`는 로그인 직후 보는 `운영 홈`이다. Bento Grid 안에 운영상
 바로 판단해야 하는 요약만 배치한다.
 
 - 긴급 조치와 오늘의 할 일
@@ -469,12 +508,12 @@ MVP의 긴급 조치와 오늘의 할 일은 `Reservation`, 활성 `HOLD`,
 MVP에서 ScheduleBlock 기반 재고 제한으로만 다루며 Task 대기·지연·완료 상태를
 추정하지 않는다.
 
-전체 객실 보드와 예약 달력은 운영 홈에 중복 배치하지 않는다. `/admin/rooms`의
+전체 객실 보드와 예약 달력은 운영 홈에 중복 배치하지 않는다. `/app/rooms`의
 `객실 현황`과 `예약 달력` 탭에서 같은 날짜·필터 상태로 제공한다. 운영 홈의
 카드와 그래프는 필터 Query가 적용된 예약 관리 또는 객실 운영으로 이동한다.
 
 운영 홈, 객실 운영, 필터, 상세 Drawer의 구체적인 UI/UX 기준은
-[관리자 운영 홈·객실 운영 UI/UX 설계](dashboard/DASHBOARD_UI_UX_DESIGN.md)를
+[운영자 운영 홈·객실 운영 UI/UX 설계](dashboard/DASHBOARD_UI_UX_DESIGN.md)를
 따른다.
 
 MVP 이후에도 운영 홈을 현황 요약 화면으로 유지하되, PM의 실질적인
@@ -499,11 +538,11 @@ MVP 이후에도 운영 홈을 현황 요약 화면으로 유지하되, PM의 �
 └────────────────┴───────────────────────────┴──────────────────────┘
 ```
 
-관리자 미리보기와 실제 공개 페이지는 동일한 `RoomType Renderer`를 사용한다.
+운영자 미리보기와 실제 공개 페이지는 동일한 `RoomType Renderer`를 사용한다.
 
 ---
 
-## 10. 관리자 객실 제작·게시 흐름
+## 10. 운영자 객실 제작·공개 요청 흐름
 
 ```mermaid
 flowchart LR
@@ -522,8 +561,11 @@ flowchart LR
     Validation -- 실패 --> Error["누락된 섹션 표시"]
     Error --> Basic
 
-    Validation -- 통과 --> Snapshot["Published Snapshot vN"]
-    Snapshot --> PublicPage["사용자 웹에 자동 반영"]
+    Validation -- 통과 --> ReviewRequest["플랫폼 공개 검토 요청"]
+    ReviewRequest --> PlatformReview{"/ops 검토"}
+    PlatformReview -- 변경 요청 --> Error
+    PlatformReview -- 승인 --> Snapshot["Published Snapshot vN"]
+    Snapshot --> PublicPage["B2C 예약 웹에 공개"]
 
     PublicPage --> Edit["수정 시 새 Draft vN+1"]
     Edit --> Preview
@@ -541,6 +583,10 @@ AND RoomType JSON Schema 검증 통과
 ```
 
 만실은 게시 해제 사유가 아니다. 상품은 계속 공개하고 `선택한 날짜 예약 마감`을 표시한다.
+
+운영자 앱 내부에서 사용하는 것과 Flexible Stay B2C 예약 채널에 공개하는 것은
+별개다. 운영자는 검토 전에도 숙소와 수기·직접 예약을 관리할 수 있지만, 승인된
+Snapshot만 B2C 검색과 예약 대상이 된다.
 
 게시된 상품을 수정할 때는 현재 공개 버전을 바로 바꾸지 않고 새 초안을 만든다.
 
@@ -623,6 +669,10 @@ Published v1 유지
 ├─ /book/:buildingId/:roomTypeId
 ├─ /booking/:publicToken/confirmation
 ├─ /login
+├─ /signup
+├─ /account/bookings
+├─ /account/profile
+├─ /host
 ├─ /terms
 ├─ /privacy
 └─ /cancellation-policy
@@ -634,10 +684,14 @@ Published v1 유지
 
 ---
 
-## 13. 관리자 라우트
+## 13. 운영자 SaaS 라우트
 
 ```text
-/admin
+/app
+├─ /login
+├─ /signup
+├─ /onboarding
+├─ /workspaces
 ├─ /dashboard
 ├─ /reservations
 │  ├─ /new
@@ -665,19 +719,32 @@ Published v1 유지
 │     └─ /calendar
 ```
 
-`/admin/rooms`는 일상 객실 운영 Route이고, `/admin/buildings/:buildingId/rooms`는
-실제 Room 재고의 생성·수정 Route다. `/admin/rooms`의 두 탭은 `view`, `date`,
+`/app/rooms`는 일상 객실 운영 Route이고, `/app/buildings/:buildingId/rooms`는
+실제 Room 재고의 생성·수정 Route다. `/app/rooms`의 두 탭은 `view`, `date`,
 `floor`, `room_type`, `status`, `q`, `sort` Query를 공유한다. 예약 달력의 `range`는
 `month`(기본), `14d`, `60d`만 허용한다. 다중 `status`는 정렬된 쉼표 구분값이며
 두 탭 모두 `date` 시점의 파생 객실 상태로 대상 객실을 필터링한다. 건물 하위
 `/calendar`는 요금·판매 설정용으로 유지하며 운영용 예약 달력과 구분한다.
 
-운영 홈의 입주·퇴실 Deep Link는 `/admin/reservations`에서 `activity_date`,
+운영 홈의 입주·퇴실 Deep Link는 `/app/reservations`에서 `activity_date`,
 `arrival_date`, `departure_date` Query를 사용한다. 예약 등록은
-`/admin/reservations/new`이며 예약 달력에서 진입하면 `room_id`, `check_in`,
+`/app/reservations/new`이며 예약 달력에서 진입하면 `room_id`, `check_in`,
 선택 범위가 있을 때 `check_out`을 미리 채운다.
 
 MVP에서는 Guest 전용 관리 메뉴를 별도로 만들지 않고 Reservation 상세 안에서 게스트 정보를 확인·수정한다.
+
+현재 구현된 `/admin/**`는 목표 `/app/**`와 같은 운영자 기능을 의미한다. Route
+이전 기간에는 대응하는 `/app/**`로 Redirect하며 신규 링크는 `/app/**`만 생성한다.
+
+플랫폼 내부 운영 Route는 별도 `/ops/**`를 사용한다.
+
+```text
+/ops
+├─ /login
+├─ /dashboard
+├─ /customers
+└─ /approvals
+```
 
 ---
 
@@ -697,7 +764,10 @@ flowchart LR
     Check -- 가격 변경 --> Requote["변경된 가격 재확인"]
     Requote --> Quote
 
-    Check -- 유효 --> Hold["실제 Room 1개<br/>10~15분 HOLD"]
+    Check -- 유효 --> AuthCheck{"Consumer 로그인?"}
+    AuthCheck -- 아니요 --> Login["/login 또는 /signup<br/>완료 후 예약으로 복귀"]
+    Login --> Hold["실제 Room 1개<br/>10~15분 HOLD"]
+    AuthCheck -- 예 --> Hold
     Hold --> Form["게스트 · 계약정보 입력"]
     Form --> Payment["결제 또는 예약 승인"]
     Payment --> Confirm["HOLD를 예약 Block으로 전환"]
@@ -711,6 +781,7 @@ flowchart LR
 
 - 검색 결과는 객실을 보장하지 않는다.
 - 사용자는 RoomType을 선택한다.
+- B2C 예약 확정 전 Consumer 로그인을 완료한다.
 - 예약 단계에서 서버가 가능한 실제 Room 하나를 배정한다.
 - 실제 Room을 일정 시간 HOLD한 뒤 예약 정보를 입력한다.
 - 가격이나 재고가 변경되면 사용자에게 재확인을 요청한다.
@@ -842,10 +913,18 @@ sequenceDiagram
 flowchart TB
     subgraph Product["RoomType 게시 상태"]
         PD["DRAFT"] --> PR["READY"]
-        PR --> PP["PUBLISHED"]
+        PR --> PP["PUBLISHED<br/>승인된 Snapshot만"]
         PP --> PU["UNPUBLISHED"]
         PU --> PP
         PU --> PA["ARCHIVED"]
+    end
+
+    subgraph Review["B2C 공개 검토 상태"]
+        RN["NOT_SUBMITTED"] --> RIW["IN_REVIEW"]
+        RIW --> RCA["CHANGES_REQUESTED"]
+        RCA --> RIW
+        RIW --> RAP["APPROVED"]
+        RIW --> RRJ["REJECTED"]
     end
 
     subgraph HoldState["재고 Block 상태"]
@@ -889,6 +968,7 @@ flowchart TB
 ```text
 building.status = ACTIVE
 AND room_type.publish_status = PUBLISHED
+AND listing_publish_review.status = APPROVED
 AND 필수 콘텐츠와 사진 존재
 AND sales_enabled Room 1개 이상 존재
 AND 유효한 RatePlan 존재
@@ -911,7 +991,7 @@ AND 활성 판매중지·정비 Block 없음
 
 ## 20. 현재 DB 필드의 MVP 계약
 
-| DB 필드 | 저장 계약 | 관리자 UI | 공개 웹 |
+| DB 필드 | 저장 계약 | 운영자 UI | 공개 웹 |
 |---|---|---|---|
 | `Building.infra` | 코드가 있는 JSONB 배열 | 공용시설 추가·정렬 | 건물 공용시설 |
 | `Building.spots` | 장소·거리·도보시간 배열 | 주변 장소 등록 | 동네 안내 |
@@ -950,7 +1030,24 @@ ARCHIVED
 
 스키마를 바로 변경하기 어려우면 MVP 임시안으로 `room_info._meta.publish_state`에 저장할 수 있으나, 장기적으로는 명시적인 컬럼을 권장한다.
 
-### 21.2 RoomType 갤러리
+### 21.2 Workspace 숙소 공개 승인
+
+대시보드 사용과 Flexible Stay B2C 채널 공개를 분리한다.
+
+```text
+listing_publish_reviews.status
+
+NOT_SUBMITTED
+IN_REVIEW
+CHANGES_REQUESTED
+APPROVED
+REJECTED
+```
+
+승인 레코드는 `workspace_id`, 검토 대상 Building/RoomType, 요청자, 검토자,
+사유와 시각을 보존한다. 승인된 Snapshot만 공개 API에 노출한다.
+
+### 21.3 RoomType 갤러리
 
 ```json
 [
@@ -965,7 +1062,7 @@ ARCHIVED
 
 객실 사진과 평면도는 분리한다.
 
-### 21.3 Room 판매 상태
+### 21.4 Room 판매 상태
 
 콘텐츠 공개와 실제 재고 포함 여부를 분리한다.
 
@@ -976,7 +1073,7 @@ room.sales_enabled   = true | false
 
 기존 `room.is_published`를 `sales_enabled` 의미로 사용할 수도 있지만 명칭을 명확히 하는 것이 좋다.
 
-### 21.4 예약 예정 기간
+### 21.5 예약 예정 기간
 
 다음 중 하나를 명확히 선택한다.
 
@@ -985,7 +1082,7 @@ room.sales_enabled   = true | false
 
 두 값을 동시에 변경 가능한 기준으로 사용하면 안 된다.
 
-### 21.5 견적
+### 21.6 견적
 
 MVP 구현 방식:
 
@@ -1006,7 +1103,7 @@ MVP 구현 방식:
 - 통화
 - expires_at
 
-### 21.6 Block 중복 방지
+### 21.7 Block 중복 방지
 
 활성 ScheduleBlock은 동일 Room에서 기간이 겹칠 수 없다.
 
@@ -1018,7 +1115,7 @@ MVP 구현 방식:
 
 - Room은 정확히 하나의 RoomType을 참조한다.
 - `room.building_id = room_type.building_id`여야 한다.
-- 연결된 Organization이 서로 같아야 한다.
+- 연결된 Workspace가 서로 같아야 한다.
 - 건물 안에서 실제 호실번호가 중복되면 안 된다.
 - RoomType의 `capacity`는 1 이상 정수다.
 - RoomType의 `area`는 0보다 큰 m² 숫자다.
@@ -1032,7 +1129,7 @@ MVP 구현 방식:
 - 미래 예약이 있는 Room은 RoomType 변경·삭제가 불가능하다.
 - 금액은 부동소수점이 아닌 정수 KRW 또는 고정소수점으로 저장한다.
 - DB 시각은 UTC로 저장하고 숙박일 계산은 Building timezone을 사용한다.
-- 관리자 변경과 ActivityLog 기록은 같은 트랜잭션에서 처리한다.
+- 운영자 변경과 ActivityLog 기록은 같은 트랜잭션에서 처리한다.
 
 ---
 
@@ -1051,7 +1148,7 @@ MVP 구현 방식:
 - 가격 상세와 취소 정책의 명확한 표시
 - 모바일에서 하단 고정 예약 CTA
 
-### 23.2 관리자 웹
+### 23.2 운영자 웹
 
 이지램스의 정보 범위는 참고하되 복잡한 팝업 중심 운영 UI는 사용하지 않는다.
 
@@ -1070,9 +1167,9 @@ MVP 구현 방식:
 ### 23.3 design-md 사용 원칙
 
 - 색상·타이포·간격·radius를 디자인 토큰으로 먼저 정의한다.
-- 공개 웹과 관리자 웹은 브랜드 토큰을 공유한다.
+- 공개 웹과 운영자 웹은 브랜드 토큰을 공유한다.
 - 공개 웹은 사진과 여백을 넓게 사용한다.
-- 관리자 웹은 동일 브랜드를 유지하되 밀도를 높인다.
+- 운영자 웹은 동일 브랜드를 유지하되 밀도를 높인다.
 - Airbnb 레퍼런스는 검색·달력·예약 카드·가격 상세의 UX 패턴에 사용한다.
 - 레퍼런스 화면을 그대로 복제하지 않고 제품의 데이터 구조에 맞게 재구성한다.
 
@@ -1082,8 +1179,11 @@ MVP 구현 방식:
 
 ### 24.1 반드시 포함
 
-- 관리자 인증과 권한
-- Organization/Building 기준 접근 제어
+- Consumer 로컬 회원가입·로그인과 최소 `/account/bookings`
+- 운영자 인증과 Workspace 권한
+- PERSONAL/BUSINESS Workspace Onboarding
+- Workspace/Building 기준 접근 제어
+- 수동 `DASHBOARD_CORE` Entitlement와 기능 접근 검사
 - Building 생성·수정
 - RoomType 생성·복제·수정
 - 구조화된 공간 빌더
@@ -1092,15 +1192,15 @@ MVP 구현 방식:
 - 실제 Room 일괄 생성과 타입 연결
 - RatePlan과 StayRule
 - CalendarDay 가격 예외
-- 관리자 미리보기
-- 게시 검증과 공개
+- 운영자 미리보기
+- 게시 검증, 플랫폼 공개 승인과 공개
 - 공개 검색
 - Building/RoomType 상세
 - 서버 견적
 - 가용성 재검증
 - 실제 Room HOLD
 - 예약 생성과 확정
-- 관리자 예약 목록과 상세
+- 운영자 예약 목록과 상세
 - Bento 운영 홈의 긴급 조치·KPI·확정 예약 재고·입주·퇴실 그래프
 - 객실 운영의 객실 현황·예약 달력과 공유 필터
 - 운영 홈에서 필터링된 예약·객실 업무 화면으로 이동하는 Deep Link
@@ -1108,7 +1208,7 @@ MVP 구현 방식:
 
 ### 24.2 이후 단계
 
-- 일반 사용자 마이페이지
+- 개인 프로필 고급 설정과 계정 복구 UX 확장
 - 예약 변경·취소 자동화
 - 계약서 전자서명
 - PG 결제·부분취소·환불
@@ -1129,25 +1229,29 @@ MVP 구현 방식:
 ### Phase 1 — 기반
 
 - 프로젝트 구조
-- 인증
-- Organization 권한
+- 공통 Identity, Consumer 로컬 회원가입·로그인
+- Portal별 Session과 Redirect 정책
+- Workspace 멤버십과 권한
+- PERSONAL/BUSINESS Workspace Onboarding
 - Building CRUD
 - RoomType/Room 데이터 계약
 - RoomType Schema 검증
 - 디자인 토큰
 
-### Phase 2 — 관리자 상품 빌더
+### Phase 2 — 운영자 상품 빌더
 
+- `/app/**` 운영자 App Shell과 Workspace 선택
 - Building 편집
 - RoomType 목록
 - RoomType 빌더
 - 실제 Room 일괄 생성
 - 가격·규칙
 - 미리보기
-- 게시 검증
+- 게시 검증과 공개 검토 요청
 
 ### Phase 3 — 공개 탐색
 
+- `/ops/approvals` 최소 공개 검토
 - 메인 검색
 - 검색 결과
 - Building 상세
@@ -1164,7 +1268,7 @@ MVP 구현 방식:
 - 중복 방지
 - Hold 만료 Worker
 
-### Phase 5 — 관리자 운영
+### Phase 5 — 운영자 운영
 
 - Bento 운영 홈 집계와 기본 그래프
 - 예약 목록·상세
@@ -1190,7 +1294,7 @@ MVP 구현 방식:
 - [ ] ScheduleBlock의 기간 중복 DB 제약이 있는가?
 - [ ] Building timezone 기준으로 숙박일을 계산하는가?
 
-### 관리자
+### 운영자
 
 - [ ] RoomType과 실제 Room이 다른 화면에 있는가?
 - [ ] 공간 구조를 추가·삭제·정렬할 수 있는가?
@@ -1198,11 +1302,14 @@ MVP 구현 방식:
 - [ ] 실제 공개 Renderer로 미리보기 하는가?
 - [ ] 게시 전 필수정보를 검증하는가?
 - [ ] 미래 예약이 있는 Room 변경을 차단하는가?
-- [ ] 관리자 변경이 ActivityLog에 남는가?
+- [ ] 운영자 변경이 ActivityLog에 남는가?
 
 ### 사용자
 
 - [ ] 로그인하지 않아도 객실 상세와 견적을 볼 수 있는가?
+- [ ] 자체 이메일·비밀번호로 가입하고 이메일 소유 확인을 완료할 수 있는가?
+- [ ] 예약 확정 전 Consumer 로그인을 완료하는가?
+- [ ] `/account/bookings`에서 본인 예약만 확인할 수 있는가?
 - [ ] 검색 조건이 상세·예약 화면까지 유지되는가?
 - [ ] 검색 결과가 RoomType 단위인가?
 - [ ] 실제 Room 정보가 공개되지 않는가?
@@ -1213,7 +1320,11 @@ MVP 구현 방식:
 
 ### 보안·동시성
 
-- [ ] 관리자 API가 역할과 Organization 소유권을 검사하는가?
+- [ ] Consumer, Operator, Platform Session과 Redirect 범위가 분리되는가?
+- [ ] 운영자 API가 역할·Entitlement와 Workspace 소유권을 검사하는가?
+- [ ] Workspace A 사용자가 Workspace B 데이터에 접근할 수 없는가?
+- [ ] Workspace `OWNER | ADMIN`이 `/ops/**`에 접근할 수 없는가?
+- [ ] 승인되지 않은 숙소가 공개 API에 노출되지 않는가?
 - [ ] Room 선택과 HOLD 생성이 한 트랜잭션인가?
 - [ ] 동일 Room의 활성 기간 중복을 DB에서도 막는가?
 - [ ] API 재시도에 idempotency_key가 적용되는가?
@@ -1226,14 +1337,17 @@ MVP 구현 방식:
 
 이 프로젝트의 MVP는 다음 한 문장으로 정의한다.
 
-> 관리자가 Building 안에서 RoomType 상품·실제 Room 재고·가격을 구성하고, 사용자는 로그인 없이 견적·HOLD·예약을 완료하며, 관리자는 운영 홈과 객실 운영에서 확정 예약 재고·입퇴실·판매 제한을 확인하고 처리할 수 있는 Co-living 웹서비스다.
+> 개인 또는 회사 운영자가 Workspace 안에서 RoomType 상품·실제 Room 재고·가격을
+> 구성하고, 사용자는 로그인 없이 탐색·견적을 확인한 뒤 로컬 계정으로 예약과 내
+> 예약을 관리하며, 운영자는 운영 홈과 객실 운영에서 확정 예약 재고·입퇴실·판매
+> 제한을 확인하고 처리할 수 있는 Co-living 웹서비스다.
 
 ---
 
 ## 28. 추후 확장: 예외 중심 운영 OS
 
 이 절은 현재 MVP의 확정 범위가 아니라, 예약·현장 운영·정산 자동화가 진행된
-뒤 도입할 수 있는 확장 후보를 기록한다. 현재 Nuxt 관리자 화면이나 API 계약을
+뒤 도입할 수 있는 확장 후보를 기록한다. 현재 Nuxt 운영자 화면이나 API 계약을
 즉시 이 구조로 변경한다는 의미는 아니다.
 
 확장 운영 화면의 목표는 고급 분석 차트를 무작정 늘리는 것이 아니라 다음 두 가지다.
@@ -1274,8 +1388,8 @@ MVP의 공통 App Shell을 확장 단계에서도 유지한다.
 
 ### 28.2 운영 홈 확장 구성
 
-현재 MVP 운영 홈의 구성은 [9.1 관리자 운영 홈](#91-관리자-운영-홈)과
-[관리자 운영 홈·객실 운영 UI/UX 설계](dashboard/DASHBOARD_UI_UX_DESIGN.md)를
+현재 MVP 운영 홈의 구성은 [9.1 운영자 운영 홈](#91-운영자-운영-홈)과
+[운영자 운영 홈·객실 운영 UI/UX 설계](dashboard/DASHBOARD_UI_UX_DESIGN.md)를
 진실의 원천으로 삼는다. 이 절에서 동일한 Grid를 다시 정의하지 않는다.
 
 후속 도메인이 준비되면 현재 Bento 아래에 다음 순서로 확장 카드를 검토한다.
@@ -1292,7 +1406,7 @@ MVP의 공통 App Shell을 확장 단계에서도 유지한다.
 
 운영 PM의 기본 업무 시작점은 운영 홈이 아니라 `/exceptions`가 되는
 방향을 검토한다. 이는 후속 정책 결정이며 현재 MVP의 로그인 기본 Route는
-`/admin/dashboard`다. 예외 큐를 구현하고 실제 사용성을 검증한 뒤에만 기본
+`/app/dashboard`다. 예외 큐를 구현하고 실제 사용성을 검증한 뒤에만 기본
 Route와 사이드바 우선순위 변경을 결정한다.
 
 예외 큐 상단에는 최근 30일을 기준으로 다음 KPI 4개를 표시한다.
@@ -1333,7 +1447,7 @@ PM이 승인·선택·메모 후 종결
 
 ### 28.4 기능 모듈 구성
 
-확장 관리자 화면은 업무 영역별로 다음과 같이 나눈다.
+확장 운영자 화면은 업무 영역별로 다음과 같이 나눈다.
 
 | 영역 | 기능 |
 |---|---|
@@ -1353,7 +1467,7 @@ PM이 승인·선택·메모 후 종결
 
 ### 28.5 객실 운영의 예약 달력
 
-예약 달력은 `/admin/rooms?view=calendar`에서 제공하며 객실 현황 탭과 날짜·층·
+예약 달력은 `/app/rooms?view=calendar`에서 제공하며 객실 현황 탭과 날짜·층·
 객실 타입·상태 필터를 공유한다. 기본 `range=month`는 일요일부터 토요일까지의
 7열 월간 운영 달력이다. 고정 6주가 아니라 해당 월에 필요한 4~6개 주만 만들고,
 날짜별 일정 Lane 수에 맞춰 주 행 높이를 확장한다.

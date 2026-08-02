@@ -1,10 +1,11 @@
-import { createMockAuthAdapter } from "~/adapters/auth/mock-auth-adapter.client";
+import { createMockIdentityAdapter } from "~/adapters/identity/mock-auth-adapter.client";
 
 export default defineNuxtPlugin(async (nuxtApp) => {
-  const authAdapter = createMockAuthAdapter();
-  nuxtApp.provide("authAdapter", authAdapter);
+  const identityAdapter = createMockIdentityAdapter();
+  nuxtApp.provide("identityAdapter", identityAdapter);
+  nuxtApp.provide("authAdapter", identityAdapter);
 
   await nuxtApp.runWithContext(async () => {
-    await useAuth().bootstrap();
+    await useIdentity().bootstrap();
   });
 });

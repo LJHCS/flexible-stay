@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { formatWon, stays } from "~/data/mock-data";
+import { stays } from "~/features/consumer/stays/mocks/public-stays.mock";
+import { formatWon } from "~/utils/format-currency";
 
 definePageMeta({
   layout: "booking",

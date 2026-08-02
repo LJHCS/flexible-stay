@@ -1,21 +1,27 @@
-# 관리자 운영 홈·객실 운영 UI/UX 설계
+# 운영자 운영 홈·객실 운영 UI/UX 설계
 
 > 문서 상태: MVP 정보구조 개정안
 > 작성일: 2026-07-30
-> 최종 개정일: 2026-07-31
-> 적용 대상: `/admin/dashboard`, `/admin/reservations`, `/admin/rooms`
+> 최종 개정일: 2026-08-01
+> 적용 대상: `/app/dashboard`, `/app/reservations`, `/app/rooms`
 > 디자인 기준: `design-md/notion/DESIGN.md`의 운영 UI 적용 가능한 규칙
+
+이 문서의 `/app/**`는 운영자 SaaS의 목표 Route다. 현재 구현은
+`frontend/app/pages/admin/**`와 `/admin/**`를 사용하며 Route 이전 전까지 기존
+경로를 목표 `/app/**`로 Redirect한다. 제품·계정·권한 기준은
+[계정·포털·워크스페이스 아키텍처](../IDENTITY_PORTAL_WORKSPACE_ARCHITECTURE.md)를
+우선한다.
 
 ---
 
 ## 1. 문서 목적
 
-관리자 영역을 `운영 홈`, `예약 관리`, `객실 운영`, `숙소 설정`으로 분리한다.
+운영자 영역을 `운영 홈`, `예약 관리`, `객실 운영`, `숙소 설정`으로 분리한다.
 
-- `/admin/dashboard`: 로그인 직후 보는 운영 홈. 오늘의 예외·업무·핵심 지표와
+- `/app/dashboard`: 로그인 직후 보는 운영 홈. 오늘의 예외·업무·핵심 지표와
   향후 객실 흐름을 Bento Grid로 요약한다.
-- `/admin/reservations`: 예약 검색·조회·상태 변경·등록을 담당한다.
-- `/admin/rooms`: 객실 운영 화면. `객실 현황`과 `예약 달력`을 탭으로 전환하며
+- `/app/reservations`: 예약 검색·조회·상태 변경·등록을 담당한다.
+- `/app/rooms`: 객실 운영 화면. `객실 현황`과 `예약 달력`을 탭으로 전환하며
   같은 날짜와 필터 상태를 유지한다.
 - 숙소 설정: 건물, 객실 타입, 요금·판매 규칙처럼 자주 바뀌지 않는 기준정보를
   관리한다.
@@ -36,17 +42,22 @@
 
 관련 상위 문서:
 
+- [계정·포털·워크스페이스 아키텍처](../IDENTITY_PORTAL_WORKSPACE_ARCHITECTURE.md)
 - [Co-living MVP 제품·프론트·예약 아키텍처](../CO_LIVING_MVP_PRODUCT_ARCHITECTURE.md)
 - [Notion 재설계 DB](https://app.notion.com/p/398e08a9c1a280ad8b24fdbf3324928f)
 
 관련 현재 코드(구조 변경 전):
 
 - `frontend/app/pages/admin/dashboard/index.vue`
-- `frontend/app/pages/admin/dashboard/dashboard.data.ts`
-- `frontend/app/pages/admin/dashboard/dashboard.types.ts`
+- `frontend/app/pages/admin/dashboard/dashboard-home.data.ts`
+- `frontend/app/pages/admin/dashboard/dashboard-home.types.ts`
 - `frontend/app/components/AdminMetric.vue`
 - `frontend/app/components/AdminSidebar.vue`
 - `frontend/app/layouts/admin.vue`
+
+위 `Admin*`, `components/admin`, `--admin-*` 이름은 현재 구현 식별자다. 신규 구조는
+제품 의미에 맞춰 `Operator*`, `components/operator`, `--operator-*`를 사용하고
+Route 이전과 함께 점진적으로 변경한다.
 
 ---
 
@@ -54,7 +65,7 @@
 
 ### 2.1 분석보다 운영 판단
 
-MVP 운영 홈은 BI 분석 화면이 아니다. 관리자가 지금 처리해야 할 일, 현재 객실
+MVP 운영 홈은 BI 분석 화면이 아니다. 운영자가 지금 처리해야 할 일, 현재 객실
 상태, 확정 예약으로 이미 결정된 향후 객실 흐름을 확인하고 관련 업무로 이동하는
 화면이다. 그래프는 이 판단에 필요한 두 개만 제공한다.
 
@@ -195,15 +206,15 @@ Flexible Stay의 기존 색상을 유지한다.
 
 ```text
 운영
-├─ 운영 홈       /admin/dashboard
-├─ 예약 관리     /admin/reservations
-└─ 객실 운영     /admin/rooms?view=status
+├─ 운영 홈       /app/dashboard
+├─ 예약 관리     /app/reservations
+└─ 객실 운영     /app/rooms?view=status
                  ├─ 객실 현황
                  └─ 예약 달력
 
 숙소 설정
-├─ 지점 관리     /admin/buildings
-├─ 객실 타입     /admin/buildings/:buildingId/room-types
+├─ 지점 관리     /app/buildings
+├─ 객실 타입     /app/buildings/:buildingId/room-types
 └─ 요금·판매 설정  구현 시 노출
 
 하단
@@ -253,7 +264,7 @@ Header와 KPI 카드를 불필요하게 크게 만들지 않는다.
 
 - 마지막 갱신 시각
 - `새로고침` Secondary Button
-- `예약 등록` Primary Button → `/admin/reservations/new`
+- `예약 등록` Primary Button → `/app/reservations/new`
 
 ### 5.2 건물 선택
 
@@ -266,11 +277,11 @@ MVP는 단일 건물을 기준으로 하므로 건물 드롭다운을 만들지 
 - 현재 건물명
 - 담당 건물 검색
 - 최근 선택 건물
-- `전체 건물`은 관리자 권한이 있을 때만 표시
+- `전체 건물`은 운영자 권한이 있을 때만 표시
 
 ### 5.3 객실 운영 Header의 날짜 선택
 
-날짜 선택은 `/admin/rooms`에서만 제공한다. 일반 Select가 아니라 Date Picker
+날짜 선택은 `/app/rooms`에서만 제공한다. 일반 Select가 아니라 Date Picker
 Popover를 사용한다.
 
 - 날짜 버튼을 누르면 월간 달력 Popover 표시
@@ -377,7 +388,7 @@ MVP KPI:
 `오늘 이동 건수` 카드의 Primary Action은 하나다.
 
 ```text
-/admin/reservations?activity_date=YYYY-MM-DD
+/app/reservations?activity_date=YYYY-MM-DD
 ```
 
 카드 안에는 입주와 퇴실의 세부 건수를 비상호작용 보조 정보로 표시한다.
@@ -387,7 +398,7 @@ MVP KPI:
 운영 홈의 가장 큰 그래프다. 오늘부터 30일 동안 날짜별 관리 대상 객실 수를 다음 네
 상호 배타적 상태의 누적 막대로 표시한다.
 
-1. 판매 제한: `sales_enabled=false`, `OUT_OF_SERVICE`, 정비·관리자 Block
+1. 판매 제한: `sales_enabled=false`, `OUT_OF_SERVICE`, 정비·운영자 Block
 2. 확정 점유: `CONFIRMED` 또는 `CHECKED_IN` 예약이 `[check_in, check_out)`에 포함
 3. 활성 HOLD: 아직 확정 예약은 아니지만 현재 판매할 수 없는 객실
 4. 판매 가능: 위 세 조건에 해당하지 않는 객실
@@ -401,7 +412,7 @@ MVP KPI:
 조치에 별도로 노출한다.
 
 확정 예약에 연결된 예약 ScheduleBlock은 같은 재고 점유를 나타내므로 중복이나
-충돌로 세지 않는다. 연결 관계가 다른 활성 HOLD·정비·관리자 Block이 겹친 경우만
+충돌로 세지 않는다. 연결 관계가 다른 활성 HOLD·정비·운영자 Block이 겹친 경우만
 충돌로 판정한다.
 
 30일 평균 OTB 점유율의 분자는 `확정 점유 객실박`, 분모는 `관리 대상 객실박 -
@@ -413,7 +424,7 @@ MVP KPI:
 이동한다.
 
 ```text
-/admin/rooms?view=calendar&date=YYYY-MM-DD
+/app/rooms?view=calendar&date=YYYY-MM-DD
 ```
 
 ### 7.2 향후 7일 입주·퇴실 추이
@@ -425,8 +436,8 @@ MVP KPI:
 기준으로 집계하고 `PENDING`, `CANCELLED`, `EXPIRED`는 제외한다. Building
 timezone과 `[check_in, check_out)` 규칙을 사용한다.
 
-- 입주 막대 선택 → `/admin/reservations?arrival_date=YYYY-MM-DD`
-- 퇴실 막대 선택 → `/admin/reservations?departure_date=YYYY-MM-DD`
+- 입주 막대 선택 → `/app/reservations?arrival_date=YYYY-MM-DD`
+- 퇴실 막대 선택 → `/app/reservations?departure_date=YYYY-MM-DD`
 - 범례, Tooltip, 화면 판독용 수치 요약을 함께 제공
 
 ### 7.3 현재 객실 상태 요약
@@ -436,7 +447,7 @@ Compact List 또는 단일 분포 그래프로 표시한다. 상태를 선택하
 객실 현황 탭으로 이동한다.
 
 ```text
-/admin/rooms?view=status&date=YYYY-MM-DD&status=blocked,maintenance
+/app/rooms?view=status&date=YYYY-MM-DD&status=blocked,maintenance
 ```
 
 ---
@@ -445,7 +456,7 @@ Compact List 또는 단일 분포 그래프로 표시한다. 상태를 선택하
 
 ### 8.1 View 전환
 
-`객실 운영`은 `/admin/rooms`에서 제공한다. 다음 두 View는 데스크톱에서
+`객실 운영`은 `/app/rooms`에서 제공한다. 다음 두 View는 데스크톱에서
 드롭다운이 아닌 밑줄형 Segmented Tab으로 표시한다.
 
 - `객실 현황`
@@ -453,8 +464,8 @@ Compact List 또는 단일 분포 그래프로 표시한다. 상태를 선택하
 
 권장 URL은 다음과 같다.
 
-- `/admin/rooms?view=status`
-- `/admin/rooms?view=calendar`
+- `/app/rooms?view=status`
+- `/app/rooms?view=calendar`
 
 두 탭은 날짜, 층, 객실 타입, 상태, 검색어를 공유한다. URL Query에 상태를
 보존하고 `view`가 없으면 `status`를 기본값으로 사용한다.
@@ -524,7 +535,7 @@ KPI는 `status=available`이 아니라 이 Query로 이동해야 상세 건수�
 
 ## 9. 객실 현황 보드
 
-객실 현황은 `/admin/rooms`의 기본 탭이다. 운영 홈의 요약 카드에서 진입한 경우
+객실 현황은 `/app/rooms`의 기본 탭이다. 운영 홈의 요약 카드에서 진입한 경우
 URL Query에 포함된 날짜와 상태 필터를 적용한다.
 
 ### 9.1 그룹 구조
@@ -583,7 +594,7 @@ Drawer에서 제공한다. 계약·결제 정보는 해당 도메인이 구현�
 | 재실 중 | 현재 투숙·거주 중 | Primary Green |
 | 체크아웃 예정 | 선택 날짜에 퇴실 | Yellow·Warning |
 | 정비 중 | 정비 ScheduleBlock 적용 | Rose·Error |
-| 판매 중지 | 관리자 Block | Gray |
+| 판매 중지 | 운영자 Block | Gray |
 
 ### 9.5 상태 우선순위
 
@@ -610,7 +621,7 @@ Drawer에서 제공한다. 계약·결제 정보는 해당 도메인이 구현�
 
 ## 10. 예약 달력
 
-예약 달력은 `/admin/rooms`의 두 번째 탭이다. 객실 현황 탭과 날짜·층·객실
+예약 달력은 `/app/rooms`의 두 번째 탭이다. 객실 현황 탭과 날짜·층·객실
 타입·상태·검색어를 공유한다.
 
 ### 10.1 기본 구조
@@ -680,7 +691,7 @@ Timeline Bar:
 - 이전·다음 달 날짜 선택: 선택 월을 이동하고 해당 날짜 Agenda 열기
 - Timeline 날짜 Header 선택: 해당 날짜 Agenda 열기
 - Timeline 일정 Bar 선택: Bar의 화면 내 시작 날짜를 선택하고 일정 종류가 반영된 Room Drawer 열기
-- Timeline 빈 날짜 셀 선택: `/admin/reservations/new?room_id={roomId}&check_in=YYYY-MM-DD`
+- Timeline 빈 날짜 셀 선택: `/app/reservations/new?room_id={roomId}&check_in=YYYY-MM-DD`
 
 날짜 Agenda는 입주일, 진행 중 예약, 퇴소일, HOLD, 정비, 판매 중지를 한 목록으로
 보여준다. `예약·입퇴소`와 `현장 업무` 건수는 고유 예약 수가 아니라 Agenda에
@@ -691,7 +702,7 @@ MVP에서는 Drag & Drop으로 예약 기간을 변경하지 않는다. 기간 �
 Drawer 또는 예약 수정 화면에서 수행하며 충돌 검사를 거친다.
 MVP의 일정 선택은 하나의 객실·일정 Drawer Shell을 재사용하되, 선택한 Bar의
 종류·이름·기간을 별도 영역에 고정한다. 예약 Bar의 주요 작업은
-`/admin/reservations?reservation_id={reservationId}`로 정확한 예약 한 건을
+`/app/reservations?reservation_id={reservationId}`로 정확한 예약 한 건을
 필터링한다. HOLD·정비·판매 중지의 주요 작업은 선택 날짜와 객실 번호 검색이
 적용된 월간 달력으로 돌아간다.
 
@@ -772,7 +783,7 @@ Drawer는 객실 운영 화면 안에서 열며 활성 탭, 필터, 스크롤 �
 
 운영 홈에는 사이드바와 중복되는 빠른 작업 타일 영역을 두지 않는다.
 
-- `예약 등록`: 운영 홈 Page Header에서 `/admin/reservations/new`로 이동
+- `예약 등록`: 운영 홈 Page Header에서 `/app/reservations/new`로 이동
 - 객실·건물·객실 타입 등록: `숙소 설정`의 해당 화면
 - 정비·판매 중지 Block 조치: 선택한 객실의 Drawer
 - 청소·수리 Task 조치: 해당 후속 도메인이 구현된 뒤 제공
@@ -899,7 +910,7 @@ Contextual Action으로 배치한다.
 권장 구조:
 
 ```text
-app/components/admin/home/
+app/components/operator/home/
 ├─ OperationsHomeHeader.vue
 ├─ DashboardBentoGrid.vue
 ├─ EmergencyActionStrip.vue
@@ -909,7 +920,7 @@ app/components/admin/home/
 ├─ MoveActivityChart.vue
 └─ RoomStateSummary.vue
 
-app/components/admin/rooms/
+app/components/operator/rooms/
 ├─ RoomOperationsHeader.vue
 ├─ RoomOperationsTabs.vue
 ├─ RoomFilters.vue
@@ -927,7 +938,7 @@ app/components/admin/rooms/
 
 ```text
 app/composables/
-├─ useAdminBuildingContext.ts
+├─ useWorkspaceBuildingContext.ts
 ├─ useRoomOperationsFilters.ts
 ├─ useRoomOperationsDate.ts
 └─ useRoomOperationsSelection.ts
@@ -936,13 +947,13 @@ app/composables/
 페이지와 데이터:
 
 ```text
-app/pages/admin/dashboard/
+app/pages/app/dashboard/
 ├─ dashboard.types.ts
 ├─ dashboard.data.ts
 ├─ dashboard.mapper.ts
 └─ index.vue
 
-app/pages/admin/rooms/
+app/pages/app/rooms/
 ├─ room-operations.types.ts
 ├─ room-operations.data.ts
 ├─ room-operations.mapper.ts
@@ -963,36 +974,36 @@ app/pages/admin/rooms/
 
 ```css
 :root {
-  --admin-primary: #176b5b;
-  --admin-primary-hover: #0f584b;
-  --admin-sidebar: #123f37;
-  --admin-accent: #f2c96d;
+  --operator-primary: #176b5b;
+  --operator-primary-hover: #0f584b;
+  --operator-sidebar: #123f37;
+  --operator-accent: #f2c96d;
 
-  --admin-canvas: #ffffff;
-  --admin-surface: #f6f5f4;
-  --admin-surface-soft: #fafaf9;
-  --admin-border: #e5e3df;
-  --admin-border-strong: #c8c4be;
+  --operator-canvas: #ffffff;
+  --operator-surface: #f6f5f4;
+  --operator-surface-soft: #fafaf9;
+  --operator-border: #e5e3df;
+  --operator-border-strong: #c8c4be;
 
-  --admin-ink: #1a1a1a;
-  --admin-charcoal: #37352f;
-  --admin-muted: #787671;
+  --operator-ink: #1a1a1a;
+  --operator-charcoal: #37352f;
+  --operator-muted: #787671;
 
-  --admin-radius-control: 8px;
-  --admin-radius-card: 12px;
-  --admin-radius-status: 9999px;
+  --operator-radius-control: 8px;
+  --operator-radius-card: 12px;
+  --operator-radius-status: 9999px;
 
-  --admin-space-1: 4px;
-  --admin-space-2: 8px;
-  --admin-space-3: 12px;
-  --admin-space-4: 16px;
-  --admin-space-5: 20px;
-  --admin-space-6: 24px;
-  --admin-space-8: 32px;
+  --operator-space-1: 4px;
+  --operator-space-2: 8px;
+  --operator-space-3: 12px;
+  --operator-space-4: 16px;
+  --operator-space-5: 20px;
+  --operator-space-6: 24px;
+  --operator-space-8: 32px;
 }
 ```
 
-Tailwind CSS는 관리자 화면 전체를 동일한 Utility 규칙으로 재구성할 때 별도
+Tailwind CSS는 운영자 화면 전체를 동일한 Utility 규칙으로 재구성할 때 별도
 결정한다. 대시보드 한 화면만을 위해 먼저 도입하지 않는다.
 
 아이콘은 숫자 박스나 텍스트 기호 대신 `lucide-vue-next` 사용을 권장한다.
@@ -1018,7 +1029,7 @@ type OperationalDisplayStatus =
   | "blocked";
 
 interface DashboardDrilldown {
-  path: "/admin/reservations" | "/admin/rooms";
+  path: "/app/reservations" | "/app/rooms";
   query: Record<string, string | string[]>;
 }
 
@@ -1123,10 +1134,10 @@ interface RoomCalendarItem {
 
 API 후보:
 
-- `GET /api/v1/admin/dashboard/overview?building_id=&as_of=`
-- `GET /api/v1/admin/room-operations/rooms?building_id=&date=&floor=&room_type=&status=&q=&sort=`
-- `GET /api/v1/admin/room-operations/calendar?building_id=&from=&to=&floor=&room_type=&status=&q=&sort=`
-- `GET /api/v1/admin/rooms/{room_id}/operations`
+- `GET /api/v1/workspaces/{workspace_id}/dashboard/overview?building_id=&as_of=`
+- `GET /api/v1/workspaces/{workspace_id}/room-operations/rooms?building_id=&date=&floor=&room_type=&status=&q=&sort=`
+- `GET /api/v1/workspaces/{workspace_id}/room-operations/calendar?building_id=&from=&to=&floor=&room_type=&status=&q=&sort=`
+- `GET /api/v1/workspaces/{workspace_id}/rooms/{room_id}/operations`
 
 KPI와 그래프 계산, 상태 중복 검증, Building timezone 기준 날짜 경계는 서버에서
 일관되게 처리한다. 운영 홈의 모든 영역은 한 `snapshotAt`과 `dataVersion`에서
@@ -1140,9 +1151,9 @@ KPI와 그래프 계산, 상태 중복 검증, Building timezone 기준 날짜 �
 
 ### Phase 1 — 정보구조와 App Shell
 
-- 관리자 디자인 토큰
+- 운영자 디자인 토큰
 - 사이드바 `224px`와 운영·숙소 설정 그룹
-- `/admin/dashboard`, `/admin/reservations`, `/admin/rooms` Route
+- `/app/dashboard`, `/app/reservations`, `/app/rooms` Route
 - 운영 홈·객실 운영 Page Header
 - Button, Input, Select, Tab, Badge 공통 규칙
 
@@ -1165,7 +1176,7 @@ KPI와 그래프 계산, 상태 중복 검증, Building timezone 기준 날짜 �
 
 ### Phase 4 — 객실 운영 분리
 
-- 기존 객실 보드와 달력을 `/admin/rooms`로 이동
+- 기존 객실 보드와 달력을 `/app/rooms`로 이동
 - 객실 현황·예약 달력 탭
 - 날짜·층·객실 타입·상태·검색 공통 필터
 - URL Query 상태 복원
@@ -1235,13 +1246,13 @@ MVP에서는 층별 객실 카드가 실제 평면도 역할을 대신한다.
 
 - 사이드바가 클릭 가능한 운영 메뉴 3개(`운영 홈 / 예약 관리 / 객실 운영`)와
   클릭하지 않는 `숙소 설정` 그룹 구조를 따른다.
-- 로그인 후 `/admin/dashboard` 첫 Viewport에서 긴급 조치, 오늘의 할 일, KPI,
+- 로그인 후 `/app/dashboard` 첫 Viewport에서 긴급 조치, 오늘의 할 일, KPI,
   기본 그래프의 주요 영역을 확인할 수 있다.
 - 운영 홈의 그래프는 `향후 30일 확정 예약·가용 재고`와 `향후 7일 입주·퇴실`로
   한정되고 OTB는 툴팁에서 정의한다.
 - 운영 홈의 각 카드가 올바른 필터를 가진 예약 관리 또는 객실 운영으로 연결된다.
 - 운영 홈에는 전체 객실 보드와 예약 달력이 중복되지 않는다.
-- 관리자가 선택 날짜의 모든 객실 상태를 확인할 수 있다.
+- 운영자가 선택 날짜의 모든 객실 상태를 확인할 수 있다.
 - 객실 운영의 두 탭이 날짜와 필터 상태를 공유하고 URL에서 복원된다.
 - 예약·HOLD·정비·판매 중지를 서로 구분할 수 있다.
 - 객실 또는 일정을 선택해 상세 Drawer를 열 수 있다.

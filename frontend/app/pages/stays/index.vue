@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { stays, type Stay } from "~/data/mock-data";
+import StayCard from "~/features/consumer/stays/components/StayCard.vue";
+import StaySearch from "~/features/consumer/stays/components/StaySearch.vue";
+import { stays } from "~/features/consumer/stays/mocks/public-stays.mock";
+import type { Stay } from "~/features/consumer/stays/types";
 
 useSeoMeta({
   title: "공간 찾기 | Flexible Stay",

@@ -1,12 +1,11 @@
 <script setup lang="ts">
-definePageMeta({
-  layout: "admin",
-  middleware: "admin",
-});
+import { operatorRoutes } from "~/routes/operator-routes";
 
-await navigateTo("/admin/dashboard", { replace: true });
+definePageMeta({ layout: false });
+
+await navigateTo(operatorRoutes.base, { replace: true });
 </script>
 
 <template>
-  <div />
+  <main>운영자 포털로 이동하고 있습니다.</main>
 </template>

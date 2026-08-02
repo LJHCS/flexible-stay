@@ -1,3 +1,7 @@
+<script setup lang="ts">
+import BrandLogo from "~/components/brand/BrandLogo.vue";
+</script>
+
 <template>
   <div class="booking-shell">
     <header class="booking-header">

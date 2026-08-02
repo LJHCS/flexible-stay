@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { buildings, heroImage, stays } from "~/data/mock-data";
+import StayCard from "~/features/consumer/stays/components/StayCard.vue";
+import StaySearch from "~/features/consumer/stays/components/StaySearch.vue";
+import {
+  buildings,
+  heroImage,
+  stays,
+} from "~/features/consumer/stays/mocks/public-stays.mock";
 
 useSeoMeta({
   title: "Flexible Stay | 한 달부터 시작하는 코리빙",

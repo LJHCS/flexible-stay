@@ -1,9 +1,16 @@
-# Flexible Stay 관리 대시보드 벤치마크 조사
+# Flexible Stay 운영자 대시보드 벤치마크 조사
 
 > 조사 기준일: 2026-07-31
+> 최종 개정일: 2026-08-01
 > 문서 상태: MVP 정보구조 결정안
 > 조사 목적: 운영 가능한 MVP의 첫 화면, Bento Grid, 메뉴 구조 결정
-> 적용 대상: `/admin/dashboard`, `/admin/reservations`, `/admin/rooms`
+> 적용 대상: `/app/dashboard`, `/app/reservations`, `/app/rooms`
+
+`/app/**`는 개인 집주인과 회사 운영사가 사용하는 운영자 SaaS의 목표 Route다.
+현재 구현의 `/admin/**`는 이전 기간 동안 같은 기능의 Legacy Alias로 취급한다.
+계정과 권한 기준은
+[계정·포털·워크스페이스 아키텍처](../IDENTITY_PORTAL_WORKSPACE_ARCHITECTURE.md)를
+따른다.
 
 ## 결론
 
@@ -46,16 +53,16 @@ Bento Grid는 운영 홈에 적합하다. KPI, 그래프, 오늘 업무처럼 �
 - 빠른 작업 타일은 사이드바와 기능이 중복된다.
 - 매출·회수율·갱신 위험은 아직 실제 결제·계약 데이터가 없어 신뢰하기 어렵다.
 
-따라서 기존 객실 보드와 달력을 없애는 것이 아니라 `/admin/rooms`로 옮기고,
-`/admin/dashboard`는 운영 요약과 상세 화면으로의 진입점으로 정리한다.
+따라서 기존 객실 보드와 달력을 없애는 것이 아니라 `/app/rooms`로 옮기고,
+`/app/dashboard`는 운영 요약과 상세 화면으로의 진입점으로 정리한다.
 
 ## 확정 정보구조
 
 ```text
 운영
-├─ 운영 홈       /admin/dashboard
-├─ 예약 관리     /admin/reservations
-└─ 객실 운영     /admin/rooms?view=status
+├─ 운영 홈       /app/dashboard
+├─ 예약 관리     /app/reservations
+└─ 객실 운영     /app/rooms?view=status
                  ├─ 객실 현황
                  └─ 예약 달력
 
@@ -96,7 +103,7 @@ Agenda가 열리고 일정이나 Agenda 항목을 누르면 객실 Drawer가 열
 고정 6주 달력은 사용하지 않는다. 해당 월에 필요한 4~6개 주만 만들고 일정 Lane
 수에 따라 주 높이를 늘려 마지막 주와 겹치는 일정을 잘리지 않게 한다. 모바일에서는
 페이지 전체가 아니라 달력 컨테이너만 가로 스크롤한다. 세부 상호작용과 표시 규칙은
-[관리자 운영 홈·객실 운영 UI/UX 설계](DASHBOARD_UI_UX_DESIGN.md#10-예약-달력)를
+[운영자 운영 홈·객실 운영 UI/UX 설계](DASHBOARD_UI_UX_DESIGN.md#10-예약-달력)를
 진실의 원천으로 삼는다.
 
 ## 운영 홈 Bento Grid
@@ -161,12 +168,12 @@ MVP 문구에서 `30일 점유율 예측`이나 `예상 점유율`이라고 부�
 
 | 운영 홈 항목 | 이동 목적지 예시 |
 |---|---|
-| 판매 가능 객실 | `/admin/rooms?view=status&date=YYYY-MM-DD&sellable=true` |
-| 정비·판매 중지 | `/admin/rooms?view=status&date=YYYY-MM-DD&status=blocked,maintenance` |
-| 30일 확정 예약 그래프의 날짜 | `/admin/rooms?view=calendar&date=YYYY-MM-DD` |
-| 오늘 이동 KPI | `/admin/reservations?activity_date=YYYY-MM-DD` |
-| 7일 그래프의 입주 막대 | `/admin/reservations?arrival_date=YYYY-MM-DD` |
-| 7일 그래프의 퇴실 막대 | `/admin/reservations?departure_date=YYYY-MM-DD` |
+| 판매 가능 객실 | `/app/rooms?view=status&date=YYYY-MM-DD&sellable=true` |
+| 정비·판매 중지 | `/app/rooms?view=status&date=YYYY-MM-DD&status=blocked,maintenance` |
+| 30일 확정 예약 그래프의 날짜 | `/app/rooms?view=calendar&date=YYYY-MM-DD` |
+| 오늘 이동 KPI | `/app/reservations?activity_date=YYYY-MM-DD` |
+| 7일 그래프의 입주 막대 | `/app/reservations?arrival_date=YYYY-MM-DD` |
+| 7일 그래프의 퇴실 막대 | `/app/reservations?departure_date=YYYY-MM-DD` |
 
 운영 홈 카드는 상세 Drawer를 바로 열지 않는다. 먼저 필터가 적용된 업무 화면으로
 이동하고 그 안에서 객실이나 예약을 선택해 Drawer를 연다.
@@ -183,7 +190,7 @@ MVP에서 우선 구현한다.
 1. 역할과 계산식이 정의된 KPI 계약
 2. Bento 운영 홈
 3. 향후 30일 확정 예약·가용 재고와 향후 7일 입주·퇴실 추이
-4. `/admin/rooms`의 객실 현황·월간 달력·날짜 Agenda·14일/60일 Timeline
+4. `/app/rooms`의 객실 현황·월간 달력·날짜 Agenda·14일/60일 Timeline
 5. 운영 홈에서 필터링된 상세 화면으로 가는 Deep Link
 
 다음은 실제 도메인과 데이터가 준비된 뒤 추가한다.

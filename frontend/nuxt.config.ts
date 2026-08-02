@@ -14,6 +14,7 @@ export default defineNuxtConfig({
     head: {
       htmlAttrs: { lang: "ko" },
       title: "Flexible Stay | 한 달부터 시작하는 코리빙",
+      link: [{ rel: "icon", type: "image/svg+xml", href: "/favicon.svg" }],
       meta: [
         {
           name: "description",

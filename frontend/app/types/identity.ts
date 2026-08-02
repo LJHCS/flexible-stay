@@ -1,0 +1,71 @@
+import type { Portal } from "./portal";
+import type { WorkspaceMembership } from "./workspace";
+
+export type IdentityUser = {
+  id: string;
+  email: string;
+  name: string;
+  phone?: string;
+};
+
+export type OpsRole = "SUPER_ADMIN" | "OPERATIONS" | "SUPPORT" | "REVIEWER";
+
+export type OpsAccess = {
+  active: boolean;
+  role: OpsRole;
+};
+
+export type IdentitySession = {
+  user: IdentityUser;
+  workspaceMemberships: WorkspaceMembership[];
+  opsAccess: OpsAccess | null;
+  expiresAt: number;
+};
+
+export type SignInCredentials = {
+  email: string;
+  password: string;
+};
+
+export type SignUpInput = SignInCredentials & {
+  name: string;
+  portal: Exclude<Portal, "ops">;
+};
+
+export type IdentityAdapter = {
+  bootstrap: () => Promise<IdentitySession | null>;
+  signIn: (credentials: SignInCredentials) => Promise<IdentitySession>;
+  signUp: (input: SignUpInput) => Promise<IdentitySession>;
+  refresh: () => Promise<IdentitySession | null>;
+  signOut: () => Promise<void>;
+  getAccessToken: () => string | null;
+};
+
+export type IdentityStatus =
+  | "idle"
+  | "loading"
+  | "authenticated"
+  | "anonymous"
+  | "error";
+
+export type IdentityViewState = {
+  status: IdentityStatus;
+  session: IdentitySession | null;
+  error: string | null;
+};
+
+declare module "#app" {
+  interface NuxtApp {
+    $identityAdapter: IdentityAdapter;
+    $authAdapter: IdentityAdapter;
+  }
+}
+
+declare module "vue" {
+  interface ComponentCustomProperties {
+    $identityAdapter: IdentityAdapter;
+    $authAdapter: IdentityAdapter;
+  }
+}
+
+export {};

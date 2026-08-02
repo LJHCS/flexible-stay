@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { buildings, formatWon, stays } from "~/data/mock-data";
+import {
+  buildings,
+  stays,
+} from "~/features/consumer/stays/mocks/public-stays.mock";
+import { formatWon } from "~/utils/format-currency";
 
 const route = useRoute();
 const buildingSlug = computed(() => String(route.params.buildingSlug));

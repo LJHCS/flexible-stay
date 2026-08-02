@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { buildings, stays } from "~/data/mock-data";
+import StayCard from "~/features/consumer/stays/components/StayCard.vue";
+import {
+  buildings,
+  stays,
+} from "~/features/consumer/stays/mocks/public-stays.mock";
 
 const route = useRoute();
 const buildingSlug = computed(() => String(route.params.buildingSlug));

@@ -5,13 +5,13 @@ import {
   buildActivityPoints,
   buildConfirmedInventoryPoints,
   createDashboardOverview,
-} from "../app/pages/admin/dashboard/dashboard-home.mapper.ts";
+} from "../app/features/operator/dashboard/mappers/dashboard-home.mapper.ts";
 import {
   getRoomOperationsRooms,
   isRoomSellableAtDate,
   roomOperationsCalendarItems,
   roomOperationsRooms,
-} from "../app/data/room-operations.mock.ts";
+} from "../app/features/operator/rooms/mocks/room-operations.mock.ts";
 
 const source = {
   buildingId: "building-test",

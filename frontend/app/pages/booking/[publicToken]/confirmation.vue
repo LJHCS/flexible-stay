@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { formatWon, stays } from "~/data/mock-data";
+import { stays } from "~/features/consumer/stays/mocks/public-stays.mock";
+import { formatWon } from "~/utils/format-currency";
 
 definePageMeta({
   layout: "booking",
@@ -59,7 +60,7 @@ useSeoMeta({
             <span>화면용 확인 번호</span>
             <strong>{{ visibleReference }}</strong>
           </div>
-          <span class="status-badge">데모 완료</span>
+          <span class="booking-status-badge">데모 완료</span>
         </div>
 
         <div class="confirmation-card__stay">
