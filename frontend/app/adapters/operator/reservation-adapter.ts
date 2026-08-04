@@ -14,4 +14,8 @@ export interface OperatorReservationAdapter {
   createReservation(
     input: CreateOperatorReservationInput,
   ): Promise<OperatorReservationSummary>;
+  approveReservation(
+    workspaceSlug: string,
+    reservationId: string,
+  ): Promise<OperatorReservationSummary>;
 }

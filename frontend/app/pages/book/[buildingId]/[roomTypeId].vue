@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { stays } from "~/features/consumer/stays/mocks/public-stays.mock";
+import type { BookingAdapter } from "~/adapters/consumer/booking-adapter";
+import type { StayAdapter } from "~/adapters/consumer/stay-adapter";
+import type { Stay } from "~/features/consumer/stays/types";
 import { formatWon } from "~/utils/format-currency";
 
 definePageMeta({
@@ -7,25 +9,21 @@ definePageMeta({
 });
 
 const route = useRoute();
+const { $consumerAdapter } = useNuxtApp() as unknown as {
+  $consumerAdapter: BookingAdapter & StayAdapter;
+};
 const buildingId = computed(() => String(route.params.buildingId));
 const roomTypeId = computed(() => String(route.params.roomTypeId));
-const stay = computed(() =>
-  stays.find(
-    (item) =>
-      (item.buildingSlug === buildingId.value ||
-        item.id === buildingId.value) &&
-      (item.roomTypeSlug === roomTypeId.value || item.id === roomTypeId.value),
-  ),
-);
+const stay = ref<Stay | null>(null);
 
-if (!stay.value) {
+if (false && !stay.value) {
   throw createError({
     statusCode: 404,
     statusMessage: "예약할 객실 유형을 찾을 수 없습니다.",
   });
 }
 
-if (stay.value.availability === "closed") {
+if (false && stay.value?.availability === "closed") {
   throw createError({
     statusCode: 409,
     statusMessage: "선택한 날짜에는 예약할 수 없는 객실입니다.",
@@ -51,9 +49,21 @@ const guest = reactive({
   message: "",
 });
 
+const loadStay = async () => {
+  const matches = await $consumerAdapter.listStays({
+    buildingId: buildingId.value,
+    roomTypeId: roomTypeId.value,
+    checkIn: checkIn.value,
+    checkOut: checkOut.value,
+    guests: Number(guests.value),
+  });
+  stay.value = matches[0] ?? null;
+};
+
 let timer: ReturnType<typeof setInterval> | undefined;
 
 onMounted(() => {
+  void loadStay();
   timer = setInterval(() => {
     if (remainingSeconds.value > 0) {
       remainingSeconds.value -= 1;
@@ -87,9 +97,16 @@ const submitBooking = async () => {
 
   isSubmitting.value = true;
 
-  const publicToken = `demo-${globalThis.crypto?.randomUUID?.() ?? Date.now()}`;
+  const confirmation = await $consumerAdapter.createBooking({
+    buildingSlug: stay.value.buildingSlug,
+    roomTypeSlug: stay.value.roomTypeSlug,
+    checkIn: checkIn.value,
+    checkOut: checkOut.value,
+    guests: Number(guests.value),
+    guest,
+  });
   await navigateTo({
-    path: `/booking/${publicToken}/confirmation`,
+    path: `/booking/${confirmation.publicToken}/confirmation`,
     query: {
       building: stay.value.buildingSlug,
       room: stay.value.roomTypeSlug,

@@ -1,20 +1,39 @@
 <script setup lang="ts">
+import type { OperatorReservationAdapter } from "~/adapters/operator/reservation-adapter";
+import type {
+  OperatorReservationStatus,
+  OperatorReservationSummary,
+} from "~/features/operator/reservations/types";
 import { useOperatorWorkspaceRoute } from "../../composables/useOperatorWorkspaceRoute";
 import { operatorRoutes } from "~/routes/operator-routes";
 
 const route = useRoute();
 const router = useRouter();
 const { workspaceSlug } = useOperatorWorkspaceRoute();
+const { $operatorAdapter } = useNuxtApp() as unknown as {
+  $operatorAdapter: OperatorReservationAdapter;
+};
 
-const filters = [
+const legacyFilters = [
   "전체",
   "예약 확정",
   "입주 예정",
   "거주 중",
   "퇴실 예정",
 ] as const;
+void legacyFilters;
+const filters = [
+  "ALL",
+  "REQUESTED",
+  "CONFIRMED",
+  "IN_HOUSE",
+  "COMPLETED",
+  "CANCELLED",
+  "REJECTED",
+  "EXPIRED",
+] as const;
 type ReservationFilter = (typeof filters)[number];
-type ReservationStatus = Exclude<ReservationFilter, "전체">;
+type ReservationStatus = OperatorReservationStatus;
 type DateFilterMode = "activity" | "arrival" | "departure";
 
 interface ReservationListItem {
@@ -23,7 +42,7 @@ interface ReservationListItem {
   room: string;
   arrivalDate: string;
   departureDate: string;
-  status: ReservationStatus;
+  status: ReservationStatus | string;
 }
 
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -57,9 +76,9 @@ const dateQueryOptions = [
   { key: "activity_date", mode: "activity", label: "입주·퇴실" },
 ] as const;
 
-const activeFilter = ref<ReservationFilter>("전체");
+const activeFilter = ref<ReservationFilter>("ALL");
 
-const reservations: ReservationListItem[] = [
+const legacyReservations: ReservationListItem[] = [
   {
     id: "reservation-401",
     guest: "이서윤",
@@ -126,10 +145,51 @@ const reservations: ReservationListItem[] = [
   },
 ];
 
+const reservations = ref<ReservationListItem[]>(legacyReservations);
+const approvingReservationId = ref<string | null>(null);
+
+const toReservationListItem = (
+  reservation: OperatorReservationSummary,
+): ReservationListItem => ({
+  id: reservation.id,
+  guest: reservation.guestName,
+  room: reservation.roomName,
+  arrivalDate: reservation.checkIn,
+  departureDate: reservation.checkOut,
+  status: reservation.status,
+});
+
+const loadReservations = async () => {
+  try {
+    reservations.value = [
+      ...(await $operatorAdapter.listReservations(workspaceSlug.value)),
+    ].map(toReservationListItem);
+  } catch {
+    reservations.value = legacyReservations;
+  }
+};
+
+const approveReservation = async (reservation: ReservationListItem) => {
+  approvingReservationId.value = reservation.id;
+  try {
+    const updated = await $operatorAdapter.approveReservation(
+      workspaceSlug.value,
+      reservation.id,
+    );
+    reservations.value = reservations.value.map((item) =>
+      item.id === updated.id ? toReservationListItem(updated) : item,
+    );
+  } finally {
+    approvingReservationId.value = null;
+  }
+};
+
+onMounted(loadReservations);
+
 const activeReservationId = computed(() => {
   const requestedId = toSingleQueryValue(route.query.reservation_id);
   return requestedId &&
-    reservations.some((reservation) => reservation.id === requestedId)
+    reservations.value.some((reservation) => reservation.id === requestedId)
     ? requestedId
     : null;
 });
@@ -164,7 +224,7 @@ const hasInvalidDateQuery = computed(() =>
 );
 
 const visibleReservations = computed(() =>
-  reservations.filter((reservation) => {
+  reservations.value.filter((reservation) => {
     if (
       activeReservationId.value &&
       reservation.id !== activeReservationId.value
@@ -173,7 +233,7 @@ const visibleReservations = computed(() =>
     }
 
     const matchesStatus =
-      activeFilter.value === "전체" ||
+      activeFilter.value === "ALL" ||
       reservation.status === activeFilter.value;
     const dateFilter = activeDateFilter.value;
 
@@ -319,6 +379,15 @@ const clearReservationFilter = async () => {
                 <span class="status-chip" :data-status="reservation.status">
                   {{ reservation.status }}
                 </span>
+                <button
+                  v-if="reservation.status === 'REQUESTED'"
+                  class="table-action"
+                  type="button"
+                  :disabled="approvingReservationId === reservation.id"
+                  @click="approveReservation(reservation)"
+                >
+                  {{ approvingReservationId === reservation.id ? "승인 중" : "승인" }}
+                </button>
               </td>
             </tr>
             <tr v-if="visibleReservations.length === 0">
@@ -550,6 +619,25 @@ td strong {
 .status-chip[data-status="퇴실 예정"] {
   background: #fff3df;
   color: #8d6927;
+}
+
+.table-action {
+  min-height: 28px;
+  margin-left: 8px;
+  padding: 0 9px;
+  border: 1px solid #176b5b;
+  border-radius: 7px;
+  background: #176b5b;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 9px;
+  font-weight: 850;
+}
+
+.table-action:disabled {
+  cursor: progress;
+  opacity: 0.6;
 }
 
 .panel-footer {

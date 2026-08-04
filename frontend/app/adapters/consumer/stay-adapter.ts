@@ -6,6 +6,10 @@ import type {
 
 export type StaySearchCriteria = {
   location?: string;
+  buildingId?: string;
+  roomTypeId?: string;
+  checkIn?: string;
+  checkOut?: string;
   guests?: number;
   availability?: StayAvailability | "all";
 };

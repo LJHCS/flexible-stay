@@ -1,10 +1,13 @@
 export type OperatorReservationStatus =
+  | "REQUESTED"
   | "CONFIRMED"
   | "CHECK_IN_DUE"
   | "IN_HOUSE"
   | "CHECK_OUT_DUE"
   | "COMPLETED"
-  | "CANCELLED";
+  | "CANCELLED"
+  | "REJECTED"
+  | "EXPIRED";
 
 export type OperatorReservationSummary = {
   id: string;

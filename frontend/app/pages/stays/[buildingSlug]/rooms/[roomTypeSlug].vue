@@ -1,25 +1,18 @@
 <script setup lang="ts">
-import {
-  buildings,
-  stays,
-} from "~/features/consumer/stays/mocks/public-stays.mock";
+import type { StayAdapter } from "~/adapters/consumer/stay-adapter";
+import type { Building, Stay } from "~/features/consumer/stays/types";
 import { formatWon } from "~/utils/format-currency";
 
 const route = useRoute();
+const { $consumerAdapter } = useNuxtApp() as unknown as {
+  $consumerAdapter: StayAdapter;
+};
 const buildingSlug = computed(() => String(route.params.buildingSlug));
 const roomTypeSlug = computed(() => String(route.params.roomTypeSlug));
-const stay = computed(() =>
-  stays.find(
-    (item) =>
-      item.buildingSlug === buildingSlug.value &&
-      item.roomTypeSlug === roomTypeSlug.value,
-  ),
-);
-const building = computed(() =>
-  buildings.find((item) => item.slug === buildingSlug.value),
-);
+const stay = ref<Stay | null>(null);
+const building = ref<Building | null>(null);
 
-if (!stay.value || !building.value) {
+if (false && (!stay.value || !building.value)) {
   throw createError({
     statusCode: 404,
     statusMessage: "객실 유형을 찾을 수 없습니다.",
@@ -34,6 +27,35 @@ const bookingQuery = computed(() => ({
   checkOut: queryValue(route.query.checkOut, "2026-10-03"),
   guests: queryValue(route.query.guests, "1"),
 }));
+
+const loadStay = async () => {
+  const matches = await $consumerAdapter.listStays({
+    buildingId: buildingSlug.value,
+    roomTypeId: roomTypeSlug.value,
+    checkIn: bookingQuery.value.checkIn,
+    checkOut: bookingQuery.value.checkOut,
+    guests: Number(bookingQuery.value.guests),
+  });
+  stay.value = matches[0] ?? null;
+  building.value =
+    (await $consumerAdapter.getBuilding(buildingSlug.value)) ??
+    (stay.value
+      ? {
+          slug: stay.value.buildingSlug,
+          name: stay.value.buildingName,
+          district: stay.value.district,
+          tagline: stay.value.tagline,
+          story: stay.value.tagline,
+          hero: stay.value.image,
+          images: stay.value.gallery,
+          nearby: [],
+          amenities: stay.value.features,
+        }
+      : null);
+};
+
+onMounted(loadStay);
+watch(() => route.fullPath, loadStay);
 
 const bookingRoute = computed(() => ({
   path: `/book/${stay.value?.buildingSlug}/${stay.value?.roomTypeSlug}`,

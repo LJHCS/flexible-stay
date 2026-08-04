@@ -1,0 +1,371 @@
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.types import JSON, Uuid
+
+from app.db.base import Base, new_id, utcnow
+
+
+class TimestampMixin:
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        onupdate=utcnow,
+    )
+
+
+class Building(Base, TimestampMixin):
+    __tablename__ = "building"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    address: Mapped[str] = mapped_column(String(500))
+    timezone: Mapped[str] = mapped_column(String(64), default="Asia/Seoul")
+    overview: Mapped[str | None] = mapped_column(Text)
+    overview_image: Mapped[str | None] = mapped_column(String(1000))
+    neighborhood: Mapped[str | None] = mapped_column(Text)
+    location: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    infra: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
+    spots: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(40), default="DRAFT")
+    accommodation_policy: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    precautions: Mapped[str | None] = mapped_column(Text)
+
+    room_types: Mapped[list[RoomType]] = relationship(back_populates="building")
+    rooms: Mapped[list[Room]] = relationship(back_populates="building")
+
+
+class RoomType(Base, TimestampMixin):
+    __tablename__ = "room_types"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    building_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey("building.id"),
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(200))
+    capacity: Mapped[int] = mapped_column(Integer)
+    parking: Mapped[str | None] = mapped_column(String(100))
+    direction: Mapped[str | None] = mapped_column(String(100))
+    area: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    furniture: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
+    facility: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
+    floor_plan: Mapped[dict[str, Any] | list[dict[str, Any]] | None] = mapped_column(JSON)
+    room_info: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+
+    building: Mapped[Building] = relationship(back_populates="room_types")
+    rooms: Mapped[list[Room]] = relationship(back_populates="room_type")
+    rate_plans: Mapped[list[RatePlan]] = relationship(back_populates="room_type")
+    utility_rules: Mapped[list[RoomUtilityRule]] = relationship(back_populates="room_type")
+
+
+class RatePlan(Base, TimestampMixin):
+    __tablename__ = "rate_plan"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    room_type_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey("room_types.id"),
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(200))
+    base_daily_rent: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    default_deposit: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=0)
+    default_cleaning_fee: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=0)
+    default_check_in_time: Mapped[str | None] = mapped_column(String(20))
+    default_check_out_time: Mapped[str | None] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(40), default="ACTIVE")
+    valid_from: Mapped[date | None] = mapped_column(Date)
+    valid_to: Mapped[date | None] = mapped_column(Date)
+
+    room_type: Mapped[RoomType] = relationship(back_populates="rate_plans")
+    stay_rules: Mapped[list[RatePlanStayRule]] = relationship(back_populates="rate_plan")
+    calendar_days: Mapped[list[RateCalendarDay]] = relationship(back_populates="rate_plan")
+
+
+class RatePlanStayRule(Base, TimestampMixin):
+    __tablename__ = "rate_plan_stay_rule"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    rate_plan_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey("rate_plan.id"),
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(200))
+    min_stay_days: Mapped[int] = mapped_column(Integer, default=1)
+    discount_rate: Mapped[Decimal] = mapped_column(Numeric(7, 4), default=0)
+    deposit_override: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    cleaning_fee_override: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    check_in_time_override: Mapped[str | None] = mapped_column(String(20))
+    check_out_time_override: Mapped[str | None] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(40), default="ACTIVE")
+
+    rate_plan: Mapped[RatePlan] = relationship(back_populates="stay_rules")
+
+
+class RateCalendarDay(Base, TimestampMixin):
+    __tablename__ = "rate_calendar_day"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    rate_plan_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey("rate_plan.id"),
+        index=True,
+    )
+    date: Mapped[date] = mapped_column(Date, index=True)
+    daily_rent_override: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    name: Mapped[str | None] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(40), default="ACTIVE")
+
+    rate_plan: Mapped[RatePlan] = relationship(back_populates="calendar_days")
+
+
+class Room(Base, TimestampMixin):
+    __tablename__ = "room"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    building_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey("building.id"),
+        index=True,
+    )
+    room_type_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey("room_types.id"),
+        index=True,
+    )
+    room_number: Mapped[str] = mapped_column(String(80))
+    floor: Mapped[str | None] = mapped_column(String(80))
+    status: Mapped[str] = mapped_column(String(40), default="AVAILABLE")
+    is_published: Mapped[bool] = mapped_column(Boolean, default=True)
+    floor_information: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+
+    building: Mapped[Building] = relationship(back_populates="rooms")
+    room_type: Mapped[RoomType] = relationship(back_populates="rooms")
+    schedule_blocks: Mapped[list[RoomScheduleBlock]] = relationship(back_populates="room")
+    reservations: Mapped[list[Reservation]] = relationship(back_populates="room")
+
+
+class RoomUtilityRule(Base, TimestampMixin):
+    __tablename__ = "room_utility_rule"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    room_type_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey("room_types.id"),
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(200))
+    min_stay_days: Mapped[int] = mapped_column(Integer, default=1)
+    billing_type: Mapped[str] = mapped_column(String(80), default="PER_STAY")
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=0)
+    status: Mapped[str] = mapped_column(String(40), default="ACTIVE")
+
+    room_type: Mapped[RoomType] = relationship(back_populates="utility_rules")
+
+
+class RoomScheduleBlock(Base, TimestampMixin):
+    __tablename__ = "room_schedule_block"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), index=True)
+    room_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("room.id"), index=True)
+    block_type: Mapped[str] = mapped_column(String(80))
+    start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    status: Mapped[str] = mapped_column(String(40), default="ACTIVE")
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reason: Mapped[str | None] = mapped_column(Text)
+
+    room: Mapped[Room] = relationship(back_populates="schedule_blocks")
+    reservations: Mapped[list[Reservation]] = relationship(back_populates="schedule_block")
+
+
+class Guest(Base, TimestampMixin):
+    __tablename__ = "guest"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    email: Mapped[str | None] = mapped_column(String(320))
+    phone: Mapped[str | None] = mapped_column(String(80))
+    nationality: Mapped[str | None] = mapped_column(String(120))
+    date_of_birth: Mapped[date | None] = mapped_column(Date)
+    identity_verification_status: Mapped[str] = mapped_column(String(40), default="PENDING")
+
+    reservations: Mapped[list[Reservation]] = relationship(back_populates="guest")
+
+
+class Reservation(Base, TimestampMixin):
+    __tablename__ = "reservation"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), index=True)
+    room_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("room.id"), index=True)
+    guest_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("guest.id"), index=True)
+    rate_plan_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("rate_plan.id"))
+    room_schedule_block_id: Mapped[str | None] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey("room_schedule_block.id"),
+        index=True,
+    )
+    source: Mapped[str] = mapped_column(String(80), default="FLEXIBLE_STAY_MARKETPLACE")
+    external_reservation_id: Mapped[str | None] = mapped_column(String(200))
+    idempotency_key: Mapped[str | None] = mapped_column(String(160), index=True)
+    checked_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    checked_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(40), default="REQUESTED")
+    rent_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=0)
+    discount_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=0)
+    management_fee_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=0)
+    utility_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=0)
+    cleaning_fee_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=0)
+    additional_fee_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=0)
+    tax_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=0)
+    deposit_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=0)
+    accommodation_total_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=0)
+    total_charge_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=0)
+    currency: Mapped[str] = mapped_column(String(10), default="KRW")
+    booked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancellation_reason: Mapped[str | None] = mapped_column(Text)
+
+    room: Mapped[Room] = relationship(back_populates="reservations")
+    guest: Mapped[Guest] = relationship(back_populates="reservations")
+    rate_plan: Mapped[RatePlan] = relationship()
+    schedule_block: Mapped[RoomScheduleBlock | None] = relationship(back_populates="reservations")
+    charges: Mapped[list[ReservationCharge]] = relationship(back_populates="reservation")
+
+
+class ReservationCharge(Base, TimestampMixin):
+    __tablename__ = "reservation_charge"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), index=True)
+    reservation_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey("reservation.id"),
+        index=True,
+    )
+    charge_type: Mapped[str] = mapped_column(String(80))
+    billing_period_start: Mapped[date | None] = mapped_column(Date)
+    billing_period_end: Mapped[date | None] = mapped_column(Date)
+    due_date: Mapped[date | None] = mapped_column(Date)
+    description: Mapped[str | None] = mapped_column(Text)
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=0)
+    paid_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=0)
+    status: Mapped[str] = mapped_column(String(40), default="PENDING")
+
+    reservation: Mapped[Reservation] = relationship(back_populates="charges")
+
+
+class Payment(Base, TimestampMixin):
+    __tablename__ = "payment"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), index=True)
+    reservation_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), index=True)
+    reservation_charge_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), index=True)
+    transaction_type: Mapped[str] = mapped_column(String(80))
+    payment_method: Mapped[str] = mapped_column(String(80))
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=0)
+    status: Mapped[str] = mapped_column(String(40), default="PENDING")
+    external_payment_id: Mapped[str | None] = mapped_column(String(200))
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    memo: Mapped[str | None] = mapped_column(Text)
+
+
+class Revenue(Base, TimestampMixin):
+    __tablename__ = "revenue"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), index=True)
+    building_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), index=True)
+    reservation_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), index=True)
+    category: Mapped[str] = mapped_column(String(80))
+    description: Mapped[str | None] = mapped_column(Text)
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=0)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class CleaningTask(Base, TimestampMixin):
+    __tablename__ = "cleaning_task"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), index=True)
+    room_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), index=True)
+    reservation_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), index=True)
+    assigned_user_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), index=True)
+    scheduled_start_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    scheduled_end_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    memo: Mapped[str | None] = mapped_column(Text)
+
+
+class MaintenanceTask(Base, TimestampMixin):
+    __tablename__ = "maintenance_task"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), index=True)
+    building_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), index=True)
+    room_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), index=True)
+    room_block_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), index=True)
+    category: Mapped[str] = mapped_column(String(100))
+    title: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(Text)
+    assigned_user_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), index=True)
+    vendor_name: Mapped[str | None] = mapped_column(String(200))
+    estimated_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    actual_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    scheduled_start_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    scheduled_end_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ActivityLog(Base):
+    __tablename__ = "activity_log"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), index=True)
+    actor_user_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), index=True)
+    target_type: Mapped[str] = mapped_column(String(100))
+    target_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), index=True)
+    action: Mapped[str] = mapped_column(String(100))
+    before_data: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    after_data: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    reason: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ExceptionTask(Base, TimestampMixin):
+    __tablename__ = "exception_task"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), index=True)
+    building_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), index=True)
+    reservation_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), index=True)
+    target_type: Mapped[str] = mapped_column(String(100))
+    target_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), index=True)
+    exception_type: Mapped[str] = mapped_column(String(120), index=True)
+    severity: Mapped[str] = mapped_column(String(20), default="P2")
+    status: Mapped[str] = mapped_column(String(40), default="OPEN", index=True)
+    title: Mapped[str] = mapped_column(String(240))
+    description: Mapped[str | None] = mapped_column(Text)
+    sla_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    automated_actions: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
+    action_payload: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolved_by: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), index=True)
+    resolution_note: Mapped[str | None] = mapped_column(Text)

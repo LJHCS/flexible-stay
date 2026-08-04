@@ -10,6 +10,17 @@ useSeoMeta({
 });
 
 const route = useRoute();
+const { $consumerAdapter } = useNuxtApp() as unknown as {
+  $consumerAdapter: {
+    listStays: (criteria: {
+      location?: string;
+      checkIn?: string;
+      checkOut?: string;
+      guests?: number;
+      availability?: Stay["availability"] | "all";
+    }) => Promise<readonly Stay[]>;
+  };
+};
 
 const firstQueryValue = (value: unknown, fallback: string) =>
   typeof value === "string" && value.trim() ? value : fallback;
@@ -19,6 +30,7 @@ const guestCount = computed(() =>
   Number(firstQueryValue(route.query.guests, "1")),
 );
 const activeAvailability = ref<"all" | Stay["availability"]>("all");
+const stayResults = ref<Stay[]>(stays);
 
 const queryForCards = computed<Record<string, string>>(() => ({
   location: location.value,
@@ -26,6 +38,26 @@ const queryForCards = computed<Record<string, string>>(() => ({
   checkOut: firstQueryValue(route.query.checkOut, "2026-10-03"),
   guests: String(guestCount.value),
 }));
+
+const loadStays = async () => {
+  try {
+    stayResults.value = [
+      ...(await $consumerAdapter.listStays({
+        location: location.value,
+        checkIn: queryForCards.value.checkIn,
+        checkOut: queryForCards.value.checkOut,
+        guests: guestCount.value,
+        availability: activeAvailability.value,
+      })),
+    ];
+  } catch {
+    stayResults.value = stays;
+  }
+};
+
+onMounted(loadStays);
+watch(() => route.fullPath, loadStays);
+watch(activeAvailability, loadStays);
 
 const matchesLocation = (stay: Stay) => {
   if (location.value === "서울 전체") {
@@ -39,7 +71,7 @@ const matchesLocation = (stay: Stay) => {
 };
 
 const filteredStays = computed(() =>
-  stays.filter((stay) => {
+  stayResults.value.filter((stay) => {
     const matchesGuests = stay.capacity >= guestCount.value;
     const matchesStatus =
       activeAvailability.value === "all" ||

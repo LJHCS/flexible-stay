@@ -74,6 +74,17 @@ export class MockOperatorAdapter
     reservations.push(reservation);
     return reservation;
   }
+
+  async approveReservation(workspaceSlug: string, reservationId: string) {
+    const reservation = reservations.find(
+      (item) => item.workspaceSlug === workspaceSlug && item.id === reservationId,
+    );
+    if (!reservation) {
+      throw new Error("Reservation not found");
+    }
+    reservation.status = "CONFIRMED";
+    return reservation;
+  }
 }
 
 export const mockOperatorAdapter = new MockOperatorAdapter();

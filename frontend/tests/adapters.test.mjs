@@ -11,9 +11,11 @@ test("data access is isolated behind portal adapter contracts", () => {
   const required = [
     "app/adapters/consumer/stay-adapter.ts",
     "app/adapters/consumer/booking-adapter.ts",
+    "app/adapters/consumer/api-consumer-adapter.ts",
     "app/adapters/consumer/mock-consumer-adapter.ts",
     "app/adapters/operator/reservation-adapter.ts",
     "app/adapters/operator/property-adapter.ts",
+    "app/adapters/operator/api-operator-adapter.ts",
     "app/adapters/operator/mock-operator-adapter.ts",
     "app/adapters/ops/review-adapter.ts",
     "app/adapters/ops/mock-ops-adapter.ts",
@@ -39,6 +41,7 @@ test("mock adapters satisfy the operations required by their contracts", () => {
     "listReservations",
     "getReservation",
     "createReservation",
+    "approveReservation",
   ]) {
     assert.match(operator, new RegExp(`async ${method}\\(`));
   }
