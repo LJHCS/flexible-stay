@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowUpRight } from "@lucide/vue";
+import { ChevronRight } from "@lucide/vue";
 import type { DashboardMetric } from "../types";
 
 const props = defineProps<{
@@ -30,7 +30,7 @@ const valueLabel = computed(() => {
   >
     <span class="metric-heading">
       <span>{{ metric.label }}</span>
-      <ArrowUpRight :size="15" aria-hidden="true" />
+      <ChevronRight :size="15" aria-hidden="true" />
     </span>
     <strong>{{ valueLabel }}</strong>
     <small>{{ metric.detail }}</small>
@@ -41,22 +41,22 @@ const valueLabel = computed(() => {
 .metric-card {
   display: flex;
   min-width: 0;
-  min-height: 134px;
+  min-height: 98px;
   flex-direction: column;
-  padding: 18px 20px;
-  border: 1px solid var(--admin-border);
-  border-radius: var(--admin-radius-card);
+  padding: 12px 16px;
+  border-right: 1px solid var(--admin-border);
   color: var(--admin-charcoal);
   background: var(--admin-canvas);
   text-decoration: none;
-  transition:
-    border-color 160ms ease,
-    transform 160ms ease;
+  transition: background 160ms ease;
 }
 
 .metric-card:hover {
-  border-color: var(--admin-border-strong);
-  transform: translateY(-1px);
+  background: #f8fbfa;
+}
+
+.metric-card:last-child {
+  border-right: 0;
 }
 
 .metric-heading {
@@ -65,7 +65,7 @@ const valueLabel = computed(() => {
   justify-content: space-between;
   gap: 10px;
   color: var(--admin-muted);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 650;
 }
 
@@ -75,9 +75,9 @@ const valueLabel = computed(() => {
 
 strong {
   display: block;
-  margin: 10px 0 6px;
+  margin: 5px 0 3px;
   color: var(--admin-ink);
-  font-size: clamp(27px, 3vw, 32px);
+  font-size: clamp(26px, 3vw, 29px);
   font-weight: 680;
   letter-spacing: -0.045em;
   font-variant-numeric: tabular-nums;
@@ -88,8 +88,8 @@ small {
   margin-top: auto;
   overflow: hidden;
   color: var(--admin-muted);
-  font-size: 11px;
-  line-height: 1.4;
+  font-size: 10px;
+  line-height: 1.25;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

@@ -15,10 +15,18 @@ const emit = defineEmits<{
 
 const { workspaceSlug } = useOperatorWorkspaceRoute();
 
-const snapshotLabel = computed(() =>
+const dateLabel = computed(() =>
   new Intl.DateTimeFormat("ko-KR", {
+    year: "numeric",
     month: "long",
     day: "numeric",
+    weekday: "long",
+    timeZone: props.timezone,
+  }).format(new Date(props.snapshotAt)),
+);
+
+const snapshotTimeLabel = computed(() =>
+  new Intl.DateTimeFormat("ko-KR", {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
@@ -37,8 +45,8 @@ const snapshotLabel = computed(() =>
 
     <div class="header-actions">
       <span class="snapshot-label">
-        <small>Mock 데이터 기준</small>
-        <strong>{{ snapshotLabel }}</strong>
+        <strong>{{ dateLabel }}</strong>
+        <small>최근 업데이트 {{ snapshotTimeLabel }}</small>
       </span>
       <button
         type="button"
@@ -74,48 +82,52 @@ const snapshotLabel = computed(() =>
 
 .page-kicker {
   display: block;
-  margin-bottom: 5px;
+  margin-bottom: 3px;
   color: var(--admin-primary);
-  font-size: 11px;
-  font-weight: 750;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .1em;
+  text-transform: uppercase;
 }
 
 h1 {
   margin: 0;
   color: var(--admin-ink);
-  font-size: clamp(26px, 3vw, 34px);
+  font-size: clamp(26px, 3vw, 31px);
   font-weight: 680;
   letter-spacing: -0.045em;
 }
 
 p {
-  margin: 7px 0 0;
+  margin: 4px 0 0;
   color: var(--admin-muted);
-  font-size: 13px;
+  font-size: 12px;
+}
+
+.snapshot-label {
+  display: grid;
+  min-width: 142px;
+  gap: 2px;
+  margin-right: 4px;
+  text-align: right;
+}
+
+.snapshot-label strong {
+  color: var(--admin-charcoal);
+  font-size: 11px;
+  font-weight: 680;
+}
+
+.snapshot-label small {
+  color: var(--admin-muted);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
 }
 
 .header-actions {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.snapshot-label {
-  display: grid;
-  margin-right: 3px;
-  text-align: right;
-}
-
-.snapshot-label small {
-  color: var(--admin-muted);
-  font-size: 10px;
-}
-
-.snapshot-label strong {
-  color: var(--admin-charcoal);
-  font-size: 11px;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
 }
 
 .refresh-button,
@@ -185,7 +197,7 @@ p {
 
   .snapshot-label {
     width: 100%;
-    margin: 0 0 2px;
+    margin: 0 0 3px;
     text-align: left;
   }
 
@@ -193,5 +205,6 @@ p {
   .primary-action {
     flex: 1 1 140px;
   }
+
 }
 </style>

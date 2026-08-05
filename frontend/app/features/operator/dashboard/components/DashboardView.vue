@@ -9,6 +9,13 @@ import type {
   DashboardMetric,
   DashboardOverview,
 } from "../types";
+import ConfirmedInventoryChart from "./ConfirmedInventoryChart.vue";
+import EmergencyActionStrip from "./EmergencyActionStrip.vue";
+import MoveActivityChart from "./MoveActivityChart.vue";
+import OperationsHomeHeader from "./OperationsHomeHeader.vue";
+import OperationsMetricCard from "./OperationsMetricCard.vue";
+import RoomStateSummary from "./RoomStateSummary.vue";
+import TodayTaskPanel from "./TodayTaskPanel.vue";
 
 const { workspaceSlug } = useOperatorWorkspaceRoute();
 const overview = ref<DashboardOverview>(
@@ -60,18 +67,6 @@ watch(workspaceSlug, () => {
       @refresh="refreshDashboard"
     />
 
-    <EmergencyActionStrip
-      class="area-alerts"
-      :section="overview.sections.alerts"
-      @retry="refreshDashboard"
-    />
-
-    <TodayTaskPanel
-      class="area-tasks"
-      :section="overview.sections.todayTasks"
-      @retry="refreshDashboard"
-    />
-
     <section class="area-metrics" aria-label="핵심 운영 지표">
       <template v-if="overview.sections.metrics.status === 'ok'">
         <OperationsMetricCard
@@ -93,23 +88,36 @@ watch(workspaceSlug, () => {
       </div>
     </section>
 
-    <ConfirmedInventoryChart
-      class="area-inventory"
-      :section="overview.sections.confirmedInventory"
-      @retry="refreshDashboard"
-    />
+    <div class="dashboard-main">
+      <aside class="dashboard-rail" aria-label="오늘 우선 확인할 운영 항목">
+        <EmergencyActionStrip
+          :section="overview.sections.alerts"
+          @retry="refreshDashboard"
+        />
 
-    <MoveActivityChart
-      class="area-activity"
-      :section="overview.sections.activity"
-      @retry="refreshDashboard"
-    />
+        <TodayTaskPanel
+          :section="overview.sections.todayTasks"
+          @retry="refreshDashboard"
+        />
 
-    <RoomStateSummary
-      class="area-states"
-      :section="overview.sections.roomStateSummary"
-      @retry="refreshDashboard"
-    />
+        <RoomStateSummary
+          :section="overview.sections.roomStateSummary"
+          @retry="refreshDashboard"
+        />
+      </aside>
+
+      <div class="dashboard-primary">
+        <ConfirmedInventoryChart
+          :section="overview.sections.confirmedInventory"
+          @retry="refreshDashboard"
+        />
+
+        <MoveActivityChart
+          :section="overview.sections.activity"
+          @retry="refreshDashboard"
+        />
+      </div>
+    </div>
 
     <footer class="area-notice mock-notice">
       <Database :size="15" aria-hidden="true" />
@@ -124,60 +132,50 @@ watch(workspaceSlug, () => {
 <style scoped>
 .dashboard-home {
   display: grid;
-  width: min(100%, 1440px);
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  grid-template-areas:
-    "header header header header header header header header header header header header"
-    "alerts alerts alerts alerts alerts alerts alerts alerts alerts alerts alerts alerts"
-    "metrics metrics metrics metrics metrics metrics metrics metrics metrics metrics metrics metrics"
-    "inventory inventory inventory inventory inventory inventory inventory inventory tasks tasks tasks tasks"
-    "activity activity activity activity activity activity states states states states states states"
-    "notice notice notice notice notice notice notice notice notice notice notice notice";
-  gap: 16px;
+  width: min(100%, 1420px);
+  gap: 12px;
   margin-inline: auto;
   color: var(--admin-charcoal);
 }
 
 .area-header {
-  grid-area: header;
-  margin-bottom: 8px;
-}
-
-.area-alerts {
-  grid-area: alerts;
-}
-
-.area-tasks {
-  grid-area: tasks;
+  margin-bottom: 2px;
 }
 
 .area-metrics {
   display: grid;
-  grid-area: metrics;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  overflow: hidden;
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-card);
+  background: var(--admin-canvas);
+}
+
+.dashboard-main {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr);
+  grid-template-areas: "primary rail";
+  align-items: start;
   gap: 12px;
 }
 
-.area-inventory {
-  grid-area: inventory;
+.dashboard-primary {
+  display: grid;
+  grid-area: primary;
+  min-width: 0;
+  gap: 12px;
 }
 
-.area-activity {
-  grid-area: activity;
-}
-
-.area-states {
-  grid-area: states;
-}
-
-.area-notice {
-  grid-area: notice;
+.dashboard-rail {
+  display: grid;
+  grid-area: rail;
+  min-width: 0;
+  gap: 12px;
 }
 
 .metric-skeleton {
-  min-height: 134px;
-  border: 1px solid var(--admin-border);
-  border-radius: var(--admin-radius-card);
+  min-height: 98px;
+  border-right: 1px solid var(--admin-border);
   background: linear-gradient(
     100deg,
     var(--admin-canvas) 25%,
@@ -188,9 +186,13 @@ watch(workspaceSlug, () => {
   animation: skeleton 1.2s infinite;
 }
 
+.metric-skeleton:last-child {
+  border-right: 0;
+}
+
 .metric-error {
   display: flex;
-  min-height: 134px;
+  min-height: 98px;
   grid-column: 1 / -1;
   align-items: center;
   justify-content: center;
@@ -219,7 +221,7 @@ watch(workspaceSlug, () => {
   display: flex;
   min-height: 42px;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 7px;
   padding: 9px 12px;
   border: 1px dashed var(--admin-border-strong);
@@ -252,35 +254,36 @@ watch(workspaceSlug, () => {
 }
 
 @media (max-width: 1180px) {
-  .dashboard-home {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    grid-template-areas:
-      "header header header header header header"
-      "alerts alerts alerts alerts alerts alerts"
-      "metrics metrics metrics metrics metrics metrics"
-      "inventory inventory inventory inventory inventory inventory"
-      "tasks tasks tasks activity activity activity"
-      "states states states states states states"
-      "notice notice notice notice notice notice";
-  }
-
   .area-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .area-metrics > :nth-child(2n) {
+    border-right: 0;
+  }
+
+  .area-metrics > :nth-child(-n + 2) {
+    border-bottom: 1px solid var(--admin-border);
+  }
+
+  .dashboard-main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "rail"
+      "primary";
+  }
+
+  .dashboard-rail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-rail > :last-child {
+    grid-column: 1 / -1;
   }
 }
 
 @media (max-width: 760px) {
   .dashboard-home {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      "header"
-      "alerts"
-      "tasks"
-      "metrics"
-      "inventory"
-      "activity"
-      "states"
-      "notice";
     gap: 14px;
   }
 
@@ -290,6 +293,23 @@ watch(workspaceSlug, () => {
 
   .area-metrics {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .area-metrics > * {
+    border-right: 0;
+    border-bottom: 1px solid var(--admin-border);
+  }
+
+  .area-metrics > :last-child {
+    border-bottom: 0;
+  }
+
+  .dashboard-rail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dashboard-rail > :last-child {
+    grid-column: auto;
   }
 }
 </style>

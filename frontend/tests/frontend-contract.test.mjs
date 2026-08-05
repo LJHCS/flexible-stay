@@ -94,6 +94,30 @@ test("page wrappers delegate operating logic to feature components", () => {
   assert.match(rooms, /<RoomsView/);
 });
 
+test("operator inventory chart exposes the agreed flow and composition views", () => {
+  const chart = source(
+    "app/features/operator/dashboard/components/ConfirmedInventoryChart.vue",
+  );
+
+  assert.match(chart, /30일 흐름/);
+  assert.match(chart, /선택일 구성/);
+  assert.match(chart, /role="tablist"/);
+  assert.match(chart, /role="tabpanel"/);
+  assert.match(chart, /viewMode\.value = "composition"/);
+  assert.match(chart, /sellable:\s*"true"/);
+  assert.match(chart, /선택 날짜 예약 달력 보기/);
+  assert.match(chart, /class="inventory-view-stage"/);
+  assert.match(chart, /class="flow-panel inventory-view-panel"/);
+  assert.match(chart, /class="composition-panel inventory-view-panel"/);
+  assert.match(chart, /:inert="viewMode !== 'flow'"/);
+  assert.match(chart, /:inert="viewMode !== 'composition'"/);
+  assert.match(chart, /focus\(\{ preventScroll: true \}\)/);
+  assert.match(chart, /overflow-anchor:\s*none/);
+  assert.match(chart, /<details class="data-details">/);
+  assert.doesNotMatch(chart, /v-show="viewMode ===/);
+  assert.doesNotMatch(chart, /<details v-if="viewMode === 'flow'"/);
+});
+
 test("legacy admin implementation is removed and only redirects remain", () => {
   const removed = [
     "app/components/AdminSidebar.vue",

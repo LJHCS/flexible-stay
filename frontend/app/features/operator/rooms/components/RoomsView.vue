@@ -30,6 +30,11 @@ import type {
   RoomOperationsView,
   RoomOperationalStatus,
 } from "../types";
+import RoomCalendar from "./RoomCalendar.vue";
+import RoomDateAgendaDialog from "./RoomDateAgendaDialog.vue";
+import RoomDetailDrawer from "./RoomDetailDrawer.vue";
+import RoomMonthCalendar from "./RoomMonthCalendar.vue";
+import RoomStatusBoard from "./RoomStatusBoard.vue";
 
 const route = useRoute();
 const router = useRouter();

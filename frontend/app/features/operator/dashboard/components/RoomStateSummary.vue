@@ -34,7 +34,6 @@ function segmentWidth(count: number) {
   <section class="state-card" aria-labelledby="room-state-title">
     <header class="card-header">
       <div>
-        <span class="section-kicker">Current room state</span>
         <h2 id="room-state-title">현재 객실 상태 요약</h2>
         <p>현재 운영 상태별 객실 구성입니다.</p>
       </div>
@@ -89,7 +88,7 @@ function segmentWidth(count: number) {
 <style scoped>
 .state-card {
   min-width: 0;
-  padding: 20px;
+  padding: 16px;
   border: 1px solid var(--admin-border);
   border-radius: var(--admin-radius-card);
   background: var(--admin-canvas);
@@ -100,16 +99,6 @@ function segmentWidth(count: number) {
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-}
-
-.section-kicker {
-  display: block;
-  margin-bottom: 5px;
-  color: var(--admin-primary);
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 
 h2 {
@@ -136,7 +125,7 @@ h2 {
   height: 16px;
   overflow: hidden;
   gap: 2px;
-  margin: 21px 0 13px;
+  margin: 17px 0 10px;
   border-radius: 5px;
   background: var(--admin-surface);
 }

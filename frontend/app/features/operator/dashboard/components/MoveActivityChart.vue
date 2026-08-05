@@ -36,6 +36,15 @@ const totalMoveOuts = computed(() =>
   points.value.reduce((sum, point) => sum + point.moveOuts, 0),
 );
 
+const busiestPoint = computed(() =>
+  points.value.reduce<DashboardActivityPoint | undefined>((current, point) => {
+    if (!current) return point;
+    return point.moveIns + point.moveOuts > current.moveIns + current.moveOuts
+      ? point
+      : current;
+  }, undefined),
+);
+
 function barHeight(value: number) {
   if (!value) return "3px";
   return `${Math.max(8, (value / scaleMax.value) * 100)}%`;
@@ -54,15 +63,25 @@ function formatLongDate(value: string) {
     timeZone: "UTC",
   }).format(new Date(`${value}T12:00:00Z`));
 }
+
+function formatWeekday(value: string) {
+  return new Intl.DateTimeFormat("ko-KR", {
+    weekday: "short",
+    timeZone: "UTC",
+  }).format(new Date(`${value}T12:00:00Z`));
+}
 </script>
 
 <template>
   <section class="activity-card" aria-labelledby="activity-chart-title">
     <header class="card-header">
       <div>
-        <span class="section-kicker">Next 7 days</span>
-        <h2 id="activity-chart-title">향후 7일 입주·퇴실 추이</h2>
-        <p>업무가 몰리는 날짜를 미리 확인하세요.</p>
+        <h2 id="activity-chart-title">향후 7일 입주·퇴실</h2>
+        <p v-if="busiestPoint">
+          {{ formatLongDate(busiestPoint.date) }}에 총
+          {{ busiestPoint.moveIns + busiestPoint.moveOuts }}건으로 가장 많습니다.
+        </p>
+        <p v-else>업무가 몰리는 날짜를 미리 확인하세요.</p>
       </div>
       <div class="totals" aria-label="7일 이동 합계">
         <span><small>입주</small><strong>{{ totalMoveIns }}</strong></span>
@@ -131,7 +150,10 @@ function formatLongDate(value: string) {
               </span>
             </NuxtLink>
           </div>
-          <small>{{ formatDate(point.date) }}</small>
+          <small>
+            <b>{{ formatDate(point.date) }}</b>
+            <span>{{ formatWeekday(point.date) }}</span>
+          </small>
         </div>
       </div>
 
@@ -171,16 +193,6 @@ function formatLongDate(value: string) {
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-}
-
-.section-kicker {
-  display: block;
-  margin-bottom: 5px;
-  color: var(--admin-primary);
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 
 h2 {
@@ -249,7 +261,7 @@ h2 {
 }
 
 [data-series="move-out"] {
-  background: #d4a72c;
+  background: #acd0c6;
 }
 
 .activity-plot {
@@ -270,7 +282,7 @@ h2 {
 .activity-day {
   display: grid;
   min-width: 0;
-  grid-template-rows: 146px 22px;
+  grid-template-rows: 146px 30px;
   gap: 7px;
 }
 
@@ -315,10 +327,22 @@ h2 {
 }
 
 .activity-day > small {
+  display: grid;
+  gap: 1px;
   color: var(--admin-muted);
   font-size: 9px;
   font-variant-numeric: tabular-nums;
   text-align: center;
+}
+
+.activity-day > small b {
+  color: var(--admin-charcoal);
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.activity-day > small span {
+  font-size: 8px;
 }
 
 .data-details {

@@ -21,6 +21,10 @@ const emit = defineEmits<{
 const items = computed(() =>
   props.section.status === "ok" ? props.section.data : [],
 );
+
+const totalCount = computed(() =>
+  items.value.reduce((sum, item) => sum + item.count, 0),
+);
 </script>
 
 <template>
@@ -33,6 +37,7 @@ const items = computed(() =>
         <strong id="emergency-title">긴급 조치</strong>
         <small>즉시 확인이 필요한 예외</small>
       </div>
+      <b v-if="totalCount">{{ totalCount }}건</b>
     </div>
 
     <div v-if="section.status === 'loading'" class="strip-status" aria-live="polite">
@@ -75,21 +80,19 @@ const items = computed(() =>
 <style scoped>
 .emergency-strip {
   display: grid;
-  min-height: 78px;
-  grid-template-columns: 168px minmax(0, 1fr);
-  align-items: stretch;
-  gap: 10px;
-  padding: 10px;
-  border: 1px solid #eadfbd;
+  min-height: 126px;
+  gap: 11px;
+  padding: 15px;
+  border: 1px solid #ecd9a7;
   border-radius: var(--admin-radius-card);
-  background: #fffaf0;
+  background: #fefaf3;
 }
 
 .strip-heading {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 3px 7px;
+  padding: 0 1px;
 }
 
 .heading-icon {
@@ -115,6 +118,13 @@ const items = computed(() =>
   font-size: 13px;
 }
 
+.strip-heading > b {
+  margin-left: auto;
+  color: #a45436;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
 .strip-heading small {
   margin-top: 2px;
   color: #8f7a4b;
@@ -123,12 +133,12 @@ const items = computed(() =>
 
 .strip-status {
   display: flex;
-  min-height: 56px;
+  min-height: 55px;
   align-items: center;
   justify-content: center;
   gap: 8px;
   padding: 9px 14px;
-  border: 1px solid rgb(151 119 49 / 14%);
+  border: 1px solid rgb(151 119 49 / 12%);
   border-radius: 9px;
   color: #705d32;
   background: rgb(255 255 255 / 72%);
@@ -161,7 +171,6 @@ const items = computed(() =>
 
 .action-list {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 7px;
 }
 
@@ -244,10 +253,6 @@ const items = computed(() =>
 }
 
 @media (max-width: 760px) {
-  .emergency-strip {
-    grid-template-columns: 1fr;
-  }
-
   .action-list {
     grid-template-columns: 1fr;
   }

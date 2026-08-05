@@ -86,7 +86,7 @@ const icons: Record<DashboardActionKind, Component> = {
 <style scoped>
 .task-panel {
   min-width: 0;
-  padding: 18px;
+  padding: 16px;
   border: 1px solid var(--admin-border);
   border-radius: var(--admin-radius-card);
   background: var(--admin-canvas);
@@ -115,7 +115,7 @@ h2 {
 }
 
 .panel-header > strong {
-  color: var(--admin-primary);
+  color: #a84f45;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
@@ -128,11 +128,11 @@ h2 {
 .task-row {
   display: grid;
   min-width: 0;
-  min-height: 61px;
+  min-height: 51px;
   grid-template-columns: 32px minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 9px;
-  padding: 8px 2px;
+  padding: 5px 2px;
   border-bottom: 1px solid var(--admin-border);
   color: var(--admin-charcoal);
   text-decoration: none;
@@ -148,8 +148,8 @@ h2 {
 
 .task-icon {
   display: grid;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   place-items: center;
   border-radius: 8px;
   color: var(--admin-primary);
