@@ -97,5 +97,8 @@ class CatalogRepository:
     def commit(self) -> None:
         self.db.commit()
 
+    def rollback(self) -> None:
+        self.db.rollback()
+
     def refresh(self, entity: object) -> None:
         self.db.refresh(entity)

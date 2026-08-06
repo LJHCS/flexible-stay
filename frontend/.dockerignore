@@ -1,0 +1,11 @@
+.nuxt/
+.output/
+node_modules/
+.env
+.env.*
+coverage/
+dist/
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*

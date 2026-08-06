@@ -116,3 +116,39 @@ class RoomRead(BaseModel):
     floor_information: dict[str, Any] | None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class InitialCatalogBuildingCreate(BaseModel):
+    name: str
+    region: str
+    address: str
+    timezone: str = "Asia/Seoul"
+    overview: str | None = None
+    status: str = "ACTIVE"
+    precautions: str | None = None
+
+
+class InitialCatalogRoomCreate(BaseModel):
+    room_number: str
+    floor: str | None = None
+    status: str = "AVAILABLE"
+    is_published: bool = True
+    floor_information: dict[str, Any] | None = None
+
+
+class InitialCatalogRoomTypeCreate(RoomTypeCreate):
+    rooms: list[InitialCatalogRoomCreate] = Field(min_length=1)
+
+
+class InitialCatalogCreate(BaseModel):
+    building: InitialCatalogBuildingCreate
+    room_types: list[InitialCatalogRoomTypeCreate] = Field(min_length=1)
+
+
+class InitialCatalogRead(BaseModel):
+    building: BuildingRead
+    room_types: list[RoomTypeRead]
+    rooms: list[RoomRead]
+    room_count: int
+
+    model_config = ConfigDict(from_attributes=True)

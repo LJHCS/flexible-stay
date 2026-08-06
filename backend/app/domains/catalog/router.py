@@ -8,6 +8,8 @@ from app.domains.catalog.repository import CatalogRepository
 from app.domains.catalog.schemas import (
     BuildingCreate,
     BuildingRead,
+    InitialCatalogCreate,
+    InitialCatalogRead,
     RatePlanCreate,
     RatePlanRead,
     RoomCreate,
@@ -47,6 +49,19 @@ def create_building(
 )
 def list_buildings(organization_id: str, catalog_service: CatalogServiceDep):
     return catalog_service.list_buildings(organization_id)
+
+
+@router.post(
+    "/admin/organizations/{organization_id}/catalog/initial-setup",
+    response_model=InitialCatalogRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_initial_catalog(
+    organization_id: str,
+    payload: InitialCatalogCreate,
+    catalog_service: CatalogServiceDep,
+):
+    return catalog_service.create_initial_catalog(organization_id, payload)
 
 
 @router.post(

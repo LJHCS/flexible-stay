@@ -1,4 +1,6 @@
 import type {
+  CreateInitialInventoryInput,
+  CreateInitialInventoryResult,
   OperatorPropertyAdapter,
   OperatorPropertySummary,
 } from "./property-adapter";
@@ -13,6 +15,7 @@ const properties: OperatorPropertySummary[] = [
     id: "building-jinsung",
     workspaceSlug: "jinsung-stay",
     name: "진성빌딩",
+    region: "서울 성동구 성수동",
     address: "서울특별시 성동구 성수동",
     roomCount: 18,
     status: "ACTIVE",
@@ -47,6 +50,30 @@ export class MockOperatorAdapter
           property.workspaceSlug === workspaceSlug && property.id === propertyId,
       ) ?? null
     );
+  }
+
+  async createInitialInventory(
+    input: CreateInitialInventoryInput,
+  ): Promise<CreateInitialInventoryResult> {
+    const roomCount = input.roomTypes.reduce(
+      (sum, roomType) => sum + roomType.rooms.length,
+      0,
+    );
+    const property: OperatorPropertySummary = {
+      id: `building-${Date.now()}`,
+      workspaceSlug: input.workspaceSlug,
+      name: input.building.name,
+      region: input.building.region,
+      address: input.building.address,
+      roomCount,
+      status: "ACTIVE",
+    };
+    properties.unshift(property);
+    return {
+      building: property,
+      roomTypeCount: input.roomTypes.length,
+      roomCount,
+    };
   }
 
   async listReservations(workspaceSlug: string) {

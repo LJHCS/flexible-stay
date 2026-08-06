@@ -38,6 +38,7 @@ test("mock adapters satisfy the operations required by their contracts", () => {
   for (const method of [
     "listProperties",
     "getProperty",
+    "createInitialInventory",
     "listReservations",
     "getReservation",
     "createReservation",

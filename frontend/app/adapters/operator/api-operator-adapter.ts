@@ -1,5 +1,7 @@
 import type { OperatorReservationAdapter } from "./reservation-adapter";
 import type {
+  CreateInitialInventoryInput,
+  CreateInitialInventoryResult,
   OperatorPropertyAdapter,
   OperatorPropertySummary,
 } from "./property-adapter";
@@ -12,8 +14,27 @@ import type {
 type BuildingApiResponse = {
   id: string;
   name: string;
+  neighborhood?: string | null;
+  location?: { region?: string } | null;
   address: string;
   status: string;
+};
+
+type RoomApiResponse = {
+  id: string;
+  building_id: string;
+  room_type_id: string;
+  room_number: string;
+  floor: string | null;
+  status: string;
+  is_published: boolean;
+};
+
+type InitialInventoryApiResponse = {
+  building: BuildingApiResponse;
+  room_types: Array<{ id: string; name: string }>;
+  rooms: RoomApiResponse[];
+  room_count: number;
 };
 
 type ReservationRequestApiResponse = {
@@ -39,14 +60,14 @@ export class ApiOperatorAdapter
     const buildings = await $fetch<BuildingApiResponse[]>(
       `${this.apiBaseUrl}/admin/organizations/${this.organizationId}/buildings`,
     );
-    return buildings.map((building) => ({
-      id: building.id,
-      workspaceSlug,
-      name: building.name,
-      address: building.address,
-      roomCount: 0,
-      status: this.toPropertyStatus(building.status),
-    }));
+    return Promise.all(
+      buildings.map(async (building) => {
+        const rooms = await $fetch<RoomApiResponse[]>(
+          `${this.apiBaseUrl}/admin/organizations/${this.organizationId}/buildings/${building.id}/rooms`,
+        );
+        return this.toPropertySummary(workspaceSlug, building, rooms.length);
+      }),
+    );
   }
 
   async getProperty(
@@ -55,6 +76,65 @@ export class ApiOperatorAdapter
   ): Promise<OperatorPropertySummary | null> {
     const properties = await this.listProperties(workspaceSlug);
     return properties.find((property) => property.id === propertyId) ?? null;
+  }
+
+  async createInitialInventory(
+    input: CreateInitialInventoryInput,
+  ): Promise<CreateInitialInventoryResult> {
+    if (!this.organizationId) {
+      throw new Error("Organization ID is required for API mode");
+    }
+
+    const response = await $fetch<InitialInventoryApiResponse>(
+      `${this.apiBaseUrl}/admin/organizations/${this.organizationId}/catalog/initial-setup`,
+      {
+        method: "POST",
+        body: {
+          building: {
+            name: input.building.name,
+            region: input.building.region,
+            address: input.building.address,
+            timezone: input.building.timezone,
+            status: "ACTIVE",
+          },
+          room_types: input.roomTypes.map((roomType) => ({
+            name: roomType.name,
+            capacity: roomType.capacity,
+            area: roomType.area,
+            room_info: {
+              initial_registration: true,
+              registered_room_count: roomType.rooms.length,
+            },
+            rate_plan:
+              roomType.baseDailyRent && roomType.baseDailyRent > 0
+                ? {
+                    name: "Default",
+                    base_daily_rent: roomType.baseDailyRent,
+                    default_deposit: 0,
+                    default_cleaning_fee: 0,
+                    status: "ACTIVE",
+                  }
+                : null,
+            rooms: roomType.rooms.map((room) => ({
+              room_number: room.roomNumber,
+              floor: room.floor || null,
+              status: "AVAILABLE",
+              is_published: room.isPublished,
+            })),
+          })),
+        },
+      },
+    );
+
+    return {
+      building: this.toPropertySummary(
+        input.workspaceSlug,
+        response.building,
+        response.room_count,
+      ),
+      roomTypeCount: response.room_types.length,
+      roomCount: response.room_count,
+    };
   }
 
   async listReservations(
@@ -124,5 +204,21 @@ export class ApiOperatorAdapter
       return status;
     }
     return "DRAFT";
+  }
+
+  private toPropertySummary(
+    workspaceSlug: string,
+    building: BuildingApiResponse,
+    roomCount: number,
+  ): OperatorPropertySummary {
+    return {
+      id: building.id,
+      workspaceSlug,
+      name: building.name,
+      region: building.neighborhood ?? building.location?.region ?? "",
+      address: building.address,
+      roomCount,
+      status: this.toPropertyStatus(building.status),
+    };
   }
 }

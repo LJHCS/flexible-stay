@@ -93,6 +93,86 @@ def create_catalog() -> tuple[str, str, str]:
     return organization_id, building_id, room_type_id
 
 
+def test_admin_can_create_initial_catalog_with_room_numbers() -> None:
+    organization_id = str(uuid4())
+    response = client.post(
+        f"/api/v1/admin/organizations/{organization_id}/catalog/initial-setup",
+        json={
+            "building": {
+                "name": "Jinsung Building",
+                "region": "Seoul Seongsu",
+                "address": "Seoul, Seongdong-gu",
+                "timezone": "Asia/Seoul",
+            },
+            "room_types": [
+                {
+                    "name": "Studio A",
+                    "capacity": 2,
+                    "area": "23.5",
+                    "rate_plan": {
+                        "name": "Default",
+                        "base_daily_rent": "100000",
+                        "default_deposit": "500000",
+                        "default_cleaning_fee": "70000",
+                        "status": "ACTIVE",
+                    },
+                    "rooms": [
+                        {"room_number": "401", "floor": "4"},
+                        {"room_number": "402", "floor": "4"},
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == 201
+    catalog = response.json()
+    assert catalog["building"]["neighborhood"] == "Seoul Seongsu"
+    assert catalog["room_types"][0]["name"] == "Studio A"
+    assert catalog["room_count"] == 2
+    assert {room["room_number"] for room in catalog["rooms"]} == {"401", "402"}
+
+    availability_response = client.get(
+        "/api/v1/public/availability",
+        params={
+            "organization_id": organization_id,
+            "room_type_id": catalog["room_types"][0]["id"],
+            "check_in_date": "2026-09-01",
+            "check_out_date": "2026-09-10",
+            "guests": 1,
+        },
+    )
+    assert availability_response.status_code == 200
+    assert availability_response.json()["results"][0]["available_room_count"] == 2
+
+
+def test_initial_catalog_rejects_duplicate_room_numbers() -> None:
+    organization_id = str(uuid4())
+    response = client.post(
+        f"/api/v1/admin/organizations/{organization_id}/catalog/initial-setup",
+        json={
+            "building": {
+                "name": "Jinsung Building",
+                "region": "Seoul Seongsu",
+                "address": "Seoul, Seongdong-gu",
+            },
+            "room_types": [
+                {
+                    "name": "Studio A",
+                    "capacity": 2,
+                    "rooms": [
+                        {"room_number": "401", "floor": "4"},
+                        {"room_number": "401", "floor": "4"},
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == 400
+    assert "Duplicate room numbers" in response.json()["detail"]
+
+
 def test_guest_can_request_available_room_and_operator_can_approve() -> None:
     organization_id, _building_id, room_type_id = create_catalog()
 
