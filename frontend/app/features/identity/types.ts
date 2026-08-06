@@ -1,9 +1,11 @@
 import type {
   IdentitySession,
-  SignInCredentials,
 } from "~/types/identity";
 
-export type LoginFormValues = SignInCredentials;
+export type LoginFormValues = {
+  identifier: string;
+  password: string;
+};
 export type LoginFormErrors = Partial<Record<keyof LoginFormValues, string>>;
 
 export type SignupFormValues = {

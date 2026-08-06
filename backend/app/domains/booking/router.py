@@ -5,6 +5,10 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
+from app.domains.auth.dependencies import (
+    WorkspaceAccessDep,
+    WorkspaceOperationAccessDep,
+)
 from app.domains.booking.repository import BookingRepository
 from app.domains.booking.schemas import (
     ApproveReservationRequest,
@@ -78,19 +82,26 @@ def create_reservation_request(
     response_model=list[ReservationRequestRead],
 )
 def list_reservation_requests(
-    organization_id: str,
     reservation_service: ReservationServiceDep,
+    workspace_access: WorkspaceAccessDep,
     reservation_status: str = Query(default="REQUESTED"),
 ):
-    return reservation_service.list_requests(organization_id, reservation_status)
+    return reservation_service.list_requests(
+        workspace_access.organization_id,
+        reservation_status,
+    )
 
 
 @router.post("/admin/organizations/{organization_id}/reservations/expire-holds")
 def expire_holds(
-    organization_id: str,
     reservation_service: ReservationServiceDep,
+    workspace_access: WorkspaceOperationAccessDep,
 ):
-    return {"expired_count": reservation_service.expire_stale_holds(organization_id)}
+    return {
+        "expired_count": reservation_service.expire_stale_holds(
+            workspace_access.organization_id
+        )
+    }
 
 
 @router.post(
@@ -98,15 +109,15 @@ def expire_holds(
     response_model=ReservationRead,
 )
 def approve_reservation(
-    organization_id: str,
     reservation_id: str,
     payload: ApproveReservationRequest,
     reservation_service: ReservationServiceDep,
+    workspace_access: WorkspaceOperationAccessDep,
 ):
     return reservation_service.approve(
-        organization_id=organization_id,
+        organization_id=workspace_access.organization_id,
         reservation_id=reservation_id,
-        actor_user_id=payload.actor_user_id,
+        actor_user_id=workspace_access.user.id,
         reason=payload.reason,
     )
 
@@ -116,14 +127,14 @@ def approve_reservation(
     response_model=ReservationRead,
 )
 def reject_reservation(
-    organization_id: str,
     reservation_id: str,
     payload: RejectReservationRequest,
     reservation_service: ReservationServiceDep,
+    workspace_access: WorkspaceOperationAccessDep,
 ):
     return reservation_service.reject(
-        organization_id=organization_id,
+        organization_id=workspace_access.organization_id,
         reservation_id=reservation_id,
-        actor_user_id=payload.actor_user_id,
+        actor_user_id=workspace_access.user.id,
         reason=payload.reason,
     )

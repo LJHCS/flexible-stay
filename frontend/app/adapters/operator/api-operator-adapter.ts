@@ -10,6 +10,32 @@ import type {
   OperatorReservationStatus,
   OperatorReservationSummary,
 } from "~/features/operator/reservations/types";
+import type { IdentitySession } from "~/types/identity";
+
+export type AuthTokenProvider = {
+  getAccessToken: () => string | null;
+  refresh: () => Promise<IdentitySession | null>;
+};
+
+type OperatorApiRequestOptions = {
+  method?: "GET" | "POST";
+  body?: Record<string, unknown>;
+  query?: Record<string, string | number | boolean | undefined>;
+};
+
+const getResponseStatus = (error: unknown) => {
+  if (!error || typeof error !== "object") return undefined;
+  const candidate = error as {
+    status?: number;
+    statusCode?: number;
+    response?: { status?: number };
+  };
+  return candidate.response?.status ?? candidate.statusCode ?? candidate.status;
+};
+
+export type OrganizationIdProvider = (
+  workspaceSlug: string,
+) => string | null;
 
 type BuildingApiResponse = {
   id: string;
@@ -53,17 +79,56 @@ export class ApiOperatorAdapter
   constructor(
     private readonly apiBaseUrl: string,
     private readonly organizationId: string,
+    private readonly authTokenProvider?: AuthTokenProvider,
+    private readonly organizationIdProvider?: OrganizationIdProvider,
   ) {}
 
+  private resolveOrganizationId(workspaceSlug: string) {
+    const organizationId = this.organizationIdProvider
+      ? this.organizationIdProvider(workspaceSlug)
+      : this.organizationId || null;
+    if (!organizationId) {
+      throw new Error("현재 워크스페이스에 접근할 권한이 없습니다.");
+    }
+    return encodeURIComponent(organizationId);
+  }
+
+  private async request<T>(
+    path: string,
+    options: OperatorApiRequestOptions = {},
+  ): Promise<T> {
+    const fetchOnce = () => {
+      const accessToken = this.authTokenProvider?.getAccessToken();
+      return $fetch<T>(`${this.apiBaseUrl}${path}`, {
+        ...options,
+        credentials: "include",
+        headers: accessToken
+          ? { Authorization: `Bearer ${accessToken}` }
+          : undefined,
+      });
+    };
+
+    try {
+      return await fetchOnce();
+    } catch (error) {
+      if (getResponseStatus(error) !== 401 || !this.authTokenProvider) {
+        throw error;
+      }
+      const session = await this.authTokenProvider.refresh();
+      if (!session || !this.authTokenProvider.getAccessToken()) throw error;
+      return fetchOnce();
+    }
+  }
+
   async listProperties(workspaceSlug: string): Promise<readonly OperatorPropertySummary[]> {
-    if (!this.organizationId) return [];
-    const buildings = await $fetch<BuildingApiResponse[]>(
-      `${this.apiBaseUrl}/admin/organizations/${this.organizationId}/buildings`,
+    const organizationId = this.resolveOrganizationId(workspaceSlug);
+    const buildings = await this.request<BuildingApiResponse[]>(
+      `/admin/organizations/${organizationId}/buildings`,
     );
     return Promise.all(
       buildings.map(async (building) => {
-        const rooms = await $fetch<RoomApiResponse[]>(
-          `${this.apiBaseUrl}/admin/organizations/${this.organizationId}/buildings/${building.id}/rooms`,
+        const rooms = await this.request<RoomApiResponse[]>(
+          `/admin/organizations/${organizationId}/buildings/${building.id}/rooms`,
         );
         return this.toPropertySummary(workspaceSlug, building, rooms.length);
       }),
@@ -81,12 +146,10 @@ export class ApiOperatorAdapter
   async createInitialInventory(
     input: CreateInitialInventoryInput,
   ): Promise<CreateInitialInventoryResult> {
-    if (!this.organizationId) {
-      throw new Error("Organization ID is required for API mode");
-    }
+    const organizationId = this.resolveOrganizationId(input.workspaceSlug);
 
-    const response = await $fetch<InitialInventoryApiResponse>(
-      `${this.apiBaseUrl}/admin/organizations/${this.organizationId}/catalog/initial-setup`,
+    const response = await this.request<InitialInventoryApiResponse>(
+      `/admin/organizations/${organizationId}/catalog/initial-setup`,
       {
         method: "POST",
         body: {
@@ -140,9 +203,9 @@ export class ApiOperatorAdapter
   async listReservations(
     workspaceSlug: string,
   ): Promise<readonly OperatorReservationSummary[]> {
-    if (!this.organizationId) return [];
-    const reservations = await $fetch<ReservationRequestApiResponse[]>(
-      `${this.apiBaseUrl}/admin/organizations/${this.organizationId}/reservation-requests`,
+    const organizationId = this.resolveOrganizationId(workspaceSlug);
+    const reservations = await this.request<ReservationRequestApiResponse[]>(
+      `/admin/organizations/${organizationId}/reservation-requests`,
       {
         query: { reservation_status: "" },
       },
@@ -174,8 +237,9 @@ export class ApiOperatorAdapter
     workspaceSlug: string,
     reservationId: string,
   ): Promise<OperatorReservationSummary> {
-    const reservation = await $fetch<ReservationRequestApiResponse>(
-      `${this.apiBaseUrl}/admin/organizations/${this.organizationId}/reservations/${reservationId}/approve`,
+    const organizationId = this.resolveOrganizationId(workspaceSlug);
+    const reservation = await this.request<ReservationRequestApiResponse>(
+      `/admin/organizations/${organizationId}/reservations/${reservationId}/approve`,
       {
         method: "POST",
         body: {},

@@ -61,3 +61,52 @@ test("consumer signup persists a local salted hash, not the raw password", () =>
   assert.match(storedAccount ?? "", /passwordHash:\s*string/);
   assert.doesNotMatch(storedAccount ?? "", /\n\s*password:\s*string/);
 });
+
+test("FastAPI identity adapter keeps tokens in memory and uses CSRF cookies", () => {
+  const adapter = source(
+    "app/adapters/identity/fastapi-identity-adapter.client.ts",
+  );
+  const contract = source("app/adapters/identity/fastapi-auth-contract.ts");
+  const plugin = source("app/plugins/01.auth-adapter.client.ts");
+
+  assert.match(adapter, /class FastApiIdentityAdapter/);
+  assert.match(adapter, /credentials:\s*["']include["']/);
+  assert.match(adapter, /["']X-CSRF-Token["']/);
+  assert.match(adapter, /private accessToken:\s*string\s*\|\s*null/);
+  assert.match(adapter, /private refreshPromise:/);
+  assert.match(adapter, /FASTAPI_AUTH_ENDPOINTS\.refresh/);
+  assert.match(adapter, /FASTAPI_AUTH_ENDPOINTS\.me/);
+  assert.match(adapter, /FASTAPI_AUTH_ENDPOINTS\.logout/);
+  assert.doesNotMatch(adapter, /localStorage/);
+  assert.doesNotMatch(contract, /["']\/api\/v1\/auth\//);
+  assert.match(plugin, /authMode\s*===\s*["']api["']/);
+  assert.match(plugin, /new FastApiIdentityAdapter\(apiBaseUrl\)/);
+});
+
+test("login and signup API requests carry portal and policy consent", () => {
+  const identityTypes = source("app/types/identity.ts");
+  const contract = source("app/adapters/identity/fastapi-auth-contract.ts");
+  const adapter = source(
+    "app/adapters/identity/fastapi-identity-adapter.client.ts",
+  );
+  const operatorSignup = source("app/pages/app/signup.vue");
+
+  assert.match(identityTypes, /identifier:\s*string/);
+  assert.match(identityTypes, /portal:\s*Portal/);
+  assert.match(contract, /identifier:\s*string/);
+  assert.match(contract, /termsAccepted:\s*true/);
+  assert.match(contract, /privacyAccepted:\s*true/);
+  assert.match(adapter, /portal:\s*credentials\.portal/);
+  assert.match(operatorSignup, /identity\.signUp\(/);
+  assert.match(operatorSignup, /portal:\s*["']operator["']/);
+});
+
+test("operator and ops logins accept an email or development alias", () => {
+  for (const path of ["app/pages/app/login.vue", "app/pages/ops/login.vue"]) {
+    const page = source(path);
+    assert.match(page, /credentials\.identifier/, path);
+    assert.match(page, /type=["']text["']/, path);
+    assert.match(page, /이메일 또는 아이디/, path);
+    assert.doesNotMatch(page, /credentials\.email/, path);
+  }
+});

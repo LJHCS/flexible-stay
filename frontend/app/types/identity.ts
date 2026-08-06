@@ -23,13 +23,18 @@ export type IdentitySession = {
 };
 
 export type SignInCredentials = {
-  email: string;
+  identifier: string;
   password: string;
+  portal: Portal;
 };
 
-export type SignUpInput = SignInCredentials & {
+export type SignUpInput = {
   name: string;
+  email: string;
+  password: string;
   portal: Exclude<Portal, "ops">;
+  termsAccepted: true;
+  privacyAccepted: true;
 };
 
 export type IdentityAdapter = {

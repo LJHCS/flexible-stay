@@ -4,7 +4,18 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import JSON, Uuid
 
@@ -18,6 +29,204 @@ class TimestampMixin:
         default=utcnow,
         onupdate=utcnow,
     )
+
+
+class User(Base, TimestampMixin):
+    __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("status IN ('ACTIVE', 'DISABLED')", name="ck_user_status"),
+    )
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    email: Mapped[str] = mapped_column(String(320))
+    email_normalized: Mapped[str] = mapped_column(String(320), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(40), default="ACTIVE", index=True)
+
+    credential: Mapped[LocalCredential | None] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+        uselist=False,
+    )
+    refresh_sessions: Mapped[list[AuthRefreshSession]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+        foreign_keys="AuthRefreshSession.user_id",
+    )
+    workspace_memberships: Mapped[list[WorkspaceMembership]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )
+    platform_staff_role: Mapped[PlatformStaffRole | None] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+        uselist=False,
+    )
+    policy_consents: Mapped[list[UserPolicyConsent]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )
+
+
+class LocalCredential(Base, TimestampMixin):
+    __tablename__ = "local_credentials"
+    __table_args__ = (
+        CheckConstraint("failed_attempts >= 0", name="ck_failed_attempts_nonnegative"),
+    )
+
+    user_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    password_hash: Mapped[str] = mapped_column(String(512))
+    failed_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    password_updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+    )
+
+    user: Mapped[User] = relationship(back_populates="credential")
+
+
+class Workspace(Base, TimestampMixin):
+    __tablename__ = "workspaces"
+    __table_args__ = (
+        CheckConstraint("kind IN ('PERSONAL', 'BUSINESS')", name="ck_workspace_kind"),
+        CheckConstraint(
+            "status IN ('ACTIVE', 'PAUSED', 'ONBOARDING')",
+            name="ck_workspace_status",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    slug: Mapped[str] = mapped_column(String(120), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    kind: Mapped[str] = mapped_column(String(40), default="BUSINESS")
+    status: Mapped[str] = mapped_column(String(40), default="ACTIVE", index=True)
+
+    memberships: Mapped[list[WorkspaceMembership]] = relationship(
+        back_populates="workspace",
+        cascade="all, delete-orphan",
+    )
+
+
+class WorkspaceMembership(Base):
+    __tablename__ = "workspace_memberships"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "user_id", name="uq_workspace_membership"),
+        CheckConstraint(
+            "role IN ('OWNER', 'ADMIN', 'MANAGER', 'STAFF', 'VIEWER')",
+            name="ck_workspace_membership_role",
+        ),
+        CheckConstraint(
+            "status IN ('ACTIVE', 'INVITED', 'SUSPENDED')",
+            name="ck_workspace_membership_status",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    workspace_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        index=True,
+    )
+    user_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+    )
+    role: Mapped[str] = mapped_column(String(40), default="VIEWER")
+    status: Mapped[str] = mapped_column(String(40), default="ACTIVE", index=True)
+    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    workspace: Mapped[Workspace] = relationship(back_populates="memberships")
+    user: Mapped[User] = relationship(back_populates="workspace_memberships")
+
+
+class PlatformStaffRole(Base, TimestampMixin):
+    __tablename__ = "platform_staff_roles"
+    __table_args__ = (
+        CheckConstraint(
+            "role IN ('SUPER_ADMIN', 'OPERATIONS', 'SUPPORT', 'REVIEWER')",
+            name="ck_platform_staff_role",
+        ),
+    )
+
+    user_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    role: Mapped[str] = mapped_column(String(40))
+
+    user: Mapped[User] = relationship(back_populates="platform_staff_role")
+
+
+class AuthRefreshSession(Base):
+    __tablename__ = "auth_refresh_sessions"
+    __table_args__ = (
+        CheckConstraint(
+            "portal IN ('consumer', 'operator', 'ops')",
+            name="ck_auth_refresh_session_portal",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    family_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), default=new_id, index=True)
+    user_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+    )
+    portal: Mapped[str] = mapped_column(String(20))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    replaced_by_id: Mapped[str | None] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey("auth_refresh_sessions.id", ondelete="SET NULL"),
+    )
+    user_agent: Mapped[str | None] = mapped_column(String(512))
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    user: Mapped[User] = relationship(
+        back_populates="refresh_sessions",
+        foreign_keys=[user_id],
+    )
+
+
+class UserPolicyConsent(Base):
+    __tablename__ = "user_policy_consents"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "policy_type",
+            "policy_version",
+            name="uq_user_policy_consent_version",
+        ),
+        CheckConstraint(
+            "policy_type IN ('TERMS', 'PRIVACY', 'MARKETING')",
+            name="ck_user_policy_consent_type",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+    )
+    policy_type: Mapped[str] = mapped_column(String(40))
+    policy_version: Mapped[str] = mapped_column(String(80))
+    accepted: Mapped[bool] = mapped_column(Boolean, default=True)
+    consented_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped[User] = relationship(back_populates="policy_consents")
 
 
 class Building(Base, TimestampMixin):

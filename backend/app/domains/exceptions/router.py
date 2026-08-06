@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
+from app.domains.auth.dependencies import WorkspaceOperationAccessDep
 from app.domains.exceptions.repository import ExceptionRepository
 from app.domains.exceptions.schemas import (
     ExceptionTaskRead,
@@ -31,11 +32,14 @@ ExceptionQueueServiceDep = Annotated[
     response_model=list[ExceptionTaskRead],
 )
 def list_exceptions(
-    organization_id: str,
     exception_service: ExceptionQueueServiceDep,
+    workspace_access: WorkspaceOperationAccessDep,
     refresh: bool = Query(default=True),
 ):
-    return exception_service.list_open(organization_id, refresh=refresh)
+    return exception_service.list_open(
+        workspace_access.organization_id,
+        refresh=refresh,
+    )
 
 
 @router.post(
@@ -43,11 +47,13 @@ def list_exceptions(
     response_model=RefreshExceptionResponse,
 )
 def refresh_exceptions(
-    organization_id: str,
     exception_service: ExceptionQueueServiceDep,
+    workspace_access: WorkspaceOperationAccessDep,
 ):
     return RefreshExceptionResponse(
-        created_or_updated=exception_service.refresh(organization_id),
+        created_or_updated=exception_service.refresh(
+            workspace_access.organization_id
+        ),
     )
 
 
@@ -56,14 +62,14 @@ def refresh_exceptions(
     response_model=ExceptionTaskRead,
 )
 def resolve_exception(
-    organization_id: str,
     exception_id: str,
     payload: ResolveExceptionRequest,
     exception_service: ExceptionQueueServiceDep,
+    workspace_access: WorkspaceOperationAccessDep,
 ):
     return exception_service.resolve(
-        organization_id=organization_id,
+        organization_id=workspace_access.organization_id,
         exception_id=exception_id,
-        actor_user_id=payload.actor_user_id,
+        actor_user_id=workspace_access.user.id,
         resolution_note=payload.resolution_note,
     )

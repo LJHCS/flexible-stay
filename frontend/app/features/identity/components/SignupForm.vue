@@ -6,6 +6,10 @@ import { useSignupForm } from "../composables/useSignupForm";
 import PasswordField from "./PasswordField.vue";
 
 const emit = defineEmits<{ success: [input: SignupSuccess] }>();
+const config = useRuntimeConfig();
+const isMockAuth = computed(
+  () => String(config.public.authMode).toLowerCase() !== "api",
+);
 const { values, errors, isSubmitting, serverError, submit } = useSignupForm();
 
 async function handleSubmit() {
@@ -60,7 +64,7 @@ async function handleSubmit() {
     <p v-if="errors.termsAccepted" class="signup-form__error" role="alert">{{ errors.termsAccepted }}</p>
     <p v-if="serverError" class="signup-form__server-error" role="alert">{{ serverError }}</p>
     <UiButton type="submit" block :loading="isSubmitting">가입하고 시작하기</UiButton>
-    <p class="signup-form__notice">
+    <p v-if="isMockAuth" class="signup-form__notice">
       현재는 프론트엔드 시연 단계로 이 브라우저에만 계정이 저장됩니다.
     </p>
   </form>

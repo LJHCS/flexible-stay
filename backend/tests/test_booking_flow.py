@@ -1,5 +1,6 @@
 from collections.abc import Generator
 from datetime import timedelta
+from types import SimpleNamespace
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -12,6 +13,7 @@ from app.db.base import Base
 from app.db.base import utcnow
 from app.db.models import Reservation, RoomScheduleBlock
 from app.db.session import get_db
+from app.domains.auth.dependencies import require_workspace_access
 from app.main import app
 
 
@@ -31,7 +33,16 @@ def override_get_db() -> Generator[Session, None, None]:
         db.close()
 
 
+def override_workspace_access(organization_id: str):
+    return SimpleNamespace(
+        organization_id=organization_id,
+        user=SimpleNamespace(id="00000000-0000-0000-0000-000000000099"),
+        membership=SimpleNamespace(role="OWNER"),
+    )
+
+
 app.dependency_overrides[get_db] = override_get_db
+app.dependency_overrides[require_workspace_access] = override_workspace_access
 client = TestClient(app)
 
 

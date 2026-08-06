@@ -4,6 +4,7 @@ import type {
   SignupFormErrors,
   SignupFormValues,
 } from "../types";
+import type { Portal } from "~/types/portal";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -20,12 +21,22 @@ export function validatePassword(value: string) {
   return "";
 }
 
-export function validateLogin(values: LoginFormValues): LoginFormErrors {
+export function validateLogin(
+  values: LoginFormValues,
+  portal: Portal,
+): LoginFormErrors {
   const errors: LoginFormErrors = {};
-  const emailError = validateEmail(values.email);
-  const passwordError = validatePassword(values.password);
-  if (emailError) errors.email = emailError;
-  if (passwordError) errors.password = passwordError;
+  const identifier = values.identifier.trim();
+  if (!identifier) {
+    errors.identifier =
+      portal === "consumer"
+        ? "이메일을 입력해 주세요."
+        : "이메일 또는 아이디를 입력해 주세요.";
+  } else if (portal === "consumer") {
+    const emailError = validateEmail(identifier);
+    if (emailError) errors.identifier = emailError;
+  }
+  if (!values.password) errors.password = "비밀번호를 입력해 주세요.";
   return errors;
 }
 

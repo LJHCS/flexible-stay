@@ -2,6 +2,7 @@
 import { MOCK_AUTH_DEMO_ACCOUNT } from "~/adapters/identity/mock-auth-config";
 import { operatorRoutes } from "~/routes/operator-routes";
 import { resolveSafeRedirect } from "~/utils/safe-redirect";
+import type { SignInCredentials } from "~/types/identity";
 
 definePageMeta({
   layout: false,
@@ -13,17 +14,22 @@ useHead({
 });
 
 const route = useRoute();
+const config = useRuntimeConfig();
 const identity = useIdentity();
-const credentials = reactive({
-  email: MOCK_AUTH_DEMO_ACCOUNT.email,
-  password: MOCK_AUTH_DEMO_ACCOUNT.password,
+const isMockAuth = computed(
+  () => String(config.public.authMode).toLowerCase() !== "api",
+);
+const credentials = reactive<SignInCredentials>({
+  identifier: isMockAuth.value ? MOCK_AUTH_DEMO_ACCOUNT.email : "",
+  password: isMockAuth.value ? MOCK_AUTH_DEMO_ACCOUNT.password : "",
+  portal: "operator",
 });
 const showPassword = ref(false);
 
 const redirectPath = computed(() =>
   resolveSafeRedirect(
     route.query.redirect,
-    operatorRoutes.dashboard("jinsung-stay"),
+    operatorRoutes.base,
     ["/app"],
   ),
 );
@@ -68,8 +74,8 @@ onMounted(async () => {
       </div>
       <div class="story-status">
         <span>현재 실행 모드</span>
-        <strong>Frontend mock</strong>
-        <p>DB · API · 실제 JWT 연결 없음</p>
+        <strong>{{ isMockAuth ? "Frontend mock" : "FastAPI + PostgreSQL" }}</strong>
+        <p>{{ isMockAuth ? "브라우저 데모 세션" : "서버 인증 및 DB 계정 연동" }}</p>
       </div>
     </section>
 
@@ -82,15 +88,16 @@ onMounted(async () => {
         <p class="eyebrow">Manager sign in</p>
         <h2>운영자 로그인</h2>
         <p class="login-description">
-          데모 계정이 미리 입력되어 있습니다. 바로 로그인해 관리자 화면을
-          확인해 보세요.
+          {{ isMockAuth
+            ? "데모 계정으로 운영자 화면을 바로 확인할 수 있습니다."
+            : "가입한 이메일 또는 개발용 관리자 아이디로 로그인하세요." }}
         </p>
 
         <label class="field">
-          <span>이메일</span>
+          <span>이메일 또는 아이디</span>
           <input
-            v-model="credentials.email"
-            type="email"
+            v-model="credentials.identifier"
+            type="text"
             autocomplete="username"
             required
           />
@@ -123,15 +130,19 @@ onMounted(async () => {
           {{ identity.isLoading.value ? "확인 중..." : "운영자 화면으로 이동" }}
         </button>
 
-        <div class="demo-account">
+        <div v-if="isMockAuth" class="demo-account">
           <span>데모 계정</span>
           <code>{{ MOCK_AUTH_DEMO_ACCOUNT.email }}</code>
           <code>{{ MOCK_AUTH_DEMO_ACCOUNT.password }}</code>
         </div>
 
-        <p class="security-note">
+        <p v-if="isMockAuth" class="security-note">
           데모 access token은 브라우저 메모리에만 있고 새로고침 시 다시
           생성됩니다. localStorage에는 principal ID만 저장합니다.
+        </p>
+        <p v-else class="security-note">
+          Access token은 브라우저 메모리에만 유지되며 로그인 갱신 정보는
+          HttpOnly 쿠키로 보호됩니다.
         </p>
       </form>
     </section>

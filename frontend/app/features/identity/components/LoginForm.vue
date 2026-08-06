@@ -4,16 +4,19 @@ import UiInput from "~/components/ui/UiInput.vue";
 import type { LoginSuccess } from "../types";
 import { useLoginForm } from "../composables/useLoginForm";
 import PasswordField from "./PasswordField.vue";
+import type { Portal } from "~/types/portal";
 
 const props = withDefaults(
   defineProps<{
-    initialEmail?: string;
+    portal?: Portal;
+    initialIdentifier?: string;
     initialPassword?: string;
     submitLabel?: string;
     demoLabel?: string;
   }>(),
   {
-    initialEmail: "",
+    portal: "consumer",
+    initialIdentifier: "",
     initialPassword: "",
     submitLabel: "로그인",
     demoLabel: undefined,
@@ -21,10 +24,15 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{ success: [session: LoginSuccess] }>();
-const { values, errors, isSubmitting, serverError, submit } = useLoginForm({
-  email: props.initialEmail,
-  password: props.initialPassword,
-});
+const { values, errors, isSubmitting, serverError, submit } = useLoginForm(
+  props.portal,
+  {
+    identifier: props.initialIdentifier,
+    password: props.initialPassword,
+  },
+);
+
+const acceptsAlias = computed(() => props.portal !== "consumer");
 
 async function handleSubmit() {
   try {
@@ -39,13 +47,13 @@ async function handleSubmit() {
 <template>
   <form class="login-form" novalidate @submit.prevent="handleSubmit">
     <UiInput
-      v-model="values.email"
-      type="email"
-      label="이메일"
+      v-model="values.identifier"
+      :type="acceptsAlias ? 'text' : 'email'"
+      :label="acceptsAlias ? '이메일 또는 아이디' : '이메일'"
       autocomplete="username"
-      inputmode="email"
-      placeholder="name@example.com"
-      :error="errors.email"
+      :inputmode="acceptsAlias ? 'text' : 'email'"
+      :placeholder="acceptsAlias ? 'name@example.com 또는 admin' : 'name@example.com'"
+      :error="errors.identifier"
       required
     />
     <PasswordField

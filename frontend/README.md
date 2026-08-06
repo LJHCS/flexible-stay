@@ -7,9 +7,9 @@ Nuxt 4 + TypeScript 기반의 단일 프론트엔드입니다. 하나의 코드�
 - Operator (`/app/**`): 개인 집주인·회사 운영자의 워크스페이스형 SaaS
 - Ops (`/ops/**`): Flexible Stay 내부 직원용 운영 도구
 
-현재는 DB/API 없이 Mock Adapter로 동작하며 실제 JWT를 생성하거나 서명하지
-않습니다. 화면은 `pages`에서 URL만 담당하고, 제품 로직은 `features`에,
-데이터 교체 경계는 `adapters`에 둡니다.
+기본값은 Mock Adapter이며 `NUXT_PUBLIC_AUTH_MODE=api`로 실행하면 FastAPI와
+PostgreSQL 기반 로그인·회원가입을 사용합니다. 화면은 `pages`에서 URL만 담당하고,
+제품 로직은 `features`에, 데이터 교체 경계는 `adapters`에 둡니다.
 
 Consumer 회원가입은 1차 프로토타입 요구사항에 맞춰 현재 브라우저의
 `localStorage`에만 저장됩니다. 비밀번호 원문 대신 salt를 포함한 Mock 해시를
@@ -90,14 +90,14 @@ HOLD와 정비는 기간 Bar, 판매 중지는 날짜 단위 일정으로 표시
 
 ## 인증 경계
 
-현재 Mock 어댑터는 JWT를 만들지 않습니다. access token 역할의 opaque 값은
+Mock 어댑터는 JWT를 만들지 않습니다. access token 역할의 opaque 값은
 클라이언트 어댑터 메모리에만 두고, localStorage에는 데모 principal ID만
 저장합니다.
 
-향후 FastAPI가 준비되면 `IdentityAdapter` 계약을 구현한 실제 어댑터를 추가합니다.
-서버는 `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`,
-`POST /api/v1/auth/logout`, `GET /api/v1/auth/me`를 제공하고, JWT 서명은
-서버에서만 수행해야 합니다.
+API 모드의 `FastApiIdentityAdapter`는 `csrf`, `login`, `signup`, `refresh`,
+`me`, `logout` endpoint를 사용합니다. Access JWT는 브라우저 메모리에만 두고,
+refresh token은 HttpOnly 쿠키, 변경 요청은 double-submit CSRF 토큰으로
+보호합니다. JWT 서명과 비밀번호 검증은 서버에서만 수행합니다.
 
 일반 사용자·운영자·내부 직원은 같은 Identity를 사용할 수 있지만 권한은 사용자
 전역 `role`로 결정하지 않습니다. 운영자 접근은 `workspaceMemberships`, 내부

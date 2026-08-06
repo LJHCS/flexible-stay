@@ -107,10 +107,8 @@ class ReservationRequestRead(ReservationRead):
 
 
 class ApproveReservationRequest(BaseModel):
-    actor_user_id: str | None = None
     reason: str | None = None
 
 
 class RejectReservationRequest(BaseModel):
-    actor_user_id: str | None = None
     reason: str = "Rejected by operator"

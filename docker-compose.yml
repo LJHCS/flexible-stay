@@ -1,3 +1,22 @@
+x-backend-environment: &backend-environment
+  APP_ENV: development
+  DATABASE_URL: postgresql://flexible_stay:flexible_stay@db:5432/flexible_stay
+  AUTO_CREATE_TABLES: "true"
+  CORS_ORIGINS: '["http://localhost:3000","http://127.0.0.1:3000"]'
+  ENABLE_HOLD_EXPIRATION_WORKER: "true"
+  HOLD_EXPIRATION_WORKER_INTERVAL_SECONDS: "60"
+  AUTH_JWT_SECRET: local-docker-auth-secret-change-before-production
+  AUTH_COOKIE_SECURE: "false"
+  AUTH_COOKIE_SAMESITE: lax
+  ALLOW_ADMIN_AUTH_BOOTSTRAP: "true"
+  ADMIN_AUTH_IDENTIFIER: admin
+  ADMIN_AUTH_EMAIL: admin@flexiblestay.local
+  ADMIN_AUTH_PASSWORD: admin
+  ADMIN_AUTH_WORKSPACE_ID: 00000000-0000-0000-0000-000000000001
+  ADMIN_AUTH_WORKSPACE_SLUG: jinsung-stay
+  ADMIN_AUTH_WORKSPACE_NAME: Jinsung Stay
+  ADMIN_AUTH_PLATFORM_SUPER_ADMIN: "false"
+
 services:
   db:
     image: postgres:16-alpine
@@ -6,7 +25,7 @@ services:
       POSTGRES_USER: flexible_stay
       POSTGRES_PASSWORD: flexible_stay
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -15,19 +34,39 @@ services:
       timeout: 3s
       retries: 20
 
+  auth-migrate:
+    image: postgres:16-alpine
+    command:
+      [
+        "psql",
+        "-h",
+        "db",
+        "-U",
+        "flexible_stay",
+        "-d",
+        "flexible_stay",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-f",
+        "/migrations/20260806_auth_identity.sql",
+      ]
+    environment:
+      PGPASSWORD: flexible_stay
+    volumes:
+      - ./backend/app/db/migrations:/migrations:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    environment:
-      DATABASE_URL: postgresql://flexible_stay:flexible_stay@db:5432/flexible_stay
-      AUTO_CREATE_TABLES: "true"
-      CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
-      ENABLE_HOLD_EXPIRATION_WORKER: "true"
-      HOLD_EXPIRATION_WORKER_INTERVAL_SECONDS: "60"
+    environment: *backend-environment
     depends_on:
-      db:
-        condition: service_healthy
+      auth-migrate:
+        condition: service_completed_successfully
     ports:
       - "8000:8000"
     healthcheck:
@@ -42,18 +81,29 @@ services:
       timeout: 3s
       retries: 12
 
+  auth-bootstrap:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: ["python", "-m", "app.scripts.bootstrap_admin_auth", "--reset-password"]
+    environment: *backend-environment
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: "no"
+
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
     environment:
-      NUXT_PUBLIC_AUTH_MODE: mock
+      NUXT_PUBLIC_AUTH_MODE: api
       NUXT_PUBLIC_DATA_MODE: api
       NUXT_PUBLIC_API_BASE_URL: http://localhost:8000/api/v1
       NUXT_PUBLIC_ORGANIZATION_ID: 00000000-0000-0000-0000-000000000001
     depends_on:
-      backend:
-        condition: service_healthy
+      auth-bootstrap:
+        condition: service_completed_successfully
     ports:
       - "3000:3000"
 

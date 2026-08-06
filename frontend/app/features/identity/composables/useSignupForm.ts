@@ -31,6 +31,8 @@ export function useSignupForm(initial: Partial<SignupFormValues> = {}) {
         email: values.email.trim().toLowerCase(),
         password: values.password,
         portal: "consumer",
+        termsAccepted: true,
+        privacyAccepted: true,
       });
     } finally {
       isSubmitting.value = false;

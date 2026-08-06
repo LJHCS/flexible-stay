@@ -29,7 +29,6 @@ class ExceptionTaskRead(BaseModel):
 
 
 class ResolveExceptionRequest(BaseModel):
-    actor_user_id: str | None = None
     resolution_note: str | None = None
 
 

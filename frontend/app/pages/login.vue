@@ -8,7 +8,11 @@ definePageMeta({ layout: "auth", middleware: ["safe-redirect"] });
 useHead({ title: "로그인 | Flexible Stay" });
 
 const route = useRoute();
+const config = useRuntimeConfig();
 const identity = useIdentity();
+const isMockAuth = computed(
+  () => String(config.public.authMode).toLowerCase() !== "api",
+);
 const redirectPath = computed(() =>
   resolveSafeRedirect(route.query.redirect, consumerRoutes.account, [
     "/account",
@@ -31,10 +35,11 @@ onMounted(async () => {
     <h1 id="login-title">예약 서비스 로그인</h1>
     <p class="auth-card__description">예약 내역과 프로필을 한 곳에서 확인하세요.</p>
     <LoginForm
-      :initial-email="MOCK_IDENTITY_DEMO_ACCOUNTS.consumer.email"
-      :initial-password="MOCK_IDENTITY_DEMO_ACCOUNTS.consumer.password"
+      portal="consumer"
+      :initial-identifier="isMockAuth ? MOCK_IDENTITY_DEMO_ACCOUNTS.consumer.email : ''"
+      :initial-password="isMockAuth ? MOCK_IDENTITY_DEMO_ACCOUNTS.consumer.password : ''"
       submit-label="내 계정으로 이동"
-      :demo-label="`데모 계정: ${MOCK_IDENTITY_DEMO_ACCOUNTS.consumer.email}`"
+      :demo-label="isMockAuth ? `데모 계정: ${MOCK_IDENTITY_DEMO_ACCOUNTS.consumer.email}` : undefined"
       @success="handleSuccess"
     />
     <div class="auth-card__links">

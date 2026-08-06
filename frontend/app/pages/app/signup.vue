@@ -14,13 +14,18 @@ const form = reactive({
   passwordConfirm: "",
   agreed: false,
 });
+const identity = useIdentity();
 const error = ref("");
-const submitted = ref(false);
+const isSubmitting = ref(false);
 
-const submit = () => {
+const submit = async () => {
   error.value = "";
   if (!form.name.trim()) {
     error.value = "이름을 입력해 주세요.";
+    return;
+  }
+  if (form.name.trim().length < 2) {
+    error.value = "이름은 2자 이상 입력해 주세요.";
     return;
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
@@ -39,7 +44,22 @@ const submit = () => {
     error.value = "서비스 약관과 개인정보 처리방침에 동의해 주세요.";
     return;
   }
-  submitted.value = true;
+  isSubmitting.value = true;
+  try {
+    await identity.signUp({
+      name: form.name.trim(),
+      email: form.email.trim().toLowerCase(),
+      password: form.password,
+      portal: "operator",
+      termsAccepted: true,
+      privacyAccepted: true,
+    });
+    await navigateTo(operatorRoutes.base);
+  } catch {
+    // 서버 오류는 useIdentity의 사용자용 오류 상태로 표시합니다.
+  } finally {
+    isSubmitting.value = false;
+  }
 };
 </script>
 
@@ -48,18 +68,7 @@ const submit = () => {
     <section class="signup-card">
       <NuxtLink to="/" class="brand">Flexible Stay <small>Operator</small></NuxtLink>
 
-      <template v-if="submitted">
-        <div class="success-icon" aria-hidden="true">✓</div>
-        <p class="eyebrow">Account ready</p>
-        <h1>운영자 가입 정보가 준비되었습니다.</h1>
-        <p class="description">
-          현재는 프론트엔드 Mock 단계라 계정이 서버에 저장되지는 않습니다.
-          데모 운영자 계정으로 로그인 흐름을 확인할 수 있습니다.
-        </p>
-        <NuxtLink :to="operatorRoutes.login" class="primary-link">운영자 로그인으로 이동</NuxtLink>
-      </template>
-
-      <form v-else novalidate @submit.prevent="submit">
+      <form novalidate @submit.prevent="submit">
         <p class="eyebrow">Create operator account</p>
         <h1>운영자 회원가입</h1>
         <p class="description">개인 집주인과 사업자 운영사 모두 같은 계정으로 시작할 수 있습니다.</p>
@@ -68,10 +77,18 @@ const submit = () => {
         <label><span>이메일</span><input v-model="form.email" type="email" autocomplete="email" /></label>
         <label><span>비밀번호</span><input v-model="form.password" type="password" autocomplete="new-password" /><small>영문, 숫자를 포함해 8자 이상을 권장합니다.</small></label>
         <label><span>비밀번호 확인</span><input v-model="form.passwordConfirm" type="password" autocomplete="new-password" /></label>
-        <label class="agreement"><input v-model="form.agreed" type="checkbox" /><span>서비스 이용약관과 개인정보 처리방침에 동의합니다.</span></label>
+        <label class="agreement">
+          <input v-model="form.agreed" type="checkbox" />
+          <span>
+            <NuxtLink to="/terms" target="_blank">서비스 이용약관</NuxtLink>과
+            <NuxtLink to="/privacy" target="_blank">개인정보 처리방침</NuxtLink>에 동의합니다.
+          </span>
+        </label>
 
-        <p v-if="error" class="error" role="alert">{{ error }}</p>
-        <button type="submit">가입하고 운영 시작하기</button>
+        <p v-if="error || identity.error.value" class="error" role="alert">{{ error || identity.error.value }}</p>
+        <button type="submit" :disabled="isSubmitting || identity.isLoading.value">
+          {{ isSubmitting ? "가입 중..." : "가입하고 운영 시작하기" }}
+        </button>
 
         <p class="login-link">이미 계정이 있나요? <NuxtLink :to="operatorRoutes.login">운영자 로그인</NuxtLink></p>
       </form>
@@ -96,10 +113,11 @@ label small { color: #83908c; font-size: 9px; }
 .agreement { display: flex; align-items: flex-start; gap: 8px; color: #65736e; line-height: 1.5; }
 .agreement input { min-height: auto; margin-top: 1px; accent-color: #176b5b; }
 .agreement span { font-weight: 500; }
+.agreement a { color: #176b5b; font-weight: 800; }
 .error { margin: 0; padding: 10px 12px; border-radius: 9px; background: #fff0ef; color: #a6413b; font-size: 10px; }
-form > button, .primary-link { display: grid; min-height: 44px; place-items: center; border: 0; border-radius: 11px; background: #176b5b; color: #fff; font: inherit; font-size: 11px; font-weight: 850; text-decoration: none; cursor: pointer; }
+form > button { display: grid; min-height: 44px; place-items: center; border: 0; border-radius: 11px; background: #176b5b; color: #fff; font: inherit; font-size: 11px; font-weight: 850; cursor: pointer; }
+form > button:disabled { cursor: wait; opacity: .65; }
 .login-link { margin: 2px 0 0; color: #76837f; font-size: 10px; text-align: center; }
 .login-link a { color: #176b5b; font-weight: 800; }
-.success-icon { display: grid; width: 48px; height: 48px; margin-bottom: 18px; place-items: center; border-radius: 50%; background: #e5f4ee; color: #176b5b; font-size: 20px; font-weight: 900; }
 </style>
 

@@ -1,27 +1,35 @@
 import type { OpsAccess } from "~/types/identity";
+import type { Portal } from "~/types/portal";
 import type { WorkspaceMembership } from "~/types/workspace";
 
 export const FASTAPI_AUTH_ENDPOINTS = {
-  csrf: "/api/v1/auth/csrf",
-  login: "/api/v1/auth/login",
-  signup: "/api/v1/auth/signup",
-  refresh: "/api/v1/auth/refresh",
-  me: "/api/v1/auth/me",
-  logout: "/api/v1/auth/logout",
+  csrf: "auth/csrf",
+  login: "auth/login",
+  signup: "auth/signup",
+  refresh: "auth/refresh",
+  me: "auth/me",
+  logout: "auth/logout",
 } as const;
 
-export type FastApiLoginRequest = { email: string; password: string };
+export type FastApiLoginRequest = {
+  identifier: string;
+  password: string;
+  portal: Portal;
+};
 export type FastApiSignupRequest = {
   name: string;
   email: string;
   password: string;
   portal: "consumer" | "operator";
+  termsAccepted: true;
+  privacyAccepted: true;
 };
 
 export type FastApiIdentityResponse = {
   id: string;
   email: string;
   name: string;
+  phone?: string | null;
   workspaceMemberships: WorkspaceMembership[];
   opsAccess: OpsAccess | null;
 };
@@ -31,6 +39,10 @@ export type FastApiAccessResponse = {
   tokenType: "bearer";
   expiresIn: number;
   identity: FastApiIdentityResponse;
+};
+
+export type FastApiCsrfResponse = {
+  csrfToken: string;
 };
 
 export const FASTAPI_AUTH_POLICY = {

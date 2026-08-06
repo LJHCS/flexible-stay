@@ -48,3 +48,16 @@ test("mock adapters satisfy the operations required by their contracts", () => {
   }
   assert.match(ops, /listListingReviews/);
 });
+
+test("operator API requests use bearer auth, refresh once, and resolve workspace ids", () => {
+  const operator = source("app/adapters/operator/api-operator-adapter.ts");
+  const plugin = source("app/plugins/02.data-adapters.client.ts");
+
+  assert.match(operator, /Authorization:\s*`Bearer \$\{accessToken\}`/);
+  assert.match(operator, /getResponseStatus\(error\)\s*!==\s*401/);
+  assert.match(operator, /authTokenProvider\.refresh\(\)/);
+  assert.match(operator, /organizationIdProvider\(workspaceSlug\)/);
+  assert.match(plugin, /candidate\.workspace\.slug\s*===\s*workspaceSlug/);
+  assert.match(plugin, /membership\.workspace\.id/);
+  assert.match(plugin, /memberships\.length\s*===\s*0\s*&&\s*organizationId/);
+});

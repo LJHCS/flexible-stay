@@ -6,7 +6,10 @@ import { MOCK_IDENTITY_DEMO_ACCOUNTS } from "./mock-auth-config";
 const PRINCIPAL_STORAGE_KEY = "flexible-stay:mock-principal";
 const REGISTERED_CONSUMERS_STORAGE_KEY =
   "flexible-stay:mock-registered-consumers";
+const REGISTERED_OPERATORS_STORAGE_KEY =
+  "flexible-stay:mock-registered-operators";
 const REGISTERED_CONSUMER_PREFIX = "registered-consumer:";
+const REGISTERED_OPERATOR_PREFIX = "registered-operator:";
 const SESSION_LIFETIME_MS = 15 * 60 * 1000;
 
 type Principal = {
@@ -104,6 +107,26 @@ const writeRegisteredConsumers = (accounts: StoredConsumerAccount[]) => {
   );
 };
 
+const readRegisteredOperators = (): StoredConsumerAccount[] => {
+  try {
+    const stored = window.localStorage.getItem(
+      REGISTERED_OPERATORS_STORAGE_KEY,
+    );
+    if (!stored) return [];
+    const parsed: unknown = JSON.parse(stored);
+    return Array.isArray(parsed) ? parsed.filter(isStoredConsumerAccount) : [];
+  } catch {
+    return [];
+  }
+};
+
+const writeRegisteredOperators = (accounts: StoredConsumerAccount[]) => {
+  window.localStorage.setItem(
+    REGISTERED_OPERATORS_STORAGE_KEY,
+    JSON.stringify(accounts),
+  );
+};
+
 const createRandomId = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID()
@@ -120,16 +143,26 @@ const hashLocalPassword = async (password: string, salt: string) => {
   ).join("");
 };
 
-const toRegisteredPrincipalId = (accountId: string) =>
-  `${REGISTERED_CONSUMER_PREFIX}${accountId}`;
+const toRegisteredPrincipalId = (
+  portal: "consumer" | "operator",
+  accountId: string,
+) =>
+  `${portal === "consumer" ? REGISTERED_CONSUMER_PREFIX : REGISTERED_OPERATOR_PREFIX}${accountId}`;
 
 const getRegisteredAccount = (principalId: string) => {
-  if (!principalId.startsWith(REGISTERED_CONSUMER_PREFIX)) return null;
-  const accountId = principalId.slice(REGISTERED_CONSUMER_PREFIX.length);
-  return (
-    readRegisteredConsumers().find((account) => account.id === accountId) ??
-    null
-  );
+  const isConsumer = principalId.startsWith(REGISTERED_CONSUMER_PREFIX);
+  const isOperator = principalId.startsWith(REGISTERED_OPERATOR_PREFIX);
+  if (!isConsumer && !isOperator) return null;
+
+  const prefix = isConsumer
+    ? REGISTERED_CONSUMER_PREFIX
+    : REGISTERED_OPERATOR_PREFIX;
+  const accounts = isConsumer
+    ? readRegisteredConsumers()
+    : readRegisteredOperators();
+  const accountId = principalId.slice(prefix.length);
+  const account = accounts.find((candidate) => candidate.id === accountId);
+  return account ? { account, portal: isConsumer ? "consumer" : "operator" } : null;
 };
 
 const getSessionDefinition = (
@@ -138,13 +171,13 @@ const getSessionDefinition = (
   const demo = DEMO_PRINCIPALS[principalId];
   if (demo) return demo.session;
 
-  const account = getRegisteredAccount(principalId);
-  if (!account) return null;
+  const registered = getRegisteredAccount(principalId);
+  if (!registered) return null;
   return {
     user: {
-      id: account.id,
-      email: account.email,
-      name: account.name,
+      id: registered.account.id,
+      email: registered.account.email,
+      name: registered.account.name,
     },
     workspaceMemberships: [],
     opsAccess: null,
@@ -187,17 +220,24 @@ export const createMockIdentityAdapter = (): IdentityAdapter => {
     },
 
     async signIn(credentials) {
-      const normalizedEmail = normalizeEmail(credentials.email);
+      const normalizedIdentifier = normalizeEmail(credentials.identifier);
       const demoEntry = Object.entries(DEMO_PRINCIPALS).find(
-        ([, principal]) =>
-          principal.email === normalizedEmail &&
+        ([portal, principal]) =>
+          portal === credentials.portal &&
+          principal.email === normalizedIdentifier &&
           principal.password === credentials.password,
       );
       let principalId = demoEntry?.[0] ?? null;
 
       if (!principalId) {
-        const account = readRegisteredConsumers().find(
-          (candidate) => candidate.email === normalizedEmail,
+        const registeredAccounts =
+          credentials.portal === "consumer"
+            ? readRegisteredConsumers()
+            : credentials.portal === "operator"
+              ? readRegisteredOperators()
+              : [];
+        const account = registeredAccounts.find(
+          (candidate) => candidate.email === normalizedIdentifier,
         );
         if (account) {
           const passwordHash = await hashLocalPassword(
@@ -205,7 +245,10 @@ export const createMockIdentityAdapter = (): IdentityAdapter => {
             account.passwordSalt,
           );
           if (passwordHash === account.passwordHash) {
-            principalId = toRegisteredPrincipalId(account.id);
+            principalId = toRegisteredPrincipalId(
+              credentials.portal === "consumer" ? "consumer" : "operator",
+              account.id,
+            );
           }
         }
       }
@@ -213,7 +256,7 @@ export const createMockIdentityAdapter = (): IdentityAdapter => {
       if (!principalId) {
         clearSession();
         window.localStorage.removeItem(PRINCIPAL_STORAGE_KEY);
-        throw new Error("이메일 또는 비밀번호가 올바르지 않습니다.");
+        throw new Error("이메일 또는 아이디와 비밀번호가 올바르지 않습니다.");
       }
 
       const session = openSession(principalId);
@@ -224,24 +267,26 @@ export const createMockIdentityAdapter = (): IdentityAdapter => {
     },
 
     async signUp(input) {
-      if (input.portal !== "consumer") {
-        throw new Error("현재 로컬 회원가입은 개인회원만 지원합니다.");
-      }
-
       const email = normalizeEmail(input.email);
       const name = input.name.trim();
       if (!name || input.password.length < 8) {
         throw new Error("이름과 8자 이상의 비밀번호를 확인해 주세요.");
       }
 
-      const accounts = readRegisteredConsumers();
+      const consumerAccounts = readRegisteredConsumers();
+      const operatorAccounts = readRegisteredOperators();
+      const accounts =
+        input.portal === "consumer" ? consumerAccounts : operatorAccounts;
       const emailExists =
         Object.values(DEMO_PRINCIPALS).some(
           (principal) => principal.email === email,
-        ) || accounts.some((account) => account.email === email);
+        ) ||
+        [...consumerAccounts, ...operatorAccounts].some(
+          (account) => account.email === email,
+        );
       if (emailExists) throw new Error("이미 가입된 이메일입니다.");
 
-      const id = `consumer-${createRandomId()}`;
+      const id = `${input.portal}-${createRandomId()}`;
       const passwordSalt = createRandomId();
       const account: StoredConsumerAccount = {
         id,
@@ -250,9 +295,13 @@ export const createMockIdentityAdapter = (): IdentityAdapter => {
         passwordSalt,
         passwordHash: await hashLocalPassword(input.password, passwordSalt),
       };
-      writeRegisteredConsumers([...accounts, account]);
+      if (input.portal === "consumer") {
+        writeRegisteredConsumers([...accounts, account]);
+      } else {
+        writeRegisteredOperators([...accounts, account]);
+      }
 
-      const principalId = toRegisteredPrincipalId(id);
+      const principalId = toRegisteredPrincipalId(input.portal, id);
       const session = openSession(principalId);
       if (!session) throw new Error("가입한 계정 정보를 불러오지 못했습니다.");
       window.localStorage.setItem(PRINCIPAL_STORAGE_KEY, principalId);

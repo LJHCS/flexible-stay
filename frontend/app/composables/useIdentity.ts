@@ -95,8 +95,11 @@ export const useIdentity = () => {
   };
 
   const signOut = async () => {
-    await resolveAdapter().signOut();
-    setSession(null);
+    try {
+      await resolveAdapter().signOut();
+    } finally {
+      setSession(null);
+    }
   };
 
   return {

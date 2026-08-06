@@ -2,13 +2,22 @@
 import { MOCK_IDENTITY_DEMO_ACCOUNTS } from "~/adapters/identity/mock-auth-config";
 import { opsRoutes } from "~/routes/ops-routes";
 import { resolveSafeRedirect } from "~/utils/safe-redirect";
+import type { SignInCredentials } from "~/types/identity";
 
 definePageMeta({ layout: false, middleware: ["safe-redirect"] });
 useHead({ title: "내부 운영 로그인 | Flexible Stay" });
 
 const route = useRoute();
+const config = useRuntimeConfig();
 const identity = useIdentity();
-const credentials = reactive({ ...MOCK_IDENTITY_DEMO_ACCOUNTS.ops });
+const isMockAuth = computed(
+  () => String(config.public.authMode).toLowerCase() !== "api",
+);
+const credentials = reactive<SignInCredentials>({
+  identifier: isMockAuth.value ? MOCK_IDENTITY_DEMO_ACCOUNTS.ops.email : "",
+  password: isMockAuth.value ? MOCK_IDENTITY_DEMO_ACCOUNTS.ops.password : "",
+  portal: "ops",
+});
 const accessError = ref("");
 const submit = async () => {
   accessError.value = "";
@@ -31,7 +40,7 @@ const submit = async () => {
     <form @submit.prevent="submit">
       <p>Flexible Stay Ops</p>
       <h1>내부 운영 로그인</h1>
-      <label>이메일<input v-model="credentials.email" type="email" required /></label>
+      <label>이메일 또는 아이디<input v-model="credentials.identifier" type="text" autocomplete="username" required /></label>
       <label>비밀번호<input v-model="credentials.password" type="password" required /></label>
       <p v-if="accessError || identity.error.value" class="error" role="alert">{{ accessError || identity.error.value }}</p>
       <button type="submit" :disabled="identity.isLoading.value">로그인</button>
