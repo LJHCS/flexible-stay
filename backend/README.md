@@ -82,6 +82,7 @@ NUXT_PUBLIC_ORGANIZATION_ID=<organization uuid>
 - `POST /api/v1/admin/organizations/{organization_id}/buildings`
 - `GET /api/v1/admin/organizations/{organization_id}/buildings`
 - `POST /api/v1/admin/organizations/{organization_id}/catalog/initial-setup`
+- `GET /api/v1/admin/organizations/{organization_id}/dashboard/overview`
 - `POST /api/v1/admin/organizations/{organization_id}/buildings/{building_id}/room-types`
 - `POST /api/v1/admin/organizations/{organization_id}/buildings/{building_id}/rooms`
 - `GET /api/v1/public/availability`

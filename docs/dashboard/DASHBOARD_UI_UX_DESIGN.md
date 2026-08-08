@@ -1134,7 +1134,7 @@ interface RoomCalendarItem {
 
 API 후보:
 
-- `GET /api/v1/workspaces/{workspace_id}/dashboard/overview?building_id=&as_of=`
+- `GET /api/v1/admin/organizations/{organization_id}/dashboard/overview?building_id=&as_of=`
 - `GET /api/v1/workspaces/{workspace_id}/room-operations/rooms?building_id=&date=&floor=&room_type=&status=&q=&sort=`
 - `GET /api/v1/workspaces/{workspace_id}/room-operations/calendar?building_id=&from=&to=&floor=&room_type=&status=&q=&sort=`
 - `GET /api/v1/workspaces/{workspace_id}/rooms/{room_id}/operations`
