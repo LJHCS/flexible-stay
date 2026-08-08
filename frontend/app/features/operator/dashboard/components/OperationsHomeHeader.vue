@@ -15,13 +15,23 @@ const emit = defineEmits<{
 
 const { workspaceSlug } = useOperatorWorkspaceRoute();
 
+const effectiveTimezone = computed(() => {
+  if (props.timezone === "mixed") return "UTC";
+  try {
+    new Intl.DateTimeFormat("ko-KR", { timeZone: props.timezone }).format();
+    return props.timezone;
+  } catch {
+    return undefined;
+  }
+});
+
 const dateLabel = computed(() =>
   new Intl.DateTimeFormat("ko-KR", {
     year: "numeric",
     month: "long",
     day: "numeric",
     weekday: "long",
-    timeZone: props.timezone,
+    timeZone: effectiveTimezone.value,
   }).format(new Date(props.snapshotAt)),
 );
 
@@ -30,7 +40,7 @@ const snapshotTimeLabel = computed(() =>
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
-    timeZone: props.timezone,
+    timeZone: effectiveTimezone.value,
   }).format(new Date(props.snapshotAt)),
 );
 </script>

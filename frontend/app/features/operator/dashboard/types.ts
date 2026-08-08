@@ -90,7 +90,7 @@ export type DashboardSection<T> =
   | { status: "error"; errorCode: string; message: string };
 
 export interface DashboardOverview {
-  buildingId: string;
+  buildingId: string | null;
   asOf: string;
   timezone: string;
   snapshotAt: string;

@@ -1,10 +1,7 @@
 <script setup lang="ts">
 import { Database, RotateCcw } from "@lucide/vue";
+import type { OperatorDashboardAdapter } from "~/adapters/operator/dashboard-adapter";
 import { useOperatorWorkspaceRoute } from "../../composables/useOperatorWorkspaceRoute";
-import {
-  dashboardHomeSource,
-} from "../mocks/dashboard-home.mock";
-import { createDashboardOverview } from "../mappers/dashboard-home.mapper";
 import type {
   DashboardMetric,
   DashboardOverview,
@@ -17,43 +14,146 @@ import OperationsMetricCard from "./OperationsMetricCard.vue";
 import RoomStateSummary from "./RoomStateSummary.vue";
 import TodayTaskPanel from "./TodayTaskPanel.vue";
 
+const route = useRoute();
+const config = useRuntimeConfig();
 const { workspaceSlug } = useOperatorWorkspaceRoute();
-const overview = ref<DashboardOverview>(
-  createDashboardOverview(dashboardHomeSource, workspaceSlug.value),
+const { $dashboardAdapter } = useNuxtApp() as unknown as {
+  $dashboardAdapter?: OperatorDashboardAdapter;
+};
+const isMockMode = String(config.public.dataMode) !== "api";
+const pendingSnapshotAt = useState(
+  "operator-dashboard-pending-snapshot-at",
+  () => new Date().toISOString(),
 );
+
+function toSingleQueryValue(value: unknown) {
+  const candidate = Array.isArray(value) ? value[0] : value;
+  return typeof candidate === "string" && candidate.trim()
+    ? candidate.trim()
+    : undefined;
+}
+
+const selectedBuildingId = computed(() =>
+  toSingleQueryValue(route.query.building_id),
+);
+const selectedAsOf = computed(() =>
+  toSingleQueryValue(route.query.as_of),
+);
+
+function dateInSeoul(value: string) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    timeZone: "Asia/Seoul",
+  }).formatToParts(new Date(value));
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function createPendingOverview(): DashboardOverview {
+  return {
+    buildingId: selectedBuildingId.value ?? null,
+    asOf: selectedAsOf.value ?? dateInSeoul(pendingSnapshotAt.value),
+    timezone: "Asia/Seoul",
+    snapshotAt: pendingSnapshotAt.value,
+    generatedAt: pendingSnapshotAt.value,
+    dataVersion: "pending",
+    sections: {
+      alerts: { status: "loading" },
+      todayTasks: { status: "loading" },
+      metrics: { status: "loading" },
+      confirmedInventory: { status: "loading" },
+      activity: { status: "loading" },
+      roomStateSummary: { status: "loading" },
+    },
+  };
+}
+
+function createErrorOverview(
+  current: DashboardOverview,
+  message: string,
+): DashboardOverview {
+  const errorSection = () => ({
+    status: "error" as const,
+    errorCode: "DASHBOARD_REQUEST_FAILED",
+    message,
+  });
+  return {
+    ...current,
+    sections: {
+      alerts: errorSection(),
+      todayTasks: errorSection(),
+      metrics: errorSection(),
+      confirmedInventory: errorSection(),
+      activity: errorSection(),
+      roomStateSummary: errorSection(),
+    },
+  };
+}
+
+function requestErrorMessage(error: unknown) {
+  if (error instanceof Error && error.message) return error.message;
+  return "대시보드 데이터를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.";
+}
+
+const overview = ref<DashboardOverview>(createPendingOverview());
 const isRefreshing = ref(false);
-let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+let requestSequence = 0;
 
 const metrics = computed<DashboardMetric[]>(() =>
   overview.value.sections.metrics.status === "ok"
     ? overview.value.sections.metrics.data
     : [],
 );
+const showDataNotice = computed(
+  () => overview.value.sections.metrics.status === "ok",
+);
+
+async function loadDashboard(showLoading: boolean) {
+  const sequence = ++requestSequence;
+  isRefreshing.value = true;
+  if (showLoading) overview.value = createPendingOverview();
+
+  try {
+    if (!$dashboardAdapter) {
+      throw new Error("대시보드 데이터 연결을 초기화하지 못했습니다.");
+    }
+    const nextOverview = await $dashboardAdapter.getOverview(
+      workspaceSlug.value,
+      {
+        buildingId: selectedBuildingId.value,
+        asOf: selectedAsOf.value,
+      },
+    );
+    if (sequence === requestSequence) overview.value = nextOverview;
+  } catch (error) {
+    if (sequence === requestSequence) {
+      overview.value = createErrorOverview(
+        overview.value,
+        requestErrorMessage(error),
+      );
+    }
+  } finally {
+    if (sequence === requestSequence) isRefreshing.value = false;
+  }
+}
 
 function refreshDashboard() {
   if (isRefreshing.value) return;
-  isRefreshing.value = true;
-  if (refreshTimer) clearTimeout(refreshTimer);
-
-  // API 연결 전에는 같은 원천으로 집계를 다시 실행해 계산·표시 경계를 검증한다.
-  refreshTimer = setTimeout(() => {
-    overview.value = createDashboardOverview(
-      dashboardHomeSource,
-      workspaceSlug.value,
-    );
-    isRefreshing.value = false;
-  }, 320);
+  void loadDashboard(false);
 }
 
-onBeforeUnmount(() => {
-  if (refreshTimer) clearTimeout(refreshTimer);
+onMounted(() => {
+  void loadDashboard(true);
 });
 
-watch(workspaceSlug, () => {
-  overview.value = createDashboardOverview(
-    dashboardHomeSource,
-    workspaceSlug.value,
-  );
+onBeforeUnmount(() => {
+  requestSequence += 1;
+});
+
+watch([workspaceSlug, selectedBuildingId, selectedAsOf], () => {
+  void loadDashboard(true);
 });
 </script>
 
@@ -119,10 +219,15 @@ watch(workspaceSlug, () => {
       </div>
     </div>
 
-    <footer class="area-notice mock-notice">
+    <footer
+      v-if="showDataNotice"
+      class="area-notice data-notice"
+      :data-source="isMockMode ? 'mock' : 'api'"
+    >
       <Database :size="15" aria-hidden="true" />
       <span>
-        개발용 Mock 스냅샷 · 기준일 {{ overview.asOf }} ·
+        {{ isMockMode ? "개발용 Mock 스냅샷" : "API 집계 스냅샷" }} ·
+        기준일 {{ overview.asOf }} ·
         {{ overview.timezone }} · {{ overview.dataVersion }}
       </span>
     </footer>
@@ -217,7 +322,7 @@ watch(workspaceSlug, () => {
   font-weight: 700;
 }
 
-.mock-notice {
+.data-notice {
   display: flex;
   min-height: 42px;
   align-items: center;
@@ -229,6 +334,10 @@ watch(workspaceSlug, () => {
   color: var(--admin-muted);
   font-size: 10px;
   text-align: center;
+}
+
+.data-notice[data-source="api"] {
+  border-style: solid;
 }
 
 .sr-only {

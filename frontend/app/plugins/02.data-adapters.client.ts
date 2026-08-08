@@ -4,6 +4,8 @@ import {
   ApiOperatorAdapter,
   type AuthTokenProvider,
 } from "~/adapters/operator/api-operator-adapter";
+import { ApiDashboardAdapter } from "~/adapters/operator/api-dashboard-adapter";
+import { mockDashboardAdapter } from "~/adapters/operator/mock-dashboard-adapter";
 import { mockOperatorAdapter } from "~/adapters/operator/mock-operator-adapter";
 import { mockOpsAdapter } from "~/adapters/ops/mock-ops-adapter";
 import type { IdentityAdapter, IdentityViewState } from "~/types/identity";
@@ -66,6 +68,15 @@ export default defineNuxtPlugin((nuxtApp) => {
               resolveOrganizationId,
             )
           : mockOperatorAdapter,
+      dashboardAdapter:
+        dataMode === "api"
+          ? new ApiDashboardAdapter(
+              apiBaseUrl,
+              organizationId,
+              authTokenProvider,
+              resolveOrganizationId,
+            )
+          : mockDashboardAdapter,
       opsAdapter: mockOpsAdapter,
     },
   };
