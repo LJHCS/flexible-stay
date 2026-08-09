@@ -13,14 +13,11 @@ import {
 import { useOperatorWorkspaceRoute } from "../../composables/useOperatorWorkspaceRoute";
 import { operatorRoutes } from "~/routes/operator-routes";
 import {
-  DEFAULT_ROOM_OPERATIONS_DATE,
-  ROOM_OPERATIONS_MOCK_AS_OF,
-  getRoomOperationsRooms,
-  isRoomSellableAtDate,
-  roomOperationsCalendarItems,
-  roomOperationsRooms,
+  formatRoomFloor,
+  getTodayInTimeZone,
   roomOperationsStatusOptions,
-} from "../mocks/room-operations.mock";
+  type OperatorRoomOperationsAdapter,
+} from "~/adapters/operator/room-operations-adapter";
 import type {
   RoomCalendarItem,
   RoomCalendarRange,
@@ -39,6 +36,10 @@ import RoomStatusBoard from "./RoomStatusBoard.vue";
 const route = useRoute();
 const router = useRouter();
 const { workspaceSlug } = useOperatorWorkspaceRoute();
+const { $roomOperationsAdapter } = useNuxtApp() as unknown as {
+  $roomOperationsAdapter?: OperatorRoomOperationsAdapter;
+};
+const defaultOperationsDate = getTodayInTimeZone();
 
 const statusOrder: RoomOperationalStatus[] = [
   "blocked",
@@ -51,10 +52,6 @@ const statusOrder: RoomOperationalStatus[] = [
   "available",
 ];
 const validStatuses = new Set<RoomOperationalStatus>(statusOrder);
-const validFloors = new Set(roomOperationsRooms.map((room) => room.floor));
-const validRoomTypeIds = new Set(
-  roomOperationsRooms.map((room) => room.roomTypeId),
-);
 const validSorts = new Set<RoomOperationsSort>([
   "room_number",
   "floor",
@@ -96,17 +93,18 @@ function parseStatuses(value: unknown) {
 function parseQuery(query: Record<string, unknown>): RoomOperationsQueryState {
   const rawView = firstQueryValue(query.view);
   const rawDate = firstQueryValue(query.date);
-  const rawFloor = Number(firstQueryValue(query.floor));
+  const rawBuildingId = firstQueryValue(query.building_id).trim().slice(0, 80);
+  const rawFloor = firstQueryValue(query.floor).trim().slice(0, 40);
   const rawRoomTypeId = firstQueryValue(query.room_type);
   const rawSort = firstQueryValue(query.sort) as RoomOperationsSort;
   const rawRange = firstQueryValue(query.range) as RoomCalendarRange;
 
   return {
     view: rawView === "calendar" ? "calendar" : "status",
-    date: isValidISODate(rawDate) ? rawDate : DEFAULT_ROOM_OPERATIONS_DATE,
-    floor:
-      Number.isInteger(rawFloor) && validFloors.has(rawFloor) ? rawFloor : null,
-    roomTypeId: validRoomTypeIds.has(rawRoomTypeId) ? rawRoomTypeId : "all",
+    date: isValidISODate(rawDate) ? rawDate : defaultOperationsDate,
+    buildingId: rawBuildingId,
+    floor: rawFloor || null,
+    roomTypeId: rawRoomTypeId || "all",
     statuses: parseStatuses(query.status),
     sellableOnly: firstQueryValue(query.sellable) === "true",
     query: firstQueryValue(query.q).trim().slice(0, 80),
@@ -121,7 +119,8 @@ function serializeQuery(state: RoomOperationsQueryState) {
     date: state.date,
   };
 
-  if (state.floor !== null) query.floor = String(state.floor);
+  if (state.buildingId) query.building_id = state.buildingId;
+  if (state.floor !== null) query.floor = state.floor;
   if (state.roomTypeId !== "all") query.room_type = state.roomTypeId;
   if (state.statuses.length) {
     query.status = [...new Set(state.statuses)]
@@ -153,6 +152,7 @@ const queryState = reactive<RoomOperationsQueryState>(
 );
 const activeView = toRef(queryState, "view");
 const selectedDate = toRef(queryState, "date");
+const selectedBuildingId = toRef(queryState, "buildingId");
 const selectedFloor = toRef(queryState, "floor");
 const selectedRoomTypeId = toRef(queryState, "roomTypeId");
 const selectedStatuses = toRef(queryState, "statuses");
@@ -167,7 +167,12 @@ const isDateAgendaOpen = ref(false);
 const previousTrigger = ref<HTMLElement | null>(null);
 const statusTab = ref<HTMLButtonElement | null>(null);
 const calendarTab = ref<HTMLButtonElement | null>(null);
+const sourceRooms = ref<RoomOperationsRoom[]>([]);
+const sourceCalendarItems = ref<RoomCalendarItem[]>([]);
+const loadState = ref<"loading" | "ready" | "error">("loading");
+const loadError = ref("");
 let replaceScheduled = false;
+let loadSequence = 0;
 
 async function syncRoute(mode: "push" | "replace") {
   const query = serializeQuery(queryState);
@@ -211,6 +216,7 @@ watch(
 watch(
   () => [
     queryState.date,
+    queryState.buildingId,
     queryState.floor,
     queryState.roomTypeId,
     queryState.statuses.join(","),
@@ -224,17 +230,73 @@ watch(
 
 onMounted(scheduleQueryReplace);
 
-const datedRooms = computed(() => getRoomOperationsRooms(selectedDate.value));
+function addDays(value: string, amount: number) {
+  const date = new Date(`${value}T12:00:00`);
+  date.setDate(date.getDate() + amount);
+  return toISODate(date);
+}
+
+async function loadOperations() {
+  const sequence = ++loadSequence;
+  loadState.value = "loading";
+  loadError.value = "";
+  try {
+    if (!$roomOperationsAdapter) {
+      throw new Error("객실 운영 데이터 연결을 초기화하지 못했습니다.");
+    }
+    const snapshot = await $roomOperationsAdapter.getOperations(
+      workspaceSlug.value,
+      {
+        selectedDate: selectedDate.value,
+        fromDate: addDays(selectedDate.value, -62),
+        toDate: addDays(selectedDate.value, 63),
+        buildingId: selectedBuildingId.value || undefined,
+      },
+    );
+    if (sequence !== loadSequence) return;
+    sourceRooms.value = [...snapshot.rooms];
+    sourceCalendarItems.value = [...snapshot.calendarItems];
+    if (selectedRoom.value) {
+      selectedRoom.value =
+        sourceRooms.value.find((room) => room.id === selectedRoom.value?.id) ??
+        null;
+    }
+    if (selectedCalendarItem.value) {
+      selectedCalendarItem.value =
+        sourceCalendarItems.value.find(
+          (item) => item.id === selectedCalendarItem.value?.id,
+        ) ?? null;
+    }
+    loadState.value = "ready";
+  } catch (error) {
+    if (sequence !== loadSequence) return;
+    sourceRooms.value = [];
+    sourceCalendarItems.value = [];
+    loadError.value =
+      error instanceof Error
+        ? error.message
+        : "객실 운영 데이터를 불러오지 못했습니다.";
+    loadState.value = "error";
+  }
+}
+
+watch([workspaceSlug, selectedDate, selectedBuildingId], () => {
+  if (import.meta.client) void loadOperations();
+});
+
+onMounted(() => void loadOperations());
+
+const datedRooms = computed(() => sourceRooms.value);
 
 const floors = computed(() =>
-  [...new Set(roomOperationsRooms.map((room) => room.floor))].sort(
-    (floorA, floorB) => floorB - floorA,
+  [...new Set(sourceRooms.value.map((room) => room.floor))].sort((floorA, floorB) =>
+    floorB.localeCompare(floorA, "ko", { numeric: true }),
   ),
 );
 
 const roomTypes = computed(() => {
   const roomTypeById = new Map(
-    roomOperationsRooms.map((room) => [
+    sourceRooms.value.map((room) => [
       room.roomTypeId,
       { id: room.roomTypeId, name: room.roomTypeName },
     ]),
@@ -266,13 +328,13 @@ const filteredRooms = computed(() => {
     }
     if (
       sellableOnly.value &&
-      !isRoomSellableAtDate(room.id, selectedDate.value)
+      !room.isSellable
     ) {
       return false;
     }
     if (
       normalizedSearchQuery &&
-      !`${room.roomNumber} ${room.roomTypeName}`
+      !`${room.buildingName} ${room.roomNumber} ${room.roomTypeName}`
         .toLocaleLowerCase("ko")
         .includes(normalizedSearchQuery)
     ) {
@@ -284,7 +346,7 @@ const filteredRooms = computed(() => {
   return [...rooms].sort((roomA, roomB) => {
     if (sortBy.value === "floor") {
       return (
-        roomB.floor - roomA.floor ||
+        roomB.floor.localeCompare(roomA.floor, "ko", { numeric: true }) ||
         roomA.roomNumber.localeCompare(roomB.roomNumber, "ko", { numeric: true })
       );
     }
@@ -302,14 +364,14 @@ const filteredRooms = computed(() => {
 
 const visibleCalendarItems = computed(() => {
   const visibleRoomIds = new Set(filteredRooms.value.map((room) => room.id));
-  return roomOperationsCalendarItems.filter((item) =>
+  return sourceCalendarItems.value.filter((item) =>
     visibleRoomIds.has(item.roomId),
   );
 });
 
 const visibleSellableRoomIds = computed(() =>
   filteredRooms.value
-    .filter((room) => isRoomSellableAtDate(room.id, selectedDate.value))
+    .filter((room) => room.isSellable)
     .map((room) => room.id),
 );
 
@@ -332,7 +394,6 @@ function formatFullDate(value: string) {
 }
 
 const selectedDateLabel = computed(() => formatFullDate(selectedDate.value));
-const mockAsOfLabel = formatFullDate(ROOM_OPERATIONS_MOCK_AS_OF);
 
 function moveDate(amount: number) {
   const date = new Date(`${selectedDate.value}T12:00:00`);
@@ -453,12 +514,12 @@ async function closeDateAgenda() {
   <div class="room-operations-page">
     <header class="page-header">
       <div class="page-heading">
-        <span class="page-kicker">진성빌딩 · 객실 운영</span>
+        <span class="page-kicker">객실 재고 · 운영 보드</span>
         <h1>객실 운영</h1>
         <p>날짜별 객실 상태를 확인하고 예약·현장 일정을 이어서 처리하세요.</p>
-        <span class="mock-badge">
+        <span class="data-badge">
           <Info :size="13" aria-hidden="true" />
-          Mock 데이터 기준일 {{ mockAsOfLabel }}
+          {{ selectedDateLabel }} · 예약과 판매 제한에서 계산
         </span>
       </div>
 
@@ -488,10 +549,10 @@ async function closeDateAgenda() {
           <button
             type="button"
             class="base-date-button"
-            :disabled="selectedDate === DEFAULT_ROOM_OPERATIONS_DATE"
-            @click="selectedDate = DEFAULT_ROOM_OPERATIONS_DATE"
+            :disabled="selectedDate === defaultOperationsDate"
+            @click="selectedDate = defaultOperationsDate"
           >
-            Mock 기준일
+            오늘
           </button>
         </div>
 
@@ -508,10 +569,15 @@ async function closeDateAgenda() {
     <section class="operations-section" aria-labelledby="operations-title">
       <header class="operations-header">
         <div>
-          <h2 id="operations-title">진성빌딩 객실</h2>
+          <h2 id="operations-title">
+            {{ selectedBuildingId ? "선택 숙소 객실" : "전체 숙소 객실" }}
+          </h2>
           <p aria-live="polite">
-            전체 {{ datedRooms.length }}실 중 {{ filteredRooms.length }}실이
-            표시됩니다.
+            <template v-if="loadState === 'loading'">객실 데이터를 불러오는 중입니다.</template>
+            <template v-else>
+              전체 {{ datedRooms.length }}실 중 {{ filteredRooms.length }}실이
+              표시됩니다.
+            </template>
           </p>
         </div>
 
@@ -576,7 +642,7 @@ async function closeDateAgenda() {
               :class="{ active: selectedFloor === floor }"
               @click="selectedFloor = floor"
             >
-              {{ floor }}층
+              {{ formatRoomFloor(floor) }}
             </button>
           </div>
 
@@ -624,7 +690,7 @@ async function closeDateAgenda() {
               v-model="searchQuery"
               type="search"
               maxlength="80"
-              placeholder="객실 번호 검색"
+              placeholder="숙소·객실 번호 검색"
             />
           </label>
 
@@ -645,7 +711,7 @@ async function closeDateAgenda() {
             type="button"
             @click="selectedFloor = null"
           >
-            {{ selectedFloor }}층 <X :size="12" aria-hidden="true" />
+            {{ formatRoomFloor(selectedFloor) }} <X :size="12" aria-hidden="true" />
           </button>
           <button
             v-if="selectedRoomTypeId !== 'all'"
@@ -690,8 +756,31 @@ async function closeDateAgenda() {
         </label>
       </div>
 
+      <section
+        v-if="loadState === 'loading'"
+        class="data-state"
+        aria-live="polite"
+      >
+        <span class="data-state__spinner" aria-hidden="true" />
+        <strong>객실 운영 데이터를 불러오고 있습니다.</strong>
+        <p>예약, HOLD, 판매 제한 일정을 선택 날짜에 맞춰 계산합니다.</p>
+      </section>
+
+      <section v-else-if="loadState === 'error'" class="data-state data-state--error" role="alert">
+        <strong>객실 운영 데이터를 불러오지 못했습니다.</strong>
+        <p>{{ loadError }}</p>
+        <button type="button" @click="loadOperations">다시 시도</button>
+      </section>
+
+      <section v-else-if="datedRooms.length === 0" class="data-state">
+        <DoorOpen :size="24" aria-hidden="true" />
+        <strong>등록된 객실이 없습니다.</strong>
+        <p>숙소 설정에서 객실 타입과 실제 객실 재고를 먼저 등록해 주세요.</p>
+        <NuxtLink :to="operatorRoutes.buildingNew(workspaceSlug)">숙소·객실 등록</NuxtLink>
+      </section>
+
       <div
-        v-if="activeView === 'status'"
+        v-else-if="activeView === 'status'"
         id="room-status-panel"
         role="tabpanel"
         aria-labelledby="room-status-tab"
@@ -733,10 +822,10 @@ async function closeDateAgenda() {
       </div>
     </section>
 
-    <footer class="mock-notice">
+    <footer class="data-notice">
       <Info :size="15" aria-hidden="true" />
-      객실 상태는 선택 날짜와 Mock 일정으로 다시 계산됩니다. 미래 예약은 시작일
-      전 객실의 현재 상태를 점유로 바꾸지 않습니다.
+      객실 상태는 저장값이 아니라 자산 상태, 판매 설정, 예약과 일정 블록을 조합한
+      화면 표시값입니다. 미래 예약은 시작일 전 객실을 점유 상태로 바꾸지 않습니다.
     </footer>
 
     <RoomDetailDrawer
@@ -798,7 +887,7 @@ async function closeDateAgenda() {
   font-size: 13px;
 }
 
-.mock-badge {
+.data-badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1173,7 +1262,7 @@ async function closeDateAgenda() {
   font-weight: 650;
 }
 
-.mock-notice {
+.data-notice {
   display: flex;
   align-items: flex-start;
   gap: 7px;
@@ -1181,9 +1270,69 @@ async function closeDateAgenda() {
   font-size: 10px;
 }
 
-.mock-notice svg {
+.data-notice svg {
   flex: 0 0 auto;
   margin-top: 1px;
+}
+
+.data-state {
+  display: grid;
+  min-height: 280px;
+  place-items: center;
+  align-content: center;
+  gap: 9px;
+  padding: 32px;
+  border: 1px dashed var(--admin-border-strong);
+  border-radius: var(--admin-radius-card);
+  color: var(--admin-muted);
+  background: var(--admin-canvas);
+  text-align: center;
+}
+
+.data-state strong {
+  color: var(--admin-ink);
+  font-size: 15px;
+}
+
+.data-state p {
+  max-width: 480px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.data-state button,
+.data-state a {
+  min-height: 40px;
+  margin-top: 5px;
+  padding: 0 14px;
+  border: 1px solid var(--admin-primary);
+  border-radius: var(--admin-radius-control);
+  color: #fff;
+  background: var(--admin-primary);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 38px;
+  text-decoration: none;
+}
+
+.data-state--error {
+  border-color: #dfb5aa;
+  background: #fff9f7;
+}
+
+.data-state__spinner {
+  width: 26px;
+  height: 26px;
+  border: 3px solid #d9e8e3;
+  border-top-color: var(--admin-primary);
+  border-radius: 50%;
+  animation: room-data-spin 0.8s linear infinite;
+}
+
+@keyframes room-data-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .sr-only {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatRoomFloor } from "~/adapters/operator/room-operations-adapter";
 import { CalendarDays, ChevronLeft, ChevronRight } from "@lucide/vue";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useOperatorWorkspaceRoute } from "../../composables/useOperatorWorkspaceRoute";
@@ -557,7 +558,7 @@ function barAriaLabel(bar: TimelineBar, room: RoomOperationsRoom) {
           >
             <div class="room-column timeline-room" role="rowheader">
               <strong>{{ row.room.roomNumber }}호</strong>
-              <span>{{ row.room.floor }}층 · {{ row.room.roomTypeName }}</span>
+              <span>{{ row.room.buildingName }} · {{ formatRoomFloor(row.room.floor) }} · {{ row.room.roomTypeName }}</span>
             </div>
 
             <div

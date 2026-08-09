@@ -12,14 +12,18 @@ from app.domains.catalog.repository import CatalogRepository
 from app.domains.catalog.schemas import (
     BuildingCreate,
     BuildingRead,
+    BuildingUpdate,
     InitialCatalogCreate,
     InitialCatalogRead,
     RatePlanCreate,
     RatePlanRead,
     RoomCreate,
     RoomRead,
+    RoomTypeDetailRead,
     RoomTypeCreate,
     RoomTypeRead,
+    RoomTypeUpdate,
+    RoomUpdate,
 )
 from app.domains.catalog.service import CatalogService
 
@@ -56,6 +60,35 @@ def list_buildings(
     workspace_access: WorkspaceAccessDep,
 ):
     return catalog_service.list_buildings(workspace_access.organization_id)
+
+
+@router.get(
+    "/admin/organizations/{organization_id}/buildings/{building_id}",
+    response_model=BuildingRead,
+)
+def get_building(
+    building_id: str,
+    catalog_service: CatalogServiceDep,
+    workspace_access: WorkspaceAccessDep,
+):
+    return catalog_service.get_building(workspace_access.organization_id, building_id)
+
+
+@router.patch(
+    "/admin/organizations/{organization_id}/buildings/{building_id}",
+    response_model=BuildingRead,
+)
+def update_building(
+    building_id: str,
+    payload: BuildingUpdate,
+    catalog_service: CatalogServiceDep,
+    workspace_access: WorkspaceManagementAccessDep,
+):
+    return catalog_service.update_building(
+        workspace_access.organization_id,
+        building_id,
+        payload,
+    )
 
 
 @router.post(
@@ -107,6 +140,42 @@ def list_room_types(
     )
 
 
+@router.get(
+    "/admin/organizations/{organization_id}/buildings/{building_id}/room-types/{room_type_id}",
+    response_model=RoomTypeDetailRead,
+)
+def get_room_type(
+    building_id: str,
+    room_type_id: str,
+    catalog_service: CatalogServiceDep,
+    workspace_access: WorkspaceAccessDep,
+):
+    return catalog_service.get_room_type_detail(
+        workspace_access.organization_id,
+        building_id,
+        room_type_id,
+    )
+
+
+@router.patch(
+    "/admin/organizations/{organization_id}/buildings/{building_id}/room-types/{room_type_id}",
+    response_model=RoomTypeDetailRead,
+)
+def update_room_type(
+    building_id: str,
+    room_type_id: str,
+    payload: RoomTypeUpdate,
+    catalog_service: CatalogServiceDep,
+    workspace_access: WorkspaceManagementAccessDep,
+):
+    return catalog_service.update_room_type(
+        workspace_access.organization_id,
+        building_id,
+        room_type_id,
+        payload,
+    )
+
+
 @router.post(
     "/admin/organizations/{organization_id}/room-types/{room_type_id}/rate-plans",
     response_model=RatePlanRead,
@@ -155,4 +224,40 @@ def list_rooms(
     return catalog_service.list_rooms(
         workspace_access.organization_id,
         building_id,
+    )
+
+
+@router.get(
+    "/admin/organizations/{organization_id}/buildings/{building_id}/rooms/{room_id}",
+    response_model=RoomRead,
+)
+def get_room(
+    building_id: str,
+    room_id: str,
+    catalog_service: CatalogServiceDep,
+    workspace_access: WorkspaceAccessDep,
+):
+    return catalog_service.get_room(
+        workspace_access.organization_id,
+        building_id,
+        room_id,
+    )
+
+
+@router.patch(
+    "/admin/organizations/{organization_id}/buildings/{building_id}/rooms/{room_id}",
+    response_model=RoomRead,
+)
+def update_room(
+    building_id: str,
+    room_id: str,
+    payload: RoomUpdate,
+    catalog_service: CatalogServiceDep,
+    workspace_access: WorkspaceManagementAccessDep,
+):
+    return catalog_service.update_room(
+        workspace_access.organization_id,
+        building_id,
+        room_id,
+        payload,
     )

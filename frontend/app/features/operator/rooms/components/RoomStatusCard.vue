@@ -45,7 +45,7 @@ const formatDateRange = (startDate: string, endDate: string) => {
     type="button"
     class="room-card"
     :data-status="room.status"
-    :aria-label="`${room.roomNumber}호 ${room.roomTypeName}, ${statusLabels[room.status]}, ${room.nextAction}, 상세 보기`"
+    :aria-label="`${room.buildingName} ${room.roomNumber}호 ${room.roomTypeName}, ${statusLabels[room.status]}, ${room.nextAction}, 상세 보기`"
     @click="emit('select', room)"
   >
     <span class="room-card__status-line" aria-hidden="true" />

@@ -25,16 +25,29 @@ export interface RoomReservationSummary {
   guestName: string;
   startDate: string;
   endDate: string;
-  status: "confirmed" | "checked_in" | "checking_out";
+  status:
+    | "requested"
+    | "confirmed"
+    | "checked_in"
+    | "checking_out"
+    | "checked_out"
+    | "cancelled"
+    | "no_show"
+    | "unknown";
 }
 
 export interface RoomOperationsRoom {
   id: string;
   buildingId: string;
+  buildingName: string;
   roomTypeId: string;
   roomNumber: string;
-  floor: number;
+  floor: string;
   roomTypeName: string;
+  timezone: string;
+  assetStatus: string;
+  salesEnabled: boolean;
+  isSellable: boolean;
   status: RoomOperationalStatus;
   currentReservation?: RoomReservationSummary;
   nextReservation?: RoomReservationSummary;
@@ -62,7 +75,8 @@ export interface RoomStatusOption {
 export interface RoomOperationsQueryState {
   view: RoomOperationsView;
   date: string;
-  floor: number | null;
+  buildingId: string;
+  floor: string | null;
   roomTypeId: string;
   statuses: RoomOperationalStatus[];
   sellableOnly: boolean;

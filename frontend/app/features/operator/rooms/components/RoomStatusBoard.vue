@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { RotateCcw } from "@lucide/vue";
+import { formatRoomFloor } from "~/adapters/operator/room-operations-adapter";
 import RoomStatusCard from "./RoomStatusCard.vue";
 import type { RoomOperationsRoom } from "../types";
 
@@ -13,27 +14,43 @@ const emit = defineEmits<{
 }>();
 
 const floorGroups = computed(() => {
-  const groups = new Map<number, RoomOperationsRoom[]>();
+  const groups = new Map<
+    string,
+    {
+      buildingId: string;
+      buildingName: string;
+      floor: string;
+      rooms: RoomOperationsRoom[];
+    }
+  >();
 
   props.rooms.forEach((room) => {
-    const floorRooms = groups.get(room.floor) ?? [];
-    floorRooms.push(room);
-    groups.set(room.floor, floorRooms);
+    const key = `${room.buildingId}:${room.floor}`;
+    const group = groups.get(key) ?? {
+      buildingId: room.buildingId,
+      buildingName: room.buildingName,
+      floor: room.floor,
+      rooms: [],
+    };
+    group.rooms.push(room);
+    groups.set(key, group);
   });
 
-  return [...groups.entries()]
-    .sort(([floorA], [floorB]) => floorB - floorA)
-    .map(([floor, rooms]) => ({
-      floor,
-      rooms,
-      occupied: rooms.filter((room) =>
+  return [...groups.values()]
+    .sort((groupA, groupB) =>
+      groupA.buildingName.localeCompare(groupB.buildingName, "ko") ||
+      groupB.floor.localeCompare(groupA.floor, "ko", { numeric: true }),
+    )
+    .map((group) => ({
+      ...group,
+      occupied: group.rooms.filter((room) =>
         ["occupied", "move_in", "move_out"].includes(room.status),
       ).length,
-      available: rooms.filter((room) => room.status === "available").length,
-      service: rooms.filter((room) =>
+      available: group.rooms.filter((room) => room.isSellable).length,
+      service: group.rooms.filter((room) =>
         ["maintenance", "blocked"].includes(room.status),
       ).length,
-      hold: rooms.filter((room) =>
+      hold: group.rooms.filter((room) =>
         ["active_hold", "reserved"].includes(room.status),
       ).length,
     }));
@@ -44,13 +61,15 @@ const floorGroups = computed(() => {
   <div v-if="floorGroups.length" class="room-board">
     <section
       v-for="group in floorGroups"
-      :key="group.floor"
+      :key="`${group.buildingId}:${group.floor}`"
       class="floor-section"
-      :aria-labelledby="`floor-${group.floor}`"
+      :aria-labelledby="`floor-${group.buildingId}-${group.floor}`"
     >
       <header class="floor-header">
         <div>
-          <h3 :id="`floor-${group.floor}`">{{ group.floor }}층</h3>
+          <h3 :id="`floor-${group.buildingId}-${group.floor}`">
+            {{ group.buildingName }} · {{ formatRoomFloor(group.floor) }}
+          </h3>
           <span>객실 {{ group.rooms.length }}실</span>
         </div>
         <dl>

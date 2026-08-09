@@ -2,7 +2,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class StayRuleCreate(BaseModel):
@@ -51,6 +51,28 @@ class BuildingRead(BuildingCreate):
     model_config = ConfigDict(from_attributes=True)
 
 
+class BuildingUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1)
+    address: str | None = Field(default=None, min_length=1)
+    timezone: str | None = Field(default=None, min_length=1)
+    overview: str | None = None
+    overview_image: str | None = None
+    neighborhood: str | None = None
+    location: dict[str, Any] | None = None
+    infra: list[dict[str, Any]] | None = None
+    spots: list[dict[str, Any]] | None = None
+    status: str | None = Field(default=None, min_length=1)
+    accommodation_policy: dict[str, Any] | None = None
+    precautions: str | None = None
+
+    @model_validator(mode="after")
+    def required_fields_cannot_be_null(self):
+        for field_name in ("name", "address", "timezone", "status"):
+            if field_name in self.model_fields_set and getattr(self, field_name) is None:
+                raise ValueError(f"{field_name} cannot be null")
+        return self
+
+
 class RoomTypeCreate(BaseModel):
     name: str
     capacity: int = Field(ge=1)
@@ -62,6 +84,25 @@ class RoomTypeCreate(BaseModel):
     floor_plan: dict[str, Any] | list[dict[str, Any]] | None = None
     room_info: dict[str, Any] | None = None
     rate_plan: RatePlanCreate | None = None
+
+
+class RoomTypeUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1)
+    capacity: int | None = Field(default=None, ge=1)
+    parking: str | None = None
+    direction: str | None = None
+    area: Decimal | None = Field(default=None, ge=0)
+    furniture: list[dict[str, Any]] | None = None
+    facility: list[dict[str, Any]] | None = None
+    floor_plan: dict[str, Any] | list[dict[str, Any]] | None = None
+    room_info: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def required_fields_cannot_be_null(self):
+        for field_name in ("name", "capacity"):
+            if field_name in self.model_fields_set and getattr(self, field_name) is None:
+                raise ValueError(f"{field_name} cannot be null")
+        return self
 
 
 class RoomTypeRead(BaseModel):
@@ -96,6 +137,10 @@ class RatePlanRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class RoomTypeDetailRead(RoomTypeRead):
+    rate_plans: list[RatePlanRead] = Field(default_factory=list)
+
+
 class RoomCreate(BaseModel):
     room_type_id: str
     room_number: str
@@ -103,6 +148,22 @@ class RoomCreate(BaseModel):
     status: str = "AVAILABLE"
     is_published: bool = True
     floor_information: dict[str, Any] | None = None
+
+
+class RoomUpdate(BaseModel):
+    room_type_id: str | None = Field(default=None, min_length=1)
+    room_number: str | None = Field(default=None, min_length=1)
+    floor: str | None = None
+    status: str | None = Field(default=None, min_length=1)
+    is_published: bool | None = None
+    floor_information: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def required_fields_cannot_be_null(self):
+        for field_name in ("room_type_id", "room_number", "status", "is_published"):
+            if field_name in self.model_fields_set and getattr(self, field_name) is None:
+                raise ValueError(f"{field_name} cannot be null")
+        return self
 
 
 class RoomRead(BaseModel):

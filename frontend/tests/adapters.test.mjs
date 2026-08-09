@@ -18,6 +18,9 @@ test("data access is isolated behind portal adapter contracts", () => {
     "app/adapters/operator/dashboard-adapter.ts",
     "app/adapters/operator/api-dashboard-adapter.ts",
     "app/adapters/operator/mock-dashboard-adapter.ts",
+    "app/adapters/operator/room-operations-adapter.ts",
+    "app/adapters/operator/api-room-operations-adapter.ts",
+    "app/adapters/operator/mock-room-operations-adapter.ts",
     "app/adapters/operator/api-operator-adapter.ts",
     "app/adapters/operator/mock-operator-adapter.ts",
     "app/adapters/ops/review-adapter.ts",
@@ -42,7 +45,17 @@ test("mock adapters satisfy the operations required by their contracts", () => {
   for (const method of [
     "listProperties",
     "getProperty",
+    "updateProperty",
     "createInitialInventory",
+    "listRoomTypes",
+    "getRoomType",
+    "createRoomType",
+    "updateRoomType",
+    "createRatePlan",
+    "listRooms",
+    "createRoom",
+    "getRoom",
+    "updateRoom",
     "listReservations",
     "getReservation",
     "createReservation",
@@ -52,6 +65,71 @@ test("mock adapters satisfy the operations required by their contracts", () => {
   }
   assert.match(dashboard, /async getOverview\(/);
   assert.match(ops, /listListingReviews/);
+});
+
+test("catalog screens use the real operator contract without mock fallbacks", () => {
+  const adapter = source("app/adapters/operator/api-operator-adapter.ts");
+  const buildings = source(
+    "app/features/operator/buildings/components/BuildingsView.vue",
+  );
+  const buildingDetail = source(
+    "app/pages/app/w/[workspaceSlug]/buildings/[buildingId].vue",
+  );
+  const roomTypeIndex = source(
+    "app/pages/app/w/[workspaceSlug]/room-types/index.vue",
+  );
+  const roomTypeNew = source(
+    "app/pages/app/w/[workspaceSlug]/room-types/new.vue",
+  );
+  const roomTypeBuilder = source(
+    "app/features/operator/room-types/components/RoomTypeBuilder.vue",
+  );
+
+  assert.match(adapter, /method\?: "GET" \| "POST" \| "PATCH"/);
+  assert.match(adapter, /async updateProperty\(/);
+  assert.match(adapter, /async getRoomType\(/);
+  assert.match(adapter, /async updateRoomType\(/);
+  assert.match(adapter, /async getRoom\(/);
+  assert.match(adapter, /async createRoom\(/);
+  assert.match(adapter, /async updateRoom\(/);
+  assert.match(adapter, /rate_plans\?: RatePlanApiResponse\[\]/);
+
+  for (const view of [
+    buildings,
+    buildingDetail,
+    roomTypeIndex,
+    roomTypeNew,
+    roomTypeBuilder,
+  ]) {
+    assert.doesNotMatch(view, /public-stays\.mock/);
+  }
+  assert.doesNotMatch(buildings, /fallbackProperties|샘플 데이터를 표시/);
+  assert.match(buildingDetail, /\$operatorAdapter\.updateProperty\(/);
+  assert.match(buildingDetail, /\$operatorAdapter\.createRoom\(/);
+  assert.doesNotMatch(roomTypeIndex, /room-standard-seongsu|navigateTo\(/);
+  assert.match(roomTypeIndex, /\$operatorAdapter\.listRoomTypes\(/);
+  assert.match(roomTypeNew, /\$operatorAdapter\.createRoomType\(/);
+  assert.match(roomTypeNew, /1박 기준가/);
+  assert.match(roomTypeBuilder, /\$operatorAdapter\.updateRoomType\(/);
+  assert.match(roomTypeBuilder, /\$operatorAdapter\.createRatePlan\(/);
+  assert.match(roomTypeBuilder, /객실 override 없음/);
+});
+
+test("room operations screens use the live room ledger adapter", () => {
+  const plugin = source("app/plugins/02.data-adapters.client.ts");
+  const operations = source(
+    "app/features/operator/rooms/components/RoomsView.vue",
+  );
+  const detail = source(
+    "app/pages/app/w/[workspaceSlug]/rooms/[roomId].vue",
+  );
+
+  assert.match(plugin, /roomOperationsAdapter:/);
+  assert.match(operations, /\$roomOperationsAdapter\.getOperations\(/);
+  assert.match(detail, /\$roomOperationsAdapter\.getOperations\(/);
+  assert.match(detail, /\$operatorAdapter\.updateRoom\(/);
+  assert.doesNotMatch(operations, /room-operations\.mock/);
+  assert.doesNotMatch(detail, /room-operations\.mock/);
 });
 
 test("operator API requests use bearer auth, refresh once, and resolve workspace ids", () => {

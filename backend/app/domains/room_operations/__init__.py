@@ -1,0 +1,1 @@
+"""Room operations read model."""

@@ -22,9 +22,14 @@ const reservation = computed(() => {
 });
 
 const statusLabels = {
+  requested: "예약 요청",
   confirmed: "예약 확정",
   checked_in: "거주 중",
   checking_out: "퇴실 예정",
+  checked_out: "퇴실 완료",
+  cancelled: "예약 취소",
+  no_show: "노쇼",
+  unknown: "상태 미확인",
 } as const;
 
 useHead(() => ({

@@ -60,6 +60,15 @@ class CatalogRepository:
             .where(RoomType.id == room_type_id, Building.organization_id == organization_id)
         )
 
+    def list_rate_plans(self, room_type_id: str) -> list[RatePlan]:
+        return list(
+            self.db.scalars(
+                select(RatePlan)
+                .where(RatePlan.room_type_id == room_type_id)
+                .order_by(RatePlan.created_at.desc(), RatePlan.id.asc())
+            )
+        )
+
     def add_rate_plan(self, room_type_id: str, payload: RatePlanCreate) -> RatePlan:
         rate_plan = RatePlan(
             room_type_id=room_type_id,
@@ -88,6 +97,22 @@ class CatalogRepository:
                 select(Room)
                 .where(Room.building_id == building_id)
                 .order_by(Room.room_number.asc())
+            )
+        )
+
+    def get_room(
+        self,
+        organization_id: str,
+        building_id: str,
+        room_id: str,
+    ) -> Room | None:
+        return self.db.scalar(
+            select(Room)
+            .join(Building, Building.id == Room.building_id)
+            .where(
+                Room.id == room_id,
+                Room.building_id == building_id,
+                Building.organization_id == organization_id,
             )
         )
 

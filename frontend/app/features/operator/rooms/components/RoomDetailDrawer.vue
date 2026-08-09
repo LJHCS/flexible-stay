@@ -9,6 +9,7 @@ import {
 } from "@lucide/vue";
 import { useOperatorWorkspaceRoute } from "../../composables/useOperatorWorkspaceRoute";
 import { operatorRoutes } from "~/routes/operator-routes";
+import { formatRoomFloor } from "~/adapters/operator/room-operations-adapter";
 import RoomStatusBadge from "./RoomStatusBadge.vue";
 import type {
   RoomCalendarItem,
@@ -215,7 +216,7 @@ onBeforeUnmount(() => {
       >
         <header class="drawer-header">
           <div>
-            <span>{{ room.floor }}층 · {{ room.roomTypeName }}</span>
+            <span>{{ room.buildingName }} · {{ formatRoomFloor(room.floor) }} · {{ room.roomTypeName }}</span>
             <h2 :id="`drawer-title-${room.id}`">{{ room.roomNumber }}호</h2>
           </div>
           <button
@@ -291,7 +292,7 @@ onBeforeUnmount(() => {
           <section class="drawer-section">
             <header>
               <History :size="17" aria-hidden="true" />
-              <h3>최근 활동</h3>
+              <h3>연결 일정</h3>
             </header>
             <ol class="activity-list">
               <li v-for="(activity, index) in room.activity" :key="activity">

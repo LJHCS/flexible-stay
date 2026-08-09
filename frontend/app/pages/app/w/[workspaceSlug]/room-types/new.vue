@@ -1,4 +1,20 @@
 <script setup lang="ts">
+import {
+  AlertCircle,
+  BedDouble,
+  CheckCircle2,
+  LoaderCircle,
+  RefreshCw,
+  Save,
+} from "@lucide/vue";
+import type {
+  OperatorJsonList,
+  OperatorJsonObject,
+  OperatorPropertyAdapter,
+  OperatorPropertySummary,
+  OperatorRoomType,
+  OperatorStructuredValue,
+} from "~/adapters/operator/property-adapter";
 import { useOperatorWorkspaceRoute } from "~/features/operator/composables/useOperatorWorkspaceRoute";
 import { operatorRoutes } from "~/routes/operator-routes";
 
@@ -9,80 +25,299 @@ definePageMeta({
 
 useHead({ title: "새 객실 타입 | Flexible Stay" });
 
+const route = useRoute();
 const { workspaceSlug } = useOperatorWorkspaceRoute();
+const { $operatorAdapter } = useNuxtApp() as unknown as {
+  $operatorAdapter?: OperatorPropertyAdapter;
+};
+
+const buildings = ref<OperatorPropertySummary[]>([]);
+const createdRoomType = ref<OperatorRoomType | null>(null);
+const isLoading = ref(true);
+const loadError = ref("");
+const isSaving = ref(false);
+const formError = ref("");
+
 const form = reactive({
   name: "",
-  buildingId: "building-jinsung",
+  buildingId:
+    typeof route.query.buildingId === "string" ? route.query.buildingId : "",
   capacity: 1,
   area: 18,
-  bath: "PRIVATE",
-  monthlyPrice: 0,
+  parking: "",
+  direction: "",
+  furnitureJson: "",
+  facilityJson: "",
+  floorPlanJson: "",
+  roomInfoJson: "",
+  createRatePlan: true,
+  ratePlanName: "기본 일 요금",
+  baseDailyRent: 0,
+  defaultDeposit: 0,
+  defaultCleaningFee: 0,
+  defaultCheckInTime: "15:00",
+  defaultCheckOutTime: "11:00",
+  ratePlanStatus: "ACTIVE",
+  validFrom: "",
+  validTo: "",
 });
-const submitted = ref(false);
 
-const submit = () => {
-  if (!form.name.trim() || form.capacity < 1 || form.area < 5 || form.monthlyPrice <= 0) return;
-  submitted.value = true;
-};
+const toErrorMessage = (error: unknown, fallback: string) =>
+  error instanceof Error && error.message ? error.message : fallback;
+
+function parseJsonList(label: string, value: string): OperatorJsonList | null {
+  if (!value.trim()) return null;
+  const parsed: unknown = JSON.parse(value);
+  if (!Array.isArray(parsed) || parsed.some((item) => !item || typeof item !== "object" || Array.isArray(item))) {
+    throw new Error(`${label}은 JSON 객체 배열 형식이어야 합니다.`);
+  }
+  return parsed as OperatorJsonList;
+}
+
+function parseJsonObject(label: string, value: string): OperatorJsonObject | null {
+  if (!value.trim()) return null;
+  const parsed: unknown = JSON.parse(value);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(`${label}은 JSON 객체 형식이어야 합니다.`);
+  }
+  return parsed as OperatorJsonObject;
+}
+
+function parseStructuredValue(value: string): OperatorStructuredValue | null {
+  if (!value.trim()) return null;
+  const parsed: unknown = JSON.parse(value);
+  if (!parsed || typeof parsed !== "object") {
+    throw new Error("평면도는 JSON 객체 또는 객체 배열 형식이어야 합니다.");
+  }
+  if (Array.isArray(parsed) && parsed.some((item) => !item || typeof item !== "object" || Array.isArray(item))) {
+    throw new Error("평면도 배열의 각 항목은 JSON 객체여야 합니다.");
+  }
+  return parsed as OperatorStructuredValue;
+}
+
+async function loadBuildings() {
+  isLoading.value = true;
+  loadError.value = "";
+  try {
+    if (!$operatorAdapter) throw new Error("데이터 어댑터를 불러오지 못했습니다.");
+    buildings.value = [
+      ...(await $operatorAdapter.listProperties(workspaceSlug.value)),
+    ];
+    if (!buildings.value.some((building) => building.id === form.buildingId)) {
+      form.buildingId = buildings.value[0]?.id ?? "";
+    }
+  } catch (error) {
+    buildings.value = [];
+    loadError.value = toErrorMessage(error, "지점 목록을 불러오지 못했습니다.");
+  } finally {
+    isLoading.value = false;
+  }
+}
+
+async function submit() {
+  formError.value = "";
+  if (!form.buildingId) {
+    formError.value = "소속 지점을 선택해 주세요.";
+    return;
+  }
+  if (!form.name.trim() || Number(form.capacity) < 1) {
+    formError.value = "객실 타입 이름과 최대 인원을 확인해 주세요.";
+    return;
+  }
+  if (form.createRatePlan && (!form.ratePlanName.trim() || Number(form.baseDailyRent) < 0)) {
+    formError.value = "요금제 이름과 1박 기준가를 확인해 주세요.";
+    return;
+  }
+  if (!$operatorAdapter) return;
+
+  isSaving.value = true;
+  try {
+    createdRoomType.value = await $operatorAdapter.createRoomType({
+      workspaceSlug: workspaceSlug.value,
+      buildingId: form.buildingId,
+      roomType: {
+        name: form.name.trim(),
+        capacity: Number(form.capacity),
+        parking: form.parking.trim() || null,
+        direction: form.direction.trim() || null,
+        area: form.area === null || form.area === undefined ? null : Number(form.area),
+        furniture: parseJsonList("가구", form.furnitureJson),
+        facility: parseJsonList("시설", form.facilityJson),
+        floorPlan: parseStructuredValue(form.floorPlanJson),
+        roomInfo: parseJsonObject("추가 객실 정보", form.roomInfoJson),
+      },
+      ratePlan: form.createRatePlan
+        ? {
+            name: form.ratePlanName.trim(),
+            baseDailyRent: Number(form.baseDailyRent),
+            defaultDeposit: Number(form.defaultDeposit),
+            defaultCleaningFee: Number(form.defaultCleaningFee),
+            defaultCheckInTime: form.defaultCheckInTime || null,
+            defaultCheckOutTime: form.defaultCheckOutTime || null,
+            status: form.ratePlanStatus,
+            validFrom: form.validFrom || null,
+            validTo: form.validTo || null,
+          }
+        : null,
+    });
+  } catch (error) {
+    formError.value = toErrorMessage(error, "객실 타입을 등록하지 못했습니다.");
+  } finally {
+    isSaving.value = false;
+  }
+}
+
+onMounted(loadBuildings);
+watch(workspaceSlug, loadBuildings);
 </script>
 
 <template>
   <div class="new-type-page">
-    <header>
-      <NuxtLink :to="operatorRoutes.roomTypes(workspaceSlug)">객실 타입 관리로 돌아가기</NuxtLink>
-      <p class="eyebrow">New room type</p>
-      <h1>새 객실 타입</h1>
-      <p>같은 구조와 가격 정책을 공유하는 객실의 기준 정보를 만듭니다.</p>
+    <header class="page-head">
+      <div>
+        <NuxtLink :to="operatorRoutes.roomTypes(workspaceSlug)">객실 타입 관리로 돌아가기</NuxtLink>
+        <p class="eyebrow">New room type</p>
+        <h1>새 객실 타입</h1>
+        <p>객실별 값이 아닌 판매 단위의 공통 구조, 시설, 기준 일 요금을 등록합니다.</p>
+      </div>
     </header>
 
-    <section v-if="submitted" class="success" role="status">
-      <div><strong>{{ form.name }} 타입을 준비했습니다.</strong><p>실제 생성 API 연결 전이라 새로고침하면 입력값이 초기화됩니다.</p></div>
-      <NuxtLink :to="operatorRoutes.roomTypes(workspaceSlug)">객실 타입 목록 보기</NuxtLink>
+    <section v-if="isLoading" class="state-panel" aria-live="polite">
+      <LoaderCircle class="spin" :size="20" aria-hidden="true" />
+      <div><strong>지점 목록을 불러오는 중입니다.</strong><span>객실 타입을 등록할 소속 지점을 확인하고 있습니다.</span></div>
     </section>
 
-    <form v-else @submit.prevent="submit">
-      <section>
-        <div class="section-title"><h2>기본 정보</h2><p>운영 화면과 고객 화면에서 사용할 이름과 소속 지점입니다.</p></div>
+    <section v-else-if="loadError" class="state-panel error-state" role="alert">
+      <AlertCircle :size="20" aria-hidden="true" />
+      <div><strong>지점 목록을 불러오지 못했습니다.</strong><span>{{ loadError }}</span></div>
+      <button type="button" @click="loadBuildings"><RefreshCw :size="14" aria-hidden="true" />다시 시도</button>
+    </section>
+
+    <section v-else-if="!buildings.length" class="empty-state">
+      <BedDouble :size="25" aria-hidden="true" />
+      <strong>먼저 지점을 등록해 주세요.</strong>
+      <p>객실 타입은 반드시 하나의 지점에 속합니다.</p>
+      <NuxtLink :to="operatorRoutes.buildingNew(workspaceSlug)">지점 초기 등록</NuxtLink>
+    </section>
+
+    <section v-else-if="createdRoomType" class="success" role="status">
+      <CheckCircle2 :size="22" aria-hidden="true" />
+      <div><strong>{{ createdRoomType.name }} 등록을 완료했습니다.</strong><p>객실 타입 공통 정보와 선택한 기준 일 요금이 저장되었습니다.</p></div>
+      <NuxtLink :to="{ path: operatorRoutes.roomType(workspaceSlug, createdRoomType.id), query: { buildingId: createdRoomType.buildingId } }">상세 보기</NuxtLink>
+    </section>
+
+    <form v-else class="type-form" @submit.prevent="submit">
+      <section class="form-card">
+        <div class="section-title"><p class="eyebrow">Sales product</p><h2>판매 상품 기본 정보</h2><span>실제 객실 번호나 층별 override는 이 화면에서 다루지 않습니다.</span></div>
         <div class="fields">
-          <label class="full"><span>객실 타입 이름</span><input v-model="form.name" required maxlength="40" placeholder="예: 스탠다드 스튜디오" /></label>
-          <label class="full"><span>소속 지점</span><select v-model="form.buildingId"><option value="building-jinsung">진성빌딩</option><option value="seongsu">플렉시블 스테이 성수</option></select></label>
+          <label class="full"><span>객실 타입 이름</span><input v-model="form.name" required maxlength="100" placeholder="예: 스탠다드 스튜디오" /></label>
+          <label class="full"><span>소속 지점</span><select v-model="form.buildingId" required><option v-for="building in buildings" :key="building.id" :value="building.id">{{ building.name }} · {{ building.region || building.address }}</option></select></label>
+          <label><span>최대 인원</span><input v-model.number="form.capacity" type="number" min="1" max="20" required /></label>
+          <label><span>전용 면적 (㎡)</span><input v-model.number="form.area" type="number" min="0" step="0.1" /></label>
+          <label><span>주차 안내</span><input v-model="form.parking" maxlength="240" placeholder="예: 사전 문의" /></label>
+          <label><span>방향</span><input v-model="form.direction" maxlength="120" placeholder="예: 남향" /></label>
         </div>
       </section>
-      <section>
-        <div class="section-title"><h2>공간과 가격</h2><p>객실별로 달라지지 않는 공통 기준입니다.</p></div>
-        <div class="fields">
-          <label><span>최대 인원</span><input v-model.number="form.capacity" type="number" min="1" max="10" /></label>
-          <label><span>전용 면적 (㎡)</span><input v-model.number="form.area" type="number" min="5" step="0.1" /></label>
-          <label><span>욕실</span><select v-model="form.bath"><option value="PRIVATE">전용 욕실</option><option value="SHARED">공용 욕실</option></select></label>
-          <label><span>월 이용료</span><input v-model.number="form.monthlyPrice" type="number" min="0" step="10000" /></label>
+
+      <section class="form-card">
+        <div class="section-title"><p class="eyebrow">Structure & facilities</p><h2>공통 구조와 시설</h2><span>계약의 구조화 필드를 그대로 보존하기 위해 JSON 객체 배열로 입력합니다.</span></div>
+        <div class="fields json-fields">
+          <label><span>가구</span><textarea v-model="form.furnitureJson" rows="7" spellcheck="false" placeholder='[{ "name": "퀸 침대" }, { "name": "책상" }]' /></label>
+          <label><span>시설</span><textarea v-model="form.facilityJson" rows="7" spellcheck="false" placeholder='[{ "name": "전용 욕실" }]' /></label>
+          <label><span>평면도</span><textarea v-model="form.floorPlanJson" rows="7" spellcheck="false" placeholder='{ "image_url": "https://..." }' /></label>
+          <label><span>추가 객실 정보</span><textarea v-model="form.roomInfoJson" rows="7" spellcheck="false" placeholder='{ "bath_type": "PRIVATE" }' /></label>
         </div>
       </section>
-      <div class="actions"><NuxtLink :to="operatorRoutes.roomTypes(workspaceSlug)">취소</NuxtLink><button type="submit">객실 타입 준비</button></div>
+
+      <section class="form-card rate-card">
+        <div class="section-title"><p class="eyebrow">Rate plan</p><h2>초기 요금제</h2><span>날짜별 견적 계산에 사용하는 1박 기준가입니다.</span></div>
+        <label class="toggle"><input v-model="form.createRatePlan" type="checkbox" /><span>객실 타입과 함께 초기 요금제 생성</span></label>
+        <div v-if="form.createRatePlan" class="fields">
+          <label class="full"><span>요금제 이름</span><input v-model="form.ratePlanName" required maxlength="100" /></label>
+          <label><span>1박 기준가</span><div class="money"><input v-model.number="form.baseDailyRent" type="number" min="0" step="1000" required /><span>원</span></div></label>
+          <label><span>기본 보증금</span><div class="money"><input v-model.number="form.defaultDeposit" type="number" min="0" step="10000" /><span>원</span></div></label>
+          <label><span>기본 청소비</span><div class="money"><input v-model.number="form.defaultCleaningFee" type="number" min="0" step="10000" /><span>원</span></div></label>
+          <label><span>상태</span><select v-model="form.ratePlanStatus"><option value="ACTIVE">운영 중</option><option value="DRAFT">작성 중</option><option value="PAUSED">중지</option></select></label>
+          <label><span>기본 체크인</span><input v-model="form.defaultCheckInTime" type="time" /></label>
+          <label><span>기본 체크아웃</span><input v-model="form.defaultCheckOutTime" type="time" /></label>
+          <label><span>적용 시작일</span><input v-model="form.validFrom" type="date" /></label>
+          <label><span>적용 종료일</span><input v-model="form.validTo" type="date" /></label>
+        </div>
+      </section>
+
+      <p v-if="formError" class="form-error" role="alert"><AlertCircle :size="16" aria-hidden="true" />{{ formError }}</p>
+      <footer class="actions"><NuxtLink :to="operatorRoutes.roomTypes(workspaceSlug)">취소</NuxtLink><button type="submit" :disabled="isSaving"><Save :size="15" aria-hidden="true" />{{ isSaving ? "등록 중" : "객실 타입 등록" }}</button></footer>
     </form>
   </div>
 </template>
 
 <style scoped>
-.new-type-page { display: grid; gap: 22px; max-width: 900px; }
-header a { color: #176b5b; font-size: 10px; font-weight: 800; text-decoration: none; }
-.eyebrow { margin: 10px 0 7px; color: #176b5b; font-size: 10px; font-weight: 850; letter-spacing: .13em; text-transform: uppercase; }
-h1 { margin: 0; font-size: clamp(28px, 3.4vw, 40px); letter-spacing: -.05em; }
-header > p:last-child { margin: 8px 0 0; color: #71807b; font-size: 11px; }
-form { overflow: hidden; border: 1px solid #dde5e2; border-radius: 16px; background: #fff; }
-form section { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 24px; padding: 24px; border-bottom: 1px solid #e8eeec; }
-.section-title h2 { margin: 0; font-size: 16px; }
-.section-title p { margin: 6px 0 0; color: #75827e; font-size: 10px; line-height: 1.6; }
-.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
-label { display: grid; gap: 7px; }
+.new-type-page,
+.type-form { display: grid; gap: 18px; max-width: 980px; color: var(--admin-charcoal); }
+.page-head a { color: var(--admin-primary); font-size: 11px; font-weight: 750; text-decoration: none; }
+.eyebrow { margin: 9px 0 6px; color: var(--admin-primary); font-size: 10px; font-weight: 800; text-transform: uppercase; }
+h1,
+h2,
+p { margin: 0; }
+h1 { color: var(--admin-ink); font-size: 32px; font-weight: 720; }
+.page-head p:last-child { margin-top: 7px; color: var(--admin-muted); font-size: 12px; }
+.state-panel,
+.success { display: flex; min-height: 110px; align-items: center; gap: 12px; padding: 20px; border: 1px solid var(--admin-border); border-radius: var(--admin-radius-card); color: var(--admin-primary); background: var(--admin-canvas); }
+.state-panel div,
+.success div { display: grid; flex: 1; gap: 4px; }
+.state-panel strong,
+.success strong { color: var(--admin-ink); }
+.state-panel span,
+.success p { color: var(--admin-muted); font-size: 11px; }
+.state-panel button,
+.success a,
+.empty-state a,
+.actions a,
+.actions button { display: inline-flex; min-height: 40px; box-sizing: border-box; align-items: center; justify-content: center; gap: 7px; padding: 0 14px; border: 1px solid var(--admin-border); border-radius: var(--admin-radius-control); color: var(--admin-charcoal); background: var(--admin-canvas); font: inherit; font-size: 11px; font-weight: 750; text-decoration: none; cursor: pointer; }
+.error-state { border-color: #e9c9c2; color: #a33d32; background: #fff8f6; }
+.spin { animation: spin .9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.success { border-color: #b9d7cb; background: #eef7f3; }
+.success a,
+.empty-state a,
+.actions button { border-color: var(--admin-primary); color: #fff; background: var(--admin-primary); }
+.empty-state { display: grid; justify-items: start; gap: 9px; padding: 28px; border: 1px dashed var(--admin-border-strong); border-radius: var(--admin-radius-card); color: var(--admin-primary); background: var(--admin-canvas); }
+.empty-state strong { color: var(--admin-ink); }
+.empty-state p { color: var(--admin-muted); font-size: 11px; }
+.form-card { display: grid; gap: 18px; padding: 20px; border: 1px solid var(--admin-border); border-radius: var(--admin-radius-card); background: var(--admin-canvas); }
+.section-title h2 { color: var(--admin-ink); font-size: 18px; }
+.section-title > span { display: block; margin-top: 5px; color: var(--admin-muted); font-size: 10px; }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+label { display: grid; min-width: 0; gap: 7px; }
 label.full { grid-column: 1 / -1; }
-label span { font-size: 10px; font-weight: 800; }
-input, select { width: 100%; min-height: 41px; box-sizing: border-box; padding: 0 11px; border: 1px solid #d4dfdb; border-radius: 9px; background: #fff; font: inherit; font-size: 11px; }
-.actions { display: flex; justify-content: flex-end; gap: 9px; padding: 18px 24px; }
-.actions a, .actions button, .success a { display: grid; min-height: 40px; box-sizing: border-box; padding: 0 14px; place-items: center; border: 1px solid #d4dfdb; border-radius: 9px; background: #fff; color: #64716c; font: inherit; font-size: 10px; font-weight: 800; text-decoration: none; }
-.actions button, .success a { border-color: #176b5b; background: #176b5b; color: #fff; cursor: pointer; }
-.success { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 22px; border: 1px solid #b9ddcf; border-radius: 15px; background: #edf8f4; }
-.success strong { color: #176b5b; }
-.success p { margin: 5px 0 0; color: #687771; font-size: 10px; }
-@media (max-width: 700px) { form section { grid-template-columns: 1fr; } .fields { grid-template-columns: 1fr; } label.full { grid-column: auto; } .success { align-items: flex-start; flex-direction: column; } }
+label > span { color: var(--admin-charcoal); font-size: 11px; font-weight: 750; }
+input,
+select,
+textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--admin-border); border-radius: var(--admin-radius-control); outline: 0; color: var(--admin-ink); background: #fff; font: inherit; font-size: 12px; }
+input,
+select { min-height: 42px; padding: 0 11px; }
+textarea { resize: vertical; padding: 11px; line-height: 1.55; }
+.json-fields textarea { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; }
+input:focus,
+select:focus,
+textarea:focus { border-color: var(--admin-primary); box-shadow: 0 0 0 3px rgb(23 107 91 / 10%); }
+.toggle { display: flex; align-items: center; gap: 8px; padding: 12px; border-radius: var(--admin-radius-control); background: var(--admin-surface-soft); }
+.toggle input { width: 17px; min-height: 17px; accent-color: var(--admin-primary); }
+.money { position: relative; }
+.money input { padding-right: 38px; }
+.money span { position: absolute; top: 50%; right: 11px; color: var(--admin-muted); font-size: 10px; transform: translateY(-50%); }
+.form-error { display: flex; align-items: center; gap: 7px; padding: 12px; border: 1px solid #e9c9c2; border-radius: var(--admin-radius-control); color: #a33d32; background: #fff8f6; font-size: 11px; }
+.actions { display: flex; justify-content: flex-end; gap: 8px; padding: 14px; border: 1px solid var(--admin-border); border-radius: var(--admin-radius-card); background: var(--admin-canvas); }
+.actions button:disabled { cursor: wait; opacity: .6; }
+@media (max-width: 700px) {
+  .fields { grid-template-columns: 1fr; }
+  label.full { grid-column: auto; }
+  .state-panel,
+  .success { align-items: flex-start; flex-direction: column; }
+  .state-panel button,
+  .success a,
+  .actions a,
+  .actions button { width: 100%; }
+  .actions { flex-direction: column-reverse; }
+}
 </style>
-

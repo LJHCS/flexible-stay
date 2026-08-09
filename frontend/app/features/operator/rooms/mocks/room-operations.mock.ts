@@ -9,6 +9,16 @@ import type {
 export const ROOM_OPERATIONS_MOCK_AS_OF = "2026-07-30";
 export const DEFAULT_ROOM_OPERATIONS_DATE = ROOM_OPERATIONS_MOCK_AS_OF;
 
+type MockRoomOperationsRoom = Omit<
+  RoomOperationsRoom,
+  | "floor"
+  | "buildingName"
+  | "timezone"
+  | "assetStatus"
+  | "salesEnabled"
+  | "isSellable"
+> & { floor: number };
+
 export const roomOperationsStatusOptions: RoomStatusOption[] = [
   { value: "available", label: "판매 가능" },
   { value: "active_hold", label: "활성 HOLD" },
@@ -20,11 +30,11 @@ export const roomOperationsStatusOptions: RoomStatusOption[] = [
   { value: "blocked", label: "판매 중지" },
 ];
 
-export const roomOperationsRooms: RoomOperationsRoom[] = [
+export const roomOperationsRooms: MockRoomOperationsRoom[] = [
   {
     id: "room-401",
     buildingId: "building-jinsung",
-    roomTypeId: "room-standard",
+    roomTypeId: "room-type-standard",
     roomNumber: "401",
     floor: 4,
     roomTypeName: "스탠다드",
@@ -42,7 +52,7 @@ export const roomOperationsRooms: RoomOperationsRoom[] = [
   {
     id: "room-402",
     buildingId: "building-jinsung",
-    roomTypeId: "room-standard",
+    roomTypeId: "room-type-standard",
     roomNumber: "402",
     floor: 4,
     roomTypeName: "스탠다드",
@@ -355,14 +365,14 @@ function formatShortDate(value: string) {
   return `${Number(month)}월 ${Number(day)}일`;
 }
 
-function roomReservations(room: RoomOperationsRoom) {
+function roomReservations(room: MockRoomOperationsRoom) {
   return [room.currentReservation, room.nextReservation].filter(
     (reservation): reservation is RoomReservationSummary => Boolean(reservation),
   );
 }
 
 function representativeStatus(
-  room: RoomOperationsRoom,
+  room: MockRoomOperationsRoom,
   date: string,
   items: RoomCalendarItem[],
 ): RoomOperationalStatus {
@@ -408,7 +418,7 @@ function representativeStatus(
 }
 
 function actionForDate(
-  room: RoomOperationsRoom,
+  room: MockRoomOperationsRoom,
   date: string,
   status: RoomOperationalStatus,
   items: RoomCalendarItem[],
@@ -449,7 +459,7 @@ function actionForDate(
   return "즉시 판매 가능";
 }
 
-export function getRoomOperationsRooms(date: string): RoomOperationsRoom[] {
+export function getRoomOperationsRooms(date: string): MockRoomOperationsRoom[] {
   return roomOperationsRooms.map((room) => {
     const reservations = roomReservations(room);
     const currentReservation = reservations.find(

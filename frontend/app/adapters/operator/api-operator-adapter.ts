@@ -2,8 +2,24 @@ import type { OperatorReservationAdapter } from "./reservation-adapter";
 import type {
   CreateInitialInventoryInput,
   CreateInitialInventoryResult,
+  CreateOperatorRoomInput,
+  CreateOperatorRatePlanInput,
+  CreateOperatorRoomTypeInput,
+  OperatorJsonList,
+  OperatorJsonObject,
   OperatorPropertyAdapter,
+  OperatorPropertyDetail,
+  OperatorPropertyStatus,
   OperatorPropertySummary,
+  OperatorRatePlan,
+  OperatorRatePlanDraft,
+  OperatorRoom,
+  OperatorRoomType,
+  OperatorRoomTypeDraft,
+  OperatorStructuredValue,
+  UpdateOperatorPropertyInput,
+  UpdateOperatorRoomInput,
+  UpdateOperatorRoomTypeInput,
 } from "./property-adapter";
 import type {
   CreateOperatorReservationInput,
@@ -18,7 +34,7 @@ export type AuthTokenProvider = {
 };
 
 type OperatorApiRequestOptions = {
-  method?: "GET" | "POST";
+  method?: "GET" | "POST" | "PATCH";
   body?: Record<string, unknown>;
   query?: Record<string, string | number | boolean | undefined>;
 };
@@ -33,17 +49,68 @@ const getResponseStatus = (error: unknown) => {
   return candidate.response?.status ?? candidate.statusCode ?? candidate.status;
 };
 
-export type OrganizationIdProvider = (
-  workspaceSlug: string,
-) => string | null;
+const hasOwn = <Key extends string>(value: object, key: Key) =>
+  Object.prototype.hasOwnProperty.call(value, key);
+
+const toJsonObject = (value: unknown): OperatorJsonObject | null =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? (value as OperatorJsonObject)
+    : null;
+
+const toJsonList = (value: unknown): OperatorJsonList | null =>
+  Array.isArray(value) ? (value as OperatorJsonList) : null;
+
+const toStructuredValue = (value: unknown): OperatorStructuredValue | null =>
+  Array.isArray(value)
+    ? (value as OperatorJsonList)
+    : toJsonObject(value);
+
+export type OrganizationIdProvider = (workspaceSlug: string) => string | null;
 
 type BuildingApiResponse = {
   id: string;
+  organization_id: string;
   name: string;
-  neighborhood?: string | null;
-  location?: { region?: string } | null;
   address: string;
+  timezone: string;
+  overview: string | null;
+  overview_image: string | null;
+  neighborhood: string | null;
+  location: Record<string, unknown> | null;
+  infra: Array<Record<string, unknown>> | null;
+  spots: Array<Record<string, unknown>> | null;
   status: string;
+  accommodation_policy: Record<string, unknown> | null;
+  precautions: string | null;
+};
+
+type RatePlanApiResponse = {
+  id: string;
+  room_type_id: string;
+  name: string;
+  base_daily_rent: string | number;
+  default_deposit: string | number;
+  default_cleaning_fee: string | number;
+  default_check_in_time: string | null;
+  default_check_out_time: string | null;
+  status: string;
+  valid_from: string | null;
+  valid_to: string | null;
+};
+
+type RoomTypeApiResponse = {
+  id: string;
+  building_id: string;
+  name: string;
+  capacity: number;
+  parking: string | null;
+  direction: string | null;
+  area: string | number | null;
+  furniture: Array<Record<string, unknown>> | null;
+  facility: Array<Record<string, unknown>> | null;
+  floor_plan: Record<string, unknown> | Array<Record<string, unknown>> | null;
+  room_info: Record<string, unknown> | null;
+  rate_plans?: RatePlanApiResponse[];
 };
 
 type RoomApiResponse = {
@@ -54,11 +121,13 @@ type RoomApiResponse = {
   floor: string | null;
   status: string;
   is_published: boolean;
+  floor_information?: Record<string, unknown> | null;
+  timezone?: string;
 };
 
 type InitialInventoryApiResponse = {
   building: BuildingApiResponse;
-  room_types: Array<{ id: string; name: string }>;
+  room_types: RoomTypeApiResponse[];
   rooms: RoomApiResponse[];
   room_count: number;
 };
@@ -120,7 +189,9 @@ export class ApiOperatorAdapter
     }
   }
 
-  async listProperties(workspaceSlug: string): Promise<readonly OperatorPropertySummary[]> {
+  async listProperties(
+    workspaceSlug: string,
+  ): Promise<readonly OperatorPropertySummary[]> {
     const organizationId = this.resolveOrganizationId(workspaceSlug);
     const buildings = await this.request<BuildingApiResponse[]>(
       `/admin/organizations/${organizationId}/buildings`,
@@ -128,7 +199,7 @@ export class ApiOperatorAdapter
     return Promise.all(
       buildings.map(async (building) => {
         const rooms = await this.request<RoomApiResponse[]>(
-          `/admin/organizations/${organizationId}/buildings/${building.id}/rooms`,
+          `/admin/organizations/${organizationId}/buildings/${encodeURIComponent(building.id)}/rooms`,
         );
         return this.toPropertySummary(workspaceSlug, building, rooms.length);
       }),
@@ -138,16 +209,42 @@ export class ApiOperatorAdapter
   async getProperty(
     workspaceSlug: string,
     propertyId: string,
-  ): Promise<OperatorPropertySummary | null> {
-    const properties = await this.listProperties(workspaceSlug);
-    return properties.find((property) => property.id === propertyId) ?? null;
+  ): Promise<OperatorPropertyDetail | null> {
+    const organizationId = this.resolveOrganizationId(workspaceSlug);
+    const encodedPropertyId = encodeURIComponent(propertyId);
+    try {
+      const building = await this.request<BuildingApiResponse>(
+        `/admin/organizations/${organizationId}/buildings/${encodedPropertyId}`,
+      );
+      const rooms = await this.request<RoomApiResponse[]>(
+        `/admin/organizations/${organizationId}/buildings/${encodedPropertyId}/rooms`,
+      );
+      return this.toPropertyDetail(workspaceSlug, building, rooms.length);
+    } catch (error) {
+      if (getResponseStatus(error) === 404) return null;
+      throw error;
+    }
+  }
+
+  async updateProperty(
+    input: UpdateOperatorPropertyInput,
+  ): Promise<OperatorPropertyDetail> {
+    const organizationId = this.resolveOrganizationId(input.workspaceSlug);
+    const propertyId = encodeURIComponent(input.propertyId);
+    const building = await this.request<BuildingApiResponse>(
+      `/admin/organizations/${organizationId}/buildings/${propertyId}`,
+      { method: "PATCH", body: this.toBuildingPatch(input.patch) },
+    );
+    const rooms = await this.request<RoomApiResponse[]>(
+      `/admin/organizations/${organizationId}/buildings/${propertyId}/rooms`,
+    );
+    return this.toPropertyDetail(input.workspaceSlug, building, rooms.length);
   }
 
   async createInitialInventory(
     input: CreateInitialInventoryInput,
   ): Promise<CreateInitialInventoryResult> {
     const organizationId = this.resolveOrganizationId(input.workspaceSlug);
-
     const response = await this.request<InitialInventoryApiResponse>(
       `/admin/organizations/${organizationId}/catalog/initial-setup`,
       {
@@ -170,13 +267,17 @@ export class ApiOperatorAdapter
             },
             rate_plan:
               roomType.baseDailyRent && roomType.baseDailyRent > 0
-                ? {
+                ? this.toRatePlanBody({
                     name: "Default",
-                    base_daily_rent: roomType.baseDailyRent,
-                    default_deposit: 0,
-                    default_cleaning_fee: 0,
+                    baseDailyRent: roomType.baseDailyRent,
+                    defaultDeposit: 0,
+                    defaultCleaningFee: 0,
+                    defaultCheckInTime: null,
+                    defaultCheckOutTime: null,
                     status: "ACTIVE",
-                  }
+                    validFrom: null,
+                    validTo: null,
+                  })
                 : null,
             rooms: roomType.rooms.map((room) => ({
               room_number: room.roomNumber,
@@ -200,15 +301,142 @@ export class ApiOperatorAdapter
     };
   }
 
+  async listRoomTypes(
+    workspaceSlug: string,
+    buildingId: string,
+  ): Promise<readonly OperatorRoomType[]> {
+    const organizationId = this.resolveOrganizationId(workspaceSlug);
+    const response = await this.request<RoomTypeApiResponse[]>(
+      `/admin/organizations/${organizationId}/buildings/${encodeURIComponent(buildingId)}/room-types`,
+    );
+    return response.map((roomType) => this.toRoomType(roomType));
+  }
+
+  async getRoomType(
+    workspaceSlug: string,
+    buildingId: string,
+    roomTypeId: string,
+  ): Promise<OperatorRoomType | null> {
+    const organizationId = this.resolveOrganizationId(workspaceSlug);
+    try {
+      const response = await this.request<RoomTypeApiResponse>(
+        `/admin/organizations/${organizationId}/buildings/${encodeURIComponent(buildingId)}/room-types/${encodeURIComponent(roomTypeId)}`,
+      );
+      return this.toRoomType(response);
+    } catch (error) {
+      if (getResponseStatus(error) === 404) return null;
+      throw error;
+    }
+  }
+
+  async createRoomType(
+    input: CreateOperatorRoomTypeInput,
+  ): Promise<OperatorRoomType> {
+    const organizationId = this.resolveOrganizationId(input.workspaceSlug);
+    const buildingId = encodeURIComponent(input.buildingId);
+    const response = await this.request<RoomTypeApiResponse>(
+      `/admin/organizations/${organizationId}/buildings/${buildingId}/room-types`,
+      {
+        method: "POST",
+        body: {
+          ...this.toRoomTypeBody(input.roomType),
+          rate_plan: input.ratePlan
+            ? this.toRatePlanBody(input.ratePlan)
+            : null,
+        },
+      },
+    );
+    return (
+      (await this.getRoomType(input.workspaceSlug, input.buildingId, response.id)) ??
+      this.toRoomType(response)
+    );
+  }
+
+  async updateRoomType(
+    input: UpdateOperatorRoomTypeInput,
+  ): Promise<OperatorRoomType> {
+    const organizationId = this.resolveOrganizationId(input.workspaceSlug);
+    const response = await this.request<RoomTypeApiResponse>(
+      `/admin/organizations/${organizationId}/buildings/${encodeURIComponent(input.buildingId)}/room-types/${encodeURIComponent(input.roomTypeId)}`,
+      { method: "PATCH", body: this.toRoomTypePatch(input.patch) },
+    );
+    return this.toRoomType(response);
+  }
+
+  async createRatePlan(
+    input: CreateOperatorRatePlanInput,
+  ): Promise<OperatorRatePlan> {
+    const organizationId = this.resolveOrganizationId(input.workspaceSlug);
+    const response = await this.request<RatePlanApiResponse>(
+      `/admin/organizations/${organizationId}/room-types/${encodeURIComponent(input.roomTypeId)}/rate-plans`,
+      { method: "POST", body: this.toRatePlanBody(input.ratePlan) },
+    );
+    return this.toRatePlan(response);
+  }
+
+  async listRooms(
+    workspaceSlug: string,
+    buildingId: string,
+  ): Promise<readonly OperatorRoom[]> {
+    const organizationId = this.resolveOrganizationId(workspaceSlug);
+    const response = await this.request<RoomApiResponse[]>(
+      `/admin/organizations/${organizationId}/buildings/${encodeURIComponent(buildingId)}/rooms`,
+    );
+    return response.map((room) => this.toRoom(room));
+  }
+
+  async createRoom(input: CreateOperatorRoomInput): Promise<OperatorRoom> {
+    const organizationId = this.resolveOrganizationId(input.workspaceSlug);
+    const response = await this.request<RoomApiResponse>(
+      `/admin/organizations/${organizationId}/buildings/${encodeURIComponent(input.buildingId)}/rooms`,
+      {
+        method: "POST",
+        body: {
+          room_type_id: input.room.roomTypeId,
+          room_number: input.room.roomNumber,
+          floor: input.room.floor,
+          status: input.room.status,
+          is_published: input.room.isPublished,
+          floor_information: input.room.floorInformation,
+        },
+      },
+    );
+    return this.toRoom(response);
+  }
+
+  async getRoom(
+    workspaceSlug: string,
+    buildingId: string,
+    roomId: string,
+  ): Promise<OperatorRoom | null> {
+    const organizationId = this.resolveOrganizationId(workspaceSlug);
+    try {
+      const response = await this.request<RoomApiResponse>(
+        `/admin/organizations/${organizationId}/buildings/${encodeURIComponent(buildingId)}/rooms/${encodeURIComponent(roomId)}`,
+      );
+      return this.toRoom(response);
+    } catch (error) {
+      if (getResponseStatus(error) === 404) return null;
+      throw error;
+    }
+  }
+
+  async updateRoom(input: UpdateOperatorRoomInput): Promise<OperatorRoom> {
+    const organizationId = this.resolveOrganizationId(input.workspaceSlug);
+    const response = await this.request<RoomApiResponse>(
+      `/admin/organizations/${organizationId}/buildings/${encodeURIComponent(input.buildingId)}/rooms/${encodeURIComponent(input.roomId)}`,
+      { method: "PATCH", body: this.toRoomPatch(input.patch) },
+    );
+    return this.toRoom(response);
+  }
+
   async listReservations(
     workspaceSlug: string,
   ): Promise<readonly OperatorReservationSummary[]> {
     const organizationId = this.resolveOrganizationId(workspaceSlug);
     const reservations = await this.request<ReservationRequestApiResponse[]>(
       `/admin/organizations/${organizationId}/reservation-requests`,
-      {
-        query: { reservation_status: "" },
-      },
+      { query: { reservation_status: "" } },
     );
     return reservations.map((reservation) =>
       this.toReservationSummary(workspaceSlug, reservation),
@@ -239,11 +467,8 @@ export class ApiOperatorAdapter
   ): Promise<OperatorReservationSummary> {
     const organizationId = this.resolveOrganizationId(workspaceSlug);
     const reservation = await this.request<ReservationRequestApiResponse>(
-      `/admin/organizations/${organizationId}/reservations/${reservationId}/approve`,
-      {
-        method: "POST",
-        body: {},
-      },
+      `/admin/organizations/${organizationId}/reservations/${encodeURIComponent(reservationId)}/approve`,
+      { method: "POST", body: {} },
     );
     return this.toReservationSummary(workspaceSlug, reservation);
   }
@@ -263,7 +488,7 @@ export class ApiOperatorAdapter
     };
   }
 
-  private toPropertyStatus(status: string): OperatorPropertySummary["status"] {
+  private toPropertyStatus(status: string): OperatorPropertyStatus {
     if (status === "ACTIVE" || status === "DRAFT" || status === "PAUSED") {
       return status;
     }
@@ -275,14 +500,164 @@ export class ApiOperatorAdapter
     building: BuildingApiResponse,
     roomCount: number,
   ): OperatorPropertySummary {
+    const location = toJsonObject(building.location);
     return {
       id: building.id,
       workspaceSlug,
       name: building.name,
-      region: building.neighborhood ?? building.location?.region ?? "",
+      region:
+        building.neighborhood ??
+        (typeof location?.region === "string" ? location.region : ""),
       address: building.address,
       roomCount,
       status: this.toPropertyStatus(building.status),
     };
+  }
+
+  private toPropertyDetail(
+    workspaceSlug: string,
+    building: BuildingApiResponse,
+    roomCount: number,
+  ): OperatorPropertyDetail {
+    return {
+      ...this.toPropertySummary(workspaceSlug, building, roomCount),
+      timezone: building.timezone || "Asia/Seoul",
+      overview: building.overview ?? "",
+      overviewImage: building.overview_image ?? "",
+      neighborhood: building.neighborhood ?? "",
+      location: toJsonObject(building.location),
+      infra: toJsonList(building.infra),
+      spots: toJsonList(building.spots),
+      accommodationPolicy: toJsonObject(building.accommodation_policy),
+      precautions: building.precautions ?? "",
+    };
+  }
+
+  private toRatePlan(ratePlan: RatePlanApiResponse): OperatorRatePlan {
+    return {
+      id: ratePlan.id,
+      roomTypeId: ratePlan.room_type_id,
+      name: ratePlan.name,
+      baseDailyRent: Number(ratePlan.base_daily_rent),
+      defaultDeposit: Number(ratePlan.default_deposit),
+      defaultCleaningFee: Number(ratePlan.default_cleaning_fee),
+      defaultCheckInTime: ratePlan.default_check_in_time,
+      defaultCheckOutTime: ratePlan.default_check_out_time,
+      status: ratePlan.status,
+      validFrom: ratePlan.valid_from,
+      validTo: ratePlan.valid_to,
+    };
+  }
+
+  private toRoomType(roomType: RoomTypeApiResponse): OperatorRoomType {
+    return {
+      id: roomType.id,
+      buildingId: roomType.building_id,
+      name: roomType.name,
+      capacity: roomType.capacity,
+      parking: roomType.parking ?? "",
+      direction: roomType.direction ?? "",
+      area: roomType.area === null ? null : Number(roomType.area),
+      furniture: toJsonList(roomType.furniture),
+      facility: toJsonList(roomType.facility),
+      floorPlan: toStructuredValue(roomType.floor_plan),
+      roomInfo: toJsonObject(roomType.room_info),
+      ratePlans: (roomType.rate_plans ?? []).map((ratePlan) =>
+        this.toRatePlan(ratePlan),
+      ),
+    };
+  }
+
+  private toRoom(room: RoomApiResponse): OperatorRoom {
+    return {
+      id: room.id,
+      buildingId: room.building_id,
+      roomTypeId: room.room_type_id,
+      roomNumber: room.room_number,
+      floor: room.floor ?? "",
+      status: room.status,
+      isPublished: room.is_published,
+      floorInformation: toJsonObject(room.floor_information),
+    };
+  }
+
+  private toBuildingPatch(
+    patch: UpdateOperatorPropertyInput["patch"],
+  ): Record<string, unknown> {
+    const body: Record<string, unknown> = {};
+    if (hasOwn(patch, "name")) body.name = patch.name;
+    if (hasOwn(patch, "address")) body.address = patch.address;
+    if (hasOwn(patch, "timezone")) body.timezone = patch.timezone;
+    if (hasOwn(patch, "overview")) body.overview = patch.overview;
+    if (hasOwn(patch, "overviewImage")) body.overview_image = patch.overviewImage;
+    if (hasOwn(patch, "neighborhood")) body.neighborhood = patch.neighborhood;
+    if (hasOwn(patch, "location")) body.location = patch.location;
+    if (hasOwn(patch, "infra")) body.infra = patch.infra;
+    if (hasOwn(patch, "spots")) body.spots = patch.spots;
+    if (hasOwn(patch, "status")) body.status = patch.status;
+    if (hasOwn(patch, "accommodationPolicy")) {
+      body.accommodation_policy = patch.accommodationPolicy;
+    }
+    if (hasOwn(patch, "precautions")) body.precautions = patch.precautions;
+    return body;
+  }
+
+  private toRoomTypeBody(roomType: OperatorRoomTypeDraft): Record<string, unknown> {
+    return {
+      name: roomType.name,
+      capacity: roomType.capacity,
+      parking: roomType.parking,
+      direction: roomType.direction,
+      area: roomType.area,
+      furniture: roomType.furniture,
+      facility: roomType.facility,
+      floor_plan: roomType.floorPlan,
+      room_info: roomType.roomInfo,
+    };
+  }
+
+  private toRoomTypePatch(
+    patch: UpdateOperatorRoomTypeInput["patch"],
+  ): Record<string, unknown> {
+    const body: Record<string, unknown> = {};
+    if (hasOwn(patch, "name")) body.name = patch.name;
+    if (hasOwn(patch, "capacity")) body.capacity = patch.capacity;
+    if (hasOwn(patch, "parking")) body.parking = patch.parking;
+    if (hasOwn(patch, "direction")) body.direction = patch.direction;
+    if (hasOwn(patch, "area")) body.area = patch.area;
+    if (hasOwn(patch, "furniture")) body.furniture = patch.furniture;
+    if (hasOwn(patch, "facility")) body.facility = patch.facility;
+    if (hasOwn(patch, "floorPlan")) body.floor_plan = patch.floorPlan;
+    if (hasOwn(patch, "roomInfo")) body.room_info = patch.roomInfo;
+    return body;
+  }
+
+  private toRatePlanBody(ratePlan: OperatorRatePlanDraft): Record<string, unknown> {
+    return {
+      name: ratePlan.name,
+      base_daily_rent: ratePlan.baseDailyRent,
+      default_deposit: ratePlan.defaultDeposit,
+      default_cleaning_fee: ratePlan.defaultCleaningFee,
+      default_check_in_time: ratePlan.defaultCheckInTime,
+      default_check_out_time: ratePlan.defaultCheckOutTime,
+      status: ratePlan.status,
+      valid_from: ratePlan.validFrom,
+      valid_to: ratePlan.validTo,
+    };
+  }
+
+  private toRoomPatch(
+    patch: UpdateOperatorRoomInput["patch"],
+  ): Record<string, unknown> {
+    const body: Record<string, unknown> = {};
+    if (hasOwn(patch, "roomTypeId")) body.room_type_id = patch.roomTypeId;
+    if (hasOwn(patch, "roomNumber")) body.room_number = patch.roomNumber;
+    if (hasOwn(patch, "floor")) body.floor = patch.floor;
+    if (hasOwn(patch, "status")) body.status = patch.status;
+    if (hasOwn(patch, "isPublished")) body.is_published = patch.isPublished;
+    if (hasOwn(patch, "floorInformation")) {
+      body.floor_information = patch.floorInformation;
+    }
+    return body;
   }
 }

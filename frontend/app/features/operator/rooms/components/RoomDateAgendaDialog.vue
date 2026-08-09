@@ -13,6 +13,7 @@ import {
 } from "@lucide/vue";
 import { useOperatorWorkspaceRoute } from "../../composables/useOperatorWorkspaceRoute";
 import { operatorRoutes } from "~/routes/operator-routes";
+import { formatRoomFloor } from "~/adapters/operator/room-operations-adapter";
 import type { Component } from "vue";
 import type {
   RoomCalendarItem,
@@ -362,7 +363,7 @@ onBeforeUnmount(() => {
                   <strong>{{ entry.title }}</strong>
                   <small>
                     <DoorOpen :size="13" aria-hidden="true" />
-                    {{ entry.room.floor }}층 {{ entry.room.roomNumber }}호 ·
+                    {{ entry.room.buildingName }} · {{ formatRoomFloor(entry.room.floor) }} {{ entry.room.roomNumber }}호 ·
                     {{ entry.room.roomTypeName }}
                     <span aria-hidden="true">·</span>
                     {{ entry.dateLabel }}

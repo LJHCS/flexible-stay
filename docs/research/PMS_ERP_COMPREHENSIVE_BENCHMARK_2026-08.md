@@ -4,6 +4,7 @@
 > 대상: `Flexible Stay` 운영자 SaaS (`/app/**`)  
 > 조사 범위: 해외 상용 PMS 12개, 한국 PMS·CMS·운영 솔루션 14개 범주, 코리빙·장기체류 인접 제품 5개, 오픈소스 PMS 11개 및 제외 후보 4개 이상  
 > 근거 우선순위: 공식 제품 문서·도움말·법령·공개 저장소 > 공식 브로셔·앱스토어 > 보도자료. 공급사 주장과 독립적으로 확인된 사실은 구분한다.
+> 첫 제품 운영모델: [1~3명 운영팀을 위한 코리빙 PMS 제품 청사진](./COLIVING_1_TO_3_ADMIN_PMS_BLUEPRINT_2026-08.md)
 
 ---
 
@@ -11,33 +12,33 @@
 
 ### 제품 정의
 
-Flexible Stay가 가져가야 할 제품 정의는 **호텔 PMS를 중심으로 장기체류 계약·정기청구를 결합하고, 회계 ERP에는 검증된 전표를 넘기는 운영·정산 플랫폼**이다.
+Flexible Stay의 첫 제품 정의는 **여러 코리빙 지점·객실·입주자를 1~3명의 관리자가 한 공유 업무함에서 함께 관리하는 코리빙 운영 PMS**다. 호텔 PMS의 예약·재고·객실 원장을 재사용하되 제품의 기본 workflow는 `예약 문의 → 계약 → 입주 → 월 청구·요청 → 갱신/퇴실 → 보증금 정산 → 객실 회전`에 맞춘다.
 
 ```text
-예약·재고·객실·Stay·Folio를 책임지는 PMS 원장
+예약·공간재고·입주·객실 배정을 책임지는 PMS 원장
     +
-계약·보증금·월 청구·갱신을 책임지는 Flexible Stay 확장
+계약·보증금·월 청구·입주자 요청·갱신을 책임지는 코리빙 운영 코어
     +
-채널매니저·PG/VAN·키오스크·도어락·ERP와의 통합 계층
+필요한 결제·메시지·외주작업·ERP와의 통합 계층
 ```
 
 초기부터 인사·급여·구매·재고·AP/AR·총계정원장까지 직접 만들지 않는다면 제품을 “완전한 ERP”라고 부르는 것은 피한다. 국내에서 실제 ERP 범위를 공개한 WINGS·ROONET·DAOL-PRO는 PMS 외에 구매, 원가, 인사, 자동분개, 부서 손익까지 포함한다. 현재 Flexible Stay의 현실적인 포지션은 **PMS 운영·청구·정산 플랫폼 + ERP 연동**이다.
 
 ### 현재 3개 운영 메뉴에 대한 판정
 
-현재 `운영 홈 / 예약 관리 / 객실 운영` 3축은 MVP의 첫 정보구조로 적절하다. 다만 기능을 한 화면에 계속 쌓으면 안 된다.
+현재 `운영 홈 / 예약 관리 / 객실 운영` 3축은 MVP의 첫 정보구조로 적절하다. 다만 대형 호텔의 부서별 메뉴를 복제하지 않고 소수 관리자가 모든 일을 이어서 처리할 수 있도록 설계한다.
 
-- `운영 홈`: 숫자 전시가 아니라 오늘 처리할 예외와 업무의 command center
-- `예약 관리`: 목록뿐 아니라 가용성 검색, 예약 생성, 배정, 변경, 체크인·아웃, 취소·노쇼, 결제·문서까지 이어지는 업무 흐름
-- `객실 운영`: 예약 달력과 물리 객실 상태를 보여주되 하우스키핑·판매중지·고장 상태를 서로 다른 축으로 관리
-- 실제 기능이 준비되는 순서대로 `작업`, `고객·계약`, `요금·채널`, `청구·정산`, `리포트`를 독립 모듈로 승격
+- `운영 홈`: `전체 / 내 업무 / 미배정`을 전환하는 공유 업무함이자 오늘의 command center
+- `예약 관리`: 예약 요청부터 계약·보증금·객실 준비·입주·갱신·퇴실까지 이어지는 `예약·입주` workflow
+- `객실 운영`: 현재 입주자, 공실일, 다음 입주, 퇴실예정, 청소·수리 readiness를 함께 보는 `객실·시설` workflow
+- 계약·청구가 실제 동작하기 전에는 상세 탭에서 시작하고, 안정되면 `입주자·계약`, `청구·수납`으로 승격
 
 ### 가장 중요한 설계 결정 8개
 
 1. `Room.status` 하나에 예약·재실·청소·판매중지·고장을 모두 넣지 않는다.
 2. 예약, 실제 Stay, 날짜별 객실 배정, Folio, Payment, Contract를 분리한다.
-3. 운영 홈의 모든 숫자와 경고는 필터가 적용된 실제 처리 화면으로 deep link한다.
-4. 객실 재고의 기준 단위는 단순 객실 수가 아니라 `날짜 × 판매 단위(room-night)`다. 국내 대실을 지원하면 시간 단위 구간과 청소 버퍼도 추가한다.
+3. 운영 홈의 모든 숫자와 경고는 담당자·기한이 있는 실제 업무로 이어지고, 필터가 적용된 처리 화면으로 deep link한다.
+4. 객실 재고는 계약 기간 동안 점유되는 공간으로 관리하고, 셰어하우스에는 선택적 `Bed/Space` 단위를 지원한다.
 5. 요금·세금·취소정책은 예약 당시 버전을 snapshot으로 보존한다.
 6. 채널·결제 webhook은 idempotency, inbox/outbox, retry, dead-letter, reconciliation을 기본으로 설계한다.
 7. PMS Folio/Payment subledger와 ERP 총계정원장을 분리하고 승인된 journal/export로 연결한다.
@@ -47,10 +48,10 @@ Flexible Stay가 가져가야 할 제품 정의는 **호텔 PMS를 중심으로 
 
 | 우선순위 | 목표 | 출시 기준 |
 |---|---|---|
-| P0 | 예약·객실 운영의 신뢰 가능한 단일 원장 | 수기예약부터 체크아웃까지 실제 API, 상태 전이·중복방지·감사로그, 실데이터 객실 보드 |
-| P1 | 현장운영 + Flexible Stay 핵심 | 하우스키핑/유지보수, 고객·입주자, 계약·전자서명, 보증금·정기청구·미수 |
-| P2 | 판매·정산 자동화 | 요금 캘린더/제약, 채널 연동, Folio·결제·환불·대사, ERP 전표 export, 핵심 리포트 |
-| P3 | 규모화 | 멀티프로퍼티 본사 홈, RMS, owner 정산, 예방정비, 구매/원가, 고급 BI |
+| P0 | 1~3명의 공동운영 코어 | 실제 예약→기본 계약·보증금/월 청구 원장→입주/퇴실, 공간 중복방지, 공유 업무함·감사로그, 실데이터 객실 보드 |
+| P1 | 코리빙 자동화·현장운영 | 전자서명, 반복청구·일할계산·연체 자동화, 청소·수리·turnover, 입주자 메시지 |
+| P2 | 자동화·외부 연결 | PG/계좌 대사, 직접예약, 필요한 채널만 연동, ERP 전표 export, 외주작업 mobile view |
+| P3 | 호텔·대형운영 확장 | 전체 OTA channel manager, 단체/법인, Night Audit, RMS, owner 정산, 구매/원가·고급 BI |
 
 ---
 
@@ -350,6 +351,8 @@ PoC 전 다음을 모두 통과해야 한다.
 
 ### 역할별 기본 랜딩
 
+첫 배포의 기본 역할은 `Owner/Admin`, `Operator`, `Field Worker`, `Viewer/Accountant` 정도로 얇게 유지한다. 관리자 1~3명은 대부분 `Operator`로 같은 공유 업무함을 사용하고, 아래 호텔식 전문 역할 분리는 숙소 규모가 커질 때의 확장 참고다.
+
 | 역할 | 첫 화면에서 우선할 것 | 감출 것 |
 |---|---|---|
 | 프런트 | 도착·출발·재실, 배정, 객실 준비, 결제/문서 예외, 검색·체크인 | 구매/원가·고급 BI |
@@ -375,6 +378,8 @@ PoC 전 다음을 모두 통과해야 한다.
 ---
 
 ## 6. 운영 홈 상세 설계
+
+첫 코리빙 배포에서는 이 절의 호텔형 예외를 모두 구현하지 않는다. [1~3명 운영팀 청사진](./COLIVING_1_TO_3_ADMIN_PMS_BLUEPRINT_2026-08.md)의 `전체 / 내 업무 / 미배정`, 계약·청구·객실 readiness, 입주·퇴실 queue를 우선하고 Revenue·Night Audit·전체 channel health는 후순위로 둔다.
 
 ### 운영 홈의 목적
 
@@ -1026,7 +1031,15 @@ flowchart LR
 
 ## 12. 구현 로드맵
 
-### P0 — 현재 MVP를 진짜 운영 코어로 만들기
+### P0 — 1~3명이 함께 운영하는 코리빙 코어 만들기
+
+#### 0. 공유 운영과 코리빙 lifecycle
+
+- `전체 / 내 업무 / 미배정 / 기한초과 / 차단됨` shared queue
+- 모든 업무에 property, 대상, 담당자, due, status, comment, attachment, audit
+- reservation→기본 contract→deposit/monthly charge→move-in→move-out E2E
+- 현재 입주자, 공실일, 다음 입주, 계약 만료, 청구 잔액을 한 context로 연결
+- 한 관리자가 쉬어도 다른 관리자가 activity와 handover를 보고 이어서 처리
 
 #### 1. 상태와 schema 고정
 
@@ -1048,13 +1061,14 @@ flowchart LR
 - operator availability/quote/create POST
 - reservation GET detail, list search/filter/page
 - amend dates/guests/rate/services, assign/move/upgrade
-- cancel/no-show/check-in/out/extend/early departure
-- group/multi-room의 최소 구조를 schema에 열어두기
+- cancel/check-in 또는 move-in, check-out 또는 move-out, extend, room move
+- contract period/status, deposit, monthly charge/due date의 최소 원장
+- optional bed/space inventory를 schema에 열어두기
 - frontend create/detail/list를 real adapter로 전환
 
 완료 기준:
 
-- 새 workspace에서 초기 객실 등록→수기예약→승인→체크인→객실이동→결제기록→체크아웃 E2E
+- 새 workspace에서 지점/객실 등록→수기예약→기본 계약→보증금/월 청구→입주→수리업무→퇴실/보증금 정산 E2E
 - API 성공 빈 배열에는 명시적 empty state, Mock은 demo mode에서만
 - 모든 mutation에 audit/correlation/idempotency
 
@@ -1068,11 +1082,11 @@ flowchart LR
 #### 4. 운영 홈 안정화
 
 - business date/timezone/snapshot contract
-- current conflict/arrival/departure/room summary의 실제 목록 연결
+- 예약·입주·퇴실·계약·청구·객실 readiness와 shared queue의 실제 목록 연결
 - section별 부분 실패와 stale 상태
 - 글로벌 검색 최소 버전
 
-### P1 — 현장운영과 장기체류 차별화
+### P1 — 코리빙 자동화와 현장운영 완결
 
 #### 하우스키핑/유지보수/작업 센터
 
@@ -1086,11 +1100,11 @@ flowchart LR
 #### 고객·계약·청구
 
 - guest/resident search/profile/merge/consent/history
-- contract template/version/e-signature/renewal/termination
-- deposit ledger, recurring charge, proration, invoice, AR aging
+- contract template/version/e-signature/renewal/termination 자동화
+- recurring charge 자동생성, proration, invoice, AR aging/dunning
 - move-in/out inspection과 장기체류 cleaning schedule
 
-Flexible Stay가 장기체류를 핵심으로 한다면 계약·정기청구는 P2가 아니라 P1이어야 한다.
+계약 기간·보증금·월 청구의 기본 원장은 P0이며, 전자서명·자동생성·일할계산·연체 follow-up을 P1에서 완성한다.
 
 ### P2 — 판매·결제·정산 자동화
 

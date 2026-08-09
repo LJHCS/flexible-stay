@@ -4,11 +4,17 @@ from app.db.models import Building, RatePlan, Room, RoomType
 from app.domains.catalog.repository import CatalogRepository
 from app.domains.catalog.schemas import (
     BuildingCreate,
+    BuildingUpdate,
     InitialCatalogCreate,
     InitialCatalogRead,
     RatePlanCreate,
+    RatePlanRead,
     RoomCreate,
+    RoomTypeDetailRead,
     RoomTypeCreate,
+    RoomTypeRead,
+    RoomTypeUpdate,
+    RoomUpdate,
 )
 
 
@@ -24,6 +30,18 @@ class CatalogService:
 
     def list_buildings(self, organization_id: str) -> list[Building]:
         return self.repository.list_buildings(organization_id)
+
+    def update_building(
+        self,
+        organization_id: str,
+        building_id: str,
+        payload: BuildingUpdate,
+    ) -> Building:
+        building = self.get_building(organization_id, building_id)
+        self._apply_updates(building, payload.model_dump(exclude_unset=True))
+        self.repository.commit()
+        self.repository.refresh(building)
+        return building
 
     def create_room_type(
         self,
@@ -45,6 +63,36 @@ class CatalogService:
     def list_room_types(self, organization_id: str, building_id: str) -> list[RoomType]:
         self.get_building(organization_id, building_id)
         return self.repository.list_room_types(building_id)
+
+    def get_room_type_detail(
+        self,
+        organization_id: str,
+        building_id: str,
+        room_type_id: str,
+    ) -> RoomTypeDetailRead:
+        room_type = self.get_room_type_in_building(
+            organization_id,
+            building_id,
+            room_type_id,
+        )
+        return self._room_type_detail(room_type)
+
+    def update_room_type(
+        self,
+        organization_id: str,
+        building_id: str,
+        room_type_id: str,
+        payload: RoomTypeUpdate,
+    ) -> RoomTypeDetailRead:
+        room_type = self.get_room_type_in_building(
+            organization_id,
+            building_id,
+            room_type_id,
+        )
+        self._apply_updates(room_type, payload.model_dump(exclude_unset=True))
+        self.repository.commit()
+        self.repository.refresh(room_type)
+        return self._room_type_detail(room_type)
 
     def create_rate_plan(
         self,
@@ -80,6 +128,37 @@ class CatalogService:
     def list_rooms(self, organization_id: str, building_id: str) -> list[Room]:
         self.get_building(organization_id, building_id)
         return self.repository.list_rooms(building_id)
+
+    def get_room(self, organization_id: str, building_id: str, room_id: str) -> Room:
+        self.get_building(organization_id, building_id)
+        room = self.repository.get_room(organization_id, building_id, room_id)
+        if not room:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Room not found")
+        return room
+
+    def update_room(
+        self,
+        organization_id: str,
+        building_id: str,
+        room_id: str,
+        payload: RoomUpdate,
+    ) -> Room:
+        room = self.get_room(organization_id, building_id, room_id)
+        updates = payload.model_dump(exclude_unset=True)
+
+        room_type_id = updates.get("room_type_id")
+        if room_type_id is not None:
+            room_type = self.get_room_type(organization_id, room_type_id)
+            if room_type.building_id != building_id:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Room type does not belong to this building",
+                )
+
+        self._apply_updates(room, updates)
+        self.repository.commit()
+        self.repository.refresh(room)
+        return room
 
     def create_initial_catalog(
         self,
@@ -160,6 +239,31 @@ class CatalogService:
         if not room_type:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Room type not found")
         return room_type
+
+    def get_room_type_in_building(
+        self,
+        organization_id: str,
+        building_id: str,
+        room_type_id: str,
+    ) -> RoomType:
+        self.get_building(organization_id, building_id)
+        room_type = self.get_room_type(organization_id, room_type_id)
+        if room_type.building_id != building_id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Room type not found")
+        return room_type
+
+    def _room_type_detail(self, room_type: RoomType) -> RoomTypeDetailRead:
+        room_type_data = RoomTypeRead.model_validate(room_type).model_dump()
+        rate_plans = [
+            RatePlanRead.model_validate(rate_plan)
+            for rate_plan in self.repository.list_rate_plans(room_type.id)
+        ]
+        return RoomTypeDetailRead(**room_type_data, rate_plans=rate_plans)
+
+    @staticmethod
+    def _apply_updates(entity: object, updates: dict) -> None:
+        for field_name, value in updates.items():
+            setattr(entity, field_name, value)
 
     def _validate_initial_catalog_room_numbers(self, payload: InitialCatalogCreate) -> None:
         seen: set[str] = set()
