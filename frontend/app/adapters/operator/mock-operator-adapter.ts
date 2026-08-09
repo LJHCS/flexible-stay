@@ -160,6 +160,16 @@ export class MockOperatorAdapter
   async createInitialInventory(
     input: CreateInitialInventoryInput,
   ): Promise<CreateInitialInventoryResult> {
+    if (
+      input.roomTypes.some(
+        (roomType) =>
+          roomType.baseDailyRent === null ||
+          !Number.isFinite(Number(roomType.baseDailyRent)) ||
+          Number(roomType.baseDailyRent) < 0,
+      )
+    ) {
+      throw new Error("모든 객실 타입에 유효한 1박 기준가가 필요합니다.");
+    }
     const timestamp = Date.now();
     const propertyId = `building-${timestamp}`;
     const property: OperatorPropertyDetail = {
@@ -183,23 +193,21 @@ export class MockOperatorAdapter
 
     input.roomTypes.forEach((draft, roomTypeIndex) => {
       const roomTypeId = `room-type-${timestamp}-${roomTypeIndex}`;
-      const ratePlans: OperatorRatePlan[] = draft.baseDailyRent
-        ? [
-            {
-              id: `rate-plan-${timestamp}-${roomTypeIndex}`,
-              roomTypeId,
-              name: "Default",
-              baseDailyRent: draft.baseDailyRent,
-              defaultDeposit: 0,
-              defaultCleaningFee: 0,
-              defaultCheckInTime: null,
-              defaultCheckOutTime: null,
-              status: "ACTIVE",
-              validFrom: null,
-              validTo: null,
-            },
-          ]
-        : [];
+      const ratePlans: OperatorRatePlan[] = [
+        {
+          id: `rate-plan-${timestamp}-${roomTypeIndex}`,
+          roomTypeId,
+          name: "Default",
+          baseDailyRent: Number(draft.baseDailyRent),
+          defaultDeposit: 0,
+          defaultCleaningFee: 0,
+          defaultCheckInTime: "15:00",
+          defaultCheckOutTime: "11:00",
+          status: "ACTIVE",
+          validFrom: null,
+          validTo: null,
+        },
+      ];
       roomTypes.push({
         id: roomTypeId,
         buildingId: propertyId,

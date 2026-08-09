@@ -244,10 +244,36 @@ function resetRatePlanForm() {
   ratePlanForm.validTo = "";
 }
 
+function overlapsActiveRatePlan() {
+  if (!roomType.value || ratePlanForm.status !== "ACTIVE") return false;
+  const proposedStart = ratePlanForm.validFrom || "0000-01-01";
+  const proposedEnd = ratePlanForm.validTo || "9999-12-31";
+
+  return roomType.value.ratePlans.some((ratePlan) => {
+    if (!["ACTIVE", "PUBLISHED"].includes(ratePlan.status)) return false;
+    const existingStart = ratePlan.validFrom || "0000-01-01";
+    const existingEnd = ratePlan.validTo || "9999-12-31";
+    return proposedStart <= existingEnd && existingStart <= proposedEnd;
+  });
+}
+
 async function addRatePlan() {
   ratePlanError.value = "";
   if (!ratePlanForm.name.trim() || Number(ratePlanForm.baseDailyRent) < 0) {
     ratePlanError.value = "요금제 이름과 1박 기준가를 확인해 주세요.";
+    return;
+  }
+  if (
+    ratePlanForm.validFrom &&
+    ratePlanForm.validTo &&
+    ratePlanForm.validFrom > ratePlanForm.validTo
+  ) {
+    ratePlanError.value = "적용 종료일은 시작일보다 빠를 수 없습니다.";
+    return;
+  }
+  if (overlapsActiveRatePlan()) {
+    ratePlanError.value =
+      "같은 기간에 운영 중인 요금제가 있습니다. 겹치지 않는 기간을 선택하거나 작성 중 상태로 추가해 주세요.";
     return;
   }
   if (!$operatorAdapter || !roomType.value) return;
@@ -343,7 +369,7 @@ watch([workspaceSlug, () => props.roomTypeId], () => {
       </section>
 
       <section v-show="activeSection === 'rates'" class="form-section rate-section">
-        <div class="section-copy"><h2>RatePlan</h2><p>기준가는 1박 단위입니다. 기존 요금제는 이 계약에서 읽기 전용이며 새 요금제를 추가할 수 있습니다.</p></div>
+        <div class="section-copy"><h2>RatePlan</h2><p>기준가는 1박 단위입니다. 기존 요금제는 읽기 전용이며, 같은 기간의 운영 중 요금제는 중복 추가하지 않습니다.</p></div>
         <div v-if="roomType.ratePlans.length" class="rate-list">
           <article v-for="ratePlan in roomType.ratePlans" :key="ratePlan.id" class="rate-item"><header><strong>{{ ratePlan.name }}</strong><span>{{ ratePlan.status }}</span></header><dl><div><dt>1박 기준가</dt><dd>{{ formatWon(ratePlan.baseDailyRent) }}원</dd></div><div><dt>보증금</dt><dd>{{ formatWon(ratePlan.defaultDeposit) }}원</dd></div><div><dt>청소비</dt><dd>{{ formatWon(ratePlan.defaultCleaningFee) }}원</dd></div><div><dt>체크인 / 아웃</dt><dd>{{ ratePlan.defaultCheckInTime ?? "-" }} / {{ ratePlan.defaultCheckOutTime ?? "-" }}</dd></div></dl><small>{{ ratePlanPeriod(ratePlan) }}</small></article>
         </div>

@@ -81,6 +81,12 @@ const roomTypeById = computed(
   () => new Map(roomTypes.value.map((roomType) => [roomType.id, roomType])),
 );
 
+const selectedRoomTypeHasActiveRate = computed(() =>
+  (roomTypeById.value.get(roomDraft.roomTypeId)?.ratePlans ?? []).some(
+    (ratePlan) => ["ACTIVE", "PUBLISHED"].includes(ratePlan.status),
+  ),
+);
+
 const roomAssetStatusLabel = (status: string) =>
   ({
     AVAILABLE: "운영 가능",
@@ -141,10 +147,19 @@ async function loadBuilding() {
       buildingId.value,
     );
     if (!detail) return;
-    const [loadedRoomTypes, loadedRooms] = await Promise.all([
+    const [listedRoomTypes, loadedRooms] = await Promise.all([
       $operatorAdapter.listRoomTypes(workspaceSlug.value, buildingId.value),
       $operatorAdapter.listRooms(workspaceSlug.value, buildingId.value),
     ]);
+    const loadedRoomTypes = await Promise.all(
+      listedRoomTypes.map(async (roomType) =>
+        (await $operatorAdapter.getRoomType(
+          workspaceSlug.value,
+          buildingId.value,
+          roomType.id,
+        )) ?? roomType,
+      ),
+    );
     building.value = detail;
     roomTypes.value = [...loadedRoomTypes];
     rooms.value = [...loadedRooms];
@@ -204,7 +219,7 @@ function openRoomCreator() {
   roomDraft.roomTypeId = roomTypes.value[0]?.id ?? "";
   roomDraft.roomNumber = "";
   roomDraft.floor = "";
-  roomDraft.isPublished = true;
+  roomDraft.isPublished = selectedRoomTypeHasActiveRate.value;
   isRoomCreatorOpen.value = true;
 }
 
@@ -212,6 +227,11 @@ async function createRoom() {
   roomCreateError.value = "";
   if (!roomDraft.roomTypeId || !roomDraft.roomNumber.trim()) {
     roomCreateError.value = "객실 타입과 객실 번호를 입력해 주세요.";
+    return;
+  }
+  if (roomDraft.isPublished && !selectedRoomTypeHasActiveRate.value) {
+    roomCreateError.value =
+      "운영 중인 RatePlan이 없는 객실 타입은 판매 노출할 수 없습니다.";
     return;
   }
   if (!$operatorAdapter || !building.value) return;
@@ -245,6 +265,14 @@ onMounted(loadBuilding);
 watch([workspaceSlug, buildingId], () => {
   if (import.meta.client) loadBuilding();
 });
+watch(
+  () => roomDraft.roomTypeId,
+  () => {
+    if (isRoomCreatorOpen.value && !selectedRoomTypeHasActiveRate.value) {
+      roomDraft.isPublished = false;
+    }
+  },
+);
 
 useHead(() => ({
   title: `${building.value?.name ?? "지점 상세"} | Flexible Stay`,
@@ -311,7 +339,7 @@ useHead(() => ({
           </label>
           <label><span>층</span><input v-model="roomDraft.floor" maxlength="40" placeholder="예: 4, B1" /></label>
           <label><span>객실 번호</span><input v-model="roomDraft.roomNumber" required maxlength="80" placeholder="예: 401" /></label>
-          <label class="published-toggle"><input v-model="roomDraft.isPublished" type="checkbox" /><span>판매 노출 허용</span></label>
+          <label class="published-toggle"><input v-model="roomDraft.isPublished" type="checkbox" :disabled="!selectedRoomTypeHasActiveRate" /><span>판매 노출 허용</span><small v-if="!selectedRoomTypeHasActiveRate">ACTIVE RatePlan 필요</small></label>
           <p v-if="roomCreateError" class="form-error" role="alert"><AlertCircle :size="15" aria-hidden="true" />{{ roomCreateError }}</p>
           <div class="room-create-actions">
             <button type="button" @click="isRoomCreatorOpen = false">취소</button>
@@ -431,6 +459,7 @@ h1 { color: var(--admin-ink); font-size: 32px; font-weight: 720; }
 .room-create-form { display: grid; grid-template-columns: 1.3fr .7fr .7fr auto; align-items: end; gap: 10px; padding: 14px; border-radius: var(--admin-radius-control); background: var(--admin-surface-soft); }
 .published-toggle { display: flex; min-height: 42px; align-items: center; flex-direction: row; gap: 8px; }
 .published-toggle input { width: 17px; min-height: 17px; accent-color: var(--admin-primary); }
+.published-toggle small { color: #a33d32; font-size: 9px; white-space: nowrap; }
 .room-create-form .form-error,
 .room-create-actions { grid-column: 1 / -1; }
 .room-create-actions { display: flex; justify-content: flex-end; gap: 7px; }

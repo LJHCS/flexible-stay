@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
+import { createDefaultStayPeriod } from "~/adapters/consumer/stay-adapter";
 
 type SearchVariant = "hero" | "compact";
 
@@ -13,6 +14,9 @@ const props = withDefaults(
 );
 
 const route = useRoute();
+const dataMode = String(useRuntimeConfig().public.dataMode ?? "mock");
+const supportsLocationSearch = dataMode !== "api";
+const defaultPeriod = createDefaultStayPeriod();
 
 const queryValue = (value: unknown, fallback: string) => {
   if (typeof value === "string" && value.trim()) {
@@ -22,10 +26,20 @@ const queryValue = (value: unknown, fallback: string) => {
   return fallback;
 };
 
-const location = ref(queryValue(route.query.location, "서울 전체"));
-const checkIn = ref(queryValue(route.query.checkIn, "2026-08-03"));
-const checkOut = ref(queryValue(route.query.checkOut, "2026-10-03"));
+const location = ref(
+  supportsLocationSearch
+    ? queryValue(route.query.location, "서울 전체")
+    : "서울 전체",
+);
+const checkIn = ref(queryValue(route.query.checkIn, defaultPeriod.checkIn));
+const checkOut = ref(queryValue(route.query.checkOut, defaultPeriod.checkOut));
 const guests = ref(queryValue(route.query.guests, "1"));
+
+const minimumCheckOut = computed(() => {
+  const date = new Date(`${checkIn.value}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
+});
 
 const submitSearch = async () => {
   await navigateTo({
@@ -49,7 +63,13 @@ const submitSearch = async () => {
   >
     <label class="stay-search__field stay-search__field--location">
       <span>지역</span>
-      <select v-model="location" name="location" aria-label="지역 선택">
+      <select
+        v-model="location"
+        name="location"
+        aria-label="지역 선택"
+        :disabled="!supportsLocationSearch"
+        :title="supportsLocationSearch ? undefined : '현재 공개 API는 지역 필터를 제공하지 않습니다.'"
+      >
         <option>서울 전체</option>
         <option>성수</option>
         <option>연남</option>
@@ -59,7 +79,13 @@ const submitSearch = async () => {
 
     <label class="stay-search__field">
       <span>입주일</span>
-      <input v-model="checkIn" name="checkIn" type="date" required />
+      <input
+        v-model="checkIn"
+        name="checkIn"
+        type="date"
+        :min="defaultPeriod.checkIn"
+        required
+      />
     </label>
 
     <label class="stay-search__field">
@@ -68,7 +94,7 @@ const submitSearch = async () => {
         v-model="checkOut"
         name="checkOut"
         type="date"
-        :min="checkIn"
+        :min="minimumCheckOut"
         required
       />
     </label>

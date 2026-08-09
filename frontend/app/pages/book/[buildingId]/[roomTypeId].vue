@@ -1,43 +1,49 @@
 <script setup lang="ts">
 import type { BookingAdapter } from "~/adapters/consumer/booking-adapter";
-import type { StayAdapter } from "~/adapters/consumer/stay-adapter";
+import {
+  createDefaultStayPeriod,
+  type StayAdapter,
+} from "~/adapters/consumer/stay-adapter";
+import type { BookingReceipt } from "~/features/consumer/booking/types";
+import StayQuoteBreakdown from "~/features/consumer/stays/components/StayQuoteBreakdown.vue";
+import {
+  fingerprintBookingRequest,
+  getOrCreateBookingIdempotencyKey,
+} from "~/features/consumer/booking/idempotency";
 import type { Stay } from "~/features/consumer/stays/types";
-import { formatWon } from "~/utils/format-currency";
 
 definePageMeta({
   layout: "booking",
 });
 
 const route = useRoute();
+const defaultPeriod = createDefaultStayPeriod();
 const { $consumerAdapter } = useNuxtApp() as unknown as {
   $consumerAdapter: BookingAdapter & StayAdapter;
 };
 const buildingId = computed(() => String(route.params.buildingId));
 const roomTypeId = computed(() => String(route.params.roomTypeId));
 const stay = ref<Stay | null>(null);
-
-if (false && !stay.value) {
-  throw createError({
-    statusCode: 404,
-    statusMessage: "예약할 객실 유형을 찾을 수 없습니다.",
-  });
-}
-
-if (false && stay.value?.availability === "closed") {
-  throw createError({
-    statusCode: 409,
-    statusMessage: "선택한 날짜에는 예약할 수 없는 객실입니다.",
-  });
-}
+const isLoading = ref(true);
+const loadError = ref<string | null>(null);
+const submitError = ref<string | null>(null);
+let loadSequence = 0;
+const bookingReceipt = useState<BookingReceipt | null>(
+  "consumer-booking-receipt",
+  () => null,
+);
 
 const queryValue = (value: unknown, fallback: string) =>
   typeof value === "string" && value.trim() ? value : fallback;
 
-const checkIn = computed(() => queryValue(route.query.checkIn, "2026-08-03"));
-const checkOut = computed(() => queryValue(route.query.checkOut, "2026-10-03"));
+const checkIn = computed(() =>
+  queryValue(route.query.checkIn, defaultPeriod.checkIn),
+);
+const checkOut = computed(() =>
+  queryValue(route.query.checkOut, defaultPeriod.checkOut),
+);
 const guests = computed(() => queryValue(route.query.guests, "1"));
 
-const remainingSeconds = ref(15 * 60);
 const isSubmitting = ref(false);
 const acceptedTerms = ref(false);
 const acceptedPrivacy = ref(false);
@@ -50,42 +56,47 @@ const guest = reactive({
 });
 
 const loadStay = async () => {
-  const matches = await $consumerAdapter.listStays({
-    buildingId: buildingId.value,
-    roomTypeId: roomTypeId.value,
-    checkIn: checkIn.value,
-    checkOut: checkOut.value,
-    guests: Number(guests.value),
-  });
-  stay.value = matches[0] ?? null;
+  const sequence = ++loadSequence;
+  isLoading.value = true;
+  loadError.value = null;
+  submitError.value = null;
+  try {
+    const matches = await $consumerAdapter.listStays({
+      buildingId: buildingId.value,
+      roomTypeId: roomTypeId.value,
+      checkIn: checkIn.value,
+      checkOut: checkOut.value,
+      guests: Number(guests.value),
+    });
+    if (sequence !== loadSequence) return;
+    stay.value = matches[0] ?? null;
+  } catch (error) {
+    if (sequence !== loadSequence) return;
+    stay.value = null;
+    loadError.value =
+      error instanceof Error
+        ? error.message
+        : "객실 재고와 견적을 불러오지 못했습니다.";
+  } finally {
+    if (sequence === loadSequence) isLoading.value = false;
+  }
 };
 
-let timer: ReturnType<typeof setInterval> | undefined;
+onMounted(() => void loadStay());
+watch(() => route.fullPath, () => void loadStay());
 
-onMounted(() => {
-  void loadStay();
-  timer = setInterval(() => {
-    if (remainingSeconds.value > 0) {
-      remainingSeconds.value -= 1;
-    }
-  }, 1000);
-});
-
-onBeforeUnmount(() => {
-  if (timer) {
-    clearInterval(timer);
-  }
-});
-
-const timerLabel = computed(() => {
-  const minutes = Math.floor(remainingSeconds.value / 60);
-  const seconds = remainingSeconds.value % 60;
-  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-});
+const isBookable = computed(
+  () =>
+    Boolean(stay.value?.quote && stay.value.ratePlanId) &&
+    stay.value?.availability !== "closed",
+);
 
 const submitBooking = async () => {
+  const selectedStay = stay.value;
   if (
-    !stay.value ||
+    !selectedStay ||
+    !selectedStay.quote ||
+    !selectedStay.ratePlanId ||
     !guest.name ||
     !guest.email ||
     !guest.phone ||
@@ -96,25 +107,53 @@ const submitBooking = async () => {
   }
 
   isSubmitting.value = true;
-
-  const confirmation = await $consumerAdapter.createBooking({
-    buildingSlug: stay.value.buildingSlug,
-    roomTypeSlug: stay.value.roomTypeSlug,
-    checkIn: checkIn.value,
-    checkOut: checkOut.value,
-    guests: Number(guests.value),
-    guest,
-  });
-  await navigateTo({
-    path: `/booking/${confirmation.publicToken}/confirmation`,
-    query: {
-      building: stay.value.buildingSlug,
-      room: stay.value.roomTypeSlug,
+  submitError.value = null;
+  try {
+    const request = {
+      buildingSlug: selectedStay.buildingSlug,
+      roomTypeSlug: selectedStay.roomTypeSlug,
       checkIn: checkIn.value,
       checkOut: checkOut.value,
-      guests: guests.value,
-    },
-  });
+      guests: Number(guests.value),
+      ratePlanId: selectedStay.ratePlanId,
+      guest: {
+        name: guest.name.trim(),
+        email: guest.email.trim().toLowerCase(),
+        phone: guest.phone.trim(),
+        message: guest.message.trim(),
+      },
+    };
+    const fingerprint = await fingerprintBookingRequest(request);
+    const idempotencyKey = getOrCreateBookingIdempotencyKey(fingerprint);
+    const confirmation = await $consumerAdapter.createBooking({
+      ...request,
+      idempotencyKey,
+    });
+    bookingReceipt.value = {
+      confirmation,
+      stay: selectedStay,
+      checkIn: checkIn.value,
+      checkOut: checkOut.value,
+      guests: Number(guests.value),
+    };
+    await navigateTo({
+      path: `/booking/${confirmation.reservationId}/confirmation`,
+      query: {
+        building: selectedStay.buildingSlug,
+        room: selectedStay.roomTypeSlug,
+        checkIn: checkIn.value,
+        checkOut: checkOut.value,
+        guests: guests.value,
+      },
+    });
+  } catch (error) {
+    submitError.value =
+      error instanceof Error
+        ? error.message
+        : "예약 요청을 접수하지 못했습니다. 재고를 다시 확인해 주세요.";
+  } finally {
+    isSubmitting.value = false;
+  }
 };
 
 useSeoMeta({
@@ -125,7 +164,22 @@ useSeoMeta({
 </script>
 
 <template>
-  <div v-if="stay" class="booking-page">
+  <div v-if="isLoading" class="container empty-state" aria-live="polite">
+    <span aria-hidden="true">…</span>
+    <h1>예약 가능한 재고와 견적을 확인하고 있어요</h1>
+    <p>서버에서 선택한 기간의 최신 정보를 불러오는 중입니다.</p>
+  </div>
+
+  <div v-else-if="loadError" class="container empty-state" role="alert">
+    <span aria-hidden="true">!</span>
+    <h1>예약 정보를 불러오지 못했어요</h1>
+    <p>{{ loadError }}</p>
+    <button class="button button--outline" type="button" @click="loadStay">
+      다시 시도
+    </button>
+  </div>
+
+  <div v-else-if="stay" class="booking-page">
     <div class="container booking-page__heading">
       <NuxtLink
         :to="{
@@ -139,8 +193,8 @@ useSeoMeta({
       <p class="eyebrow">Booking details</p>
       <h1>예약 정보를 확인해 주세요</h1>
       <p>
-        아직 실제 예약이나 결제가 진행되지는 않습니다. 아래 내용은 프론트엔드
-        흐름을 확인하기 위한 예시입니다.
+        요청을 보내면 서버가 최신 가격을 다시 계산하고 배정 객실을 임시
+        HOLD합니다. 운영팀 승인과 결제는 아직 완료되지 않은 상태입니다.
       </p>
     </div>
 
@@ -230,25 +284,26 @@ useSeoMeta({
 
         <div class="booking-form__submit">
           <p>
-            버튼을 누르면 실제 결제 없이 화면용 예약 확인 단계로 이동합니다.
+            버튼을 누르면 실제 예약 요청이 접수되고 객실 재고가 임시 확보됩니다.
+            중복 제출이나 가격·재고 변경은 서버에서 다시 검증합니다.
           </p>
           <button
             class="button button--primary button--large"
             type="submit"
-            :disabled="isSubmitting || remainingSeconds === 0"
+            :disabled="isSubmitting || !isBookable"
           >
-            {{ isSubmitting ? "확인 중…" : "예약 내용 확인하기" }}
+            {{ isSubmitting ? "요청 접수 중…" : "예약 요청 보내기" }}
           </button>
         </div>
+        <p v-if="submitError" class="result-notice" role="alert">
+          {{ submitError }}
+        </p>
       </form>
 
       <aside class="booking-summary">
-        <div class="booking-summary__timer">
-          <span>화면 유지 시간</span>
-          <strong>{{ timerLabel }}</strong>
-        </div>
         <p class="booking-summary__demo-note">
-          실제 재고를 점유하는 타이머가 아닌 UI 데모입니다.
+          이 화면에서는 아직 재고를 확보하지 않습니다. 요청이 성공한 시점부터
+          서버 HOLD가 시작됩니다.
         </p>
 
         <div class="booking-summary__stay">
@@ -256,7 +311,10 @@ useSeoMeta({
           <div>
             <span>{{ stay.buildingName }}</span>
             <strong>{{ stay.roomTypeName }}</strong>
-            <small>{{ stay.area }}㎡ · 최대 {{ stay.capacity }}명</small>
+            <small>
+              <template v-if="stay.area !== null">{{ stay.area }}㎡ · </template>
+              최대 {{ stay.capacity }}명
+            </small>
           </div>
         </div>
 
@@ -275,25 +333,26 @@ useSeoMeta({
           </div>
         </dl>
 
-        <dl class="booking-summary__price">
-          <div>
-            <dt>월 이용료 × 2개월</dt>
-            <dd>{{ formatWon(stay.price * 2) }}원</dd>
-          </div>
-          <div>
-            <dt>관리·서비스 비용</dt>
-            <dd>{{ formatWon(stay.totalPrice - stay.price * 2) }}원</dd>
-          </div>
-          <div class="booking-summary__total">
-            <dt>예상 총액</dt>
-            <dd>{{ formatWon(stay.totalPrice) }}원</dd>
-          </div>
-        </dl>
+        <StayQuoteBreakdown
+          v-if="stay.quote"
+          :quote="stay.quote"
+          variant="booking-summary"
+        />
+        <p v-else class="booking-summary__demo-note" role="alert">
+          선택한 기간에 예약 가능한 요금제가 없어 요청을 보낼 수 없습니다.
+        </p>
 
         <NuxtLink to="/cancellation-policy" class="text-link">
           취소 및 환불 정책 확인 →
         </NuxtLink>
       </aside>
     </div>
+  </div>
+
+  <div v-else class="container empty-state">
+    <span aria-hidden="true">⌕</span>
+    <h1>선택한 기간에 예약할 수 있는 객실이 없어요</h1>
+    <p>재고가 마감됐거나 적용 가능한 요금제가 없습니다.</p>
+    <NuxtLink to="/stays" class="button button--outline">공간 다시 찾기</NuxtLink>
   </div>
 </template>

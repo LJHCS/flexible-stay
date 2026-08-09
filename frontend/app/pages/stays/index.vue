@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import StayCard from "~/features/consumer/stays/components/StayCard.vue";
 import StaySearch from "~/features/consumer/stays/components/StaySearch.vue";
-import { stays } from "~/features/consumer/stays/mocks/public-stays.mock";
+import { createDefaultStayPeriod } from "~/adapters/consumer/stay-adapter";
 import type { Stay } from "~/features/consumer/stays/types";
 
 useSeoMeta({
@@ -10,6 +10,9 @@ useSeoMeta({
 });
 
 const route = useRoute();
+const dataMode = String(useRuntimeConfig().public.dataMode ?? "mock");
+const supportsLocationSearch = dataMode !== "api";
+const defaultPeriod = createDefaultStayPeriod();
 const { $consumerAdapter } = useNuxtApp() as unknown as {
   $consumerAdapter: {
     listStays: (criteria: {
@@ -25,33 +28,50 @@ const { $consumerAdapter } = useNuxtApp() as unknown as {
 const firstQueryValue = (value: unknown, fallback: string) =>
   typeof value === "string" && value.trim() ? value : fallback;
 
-const location = computed(() => firstQueryValue(route.query.location, "서울 전체"));
+const location = computed(() =>
+  supportsLocationSearch
+    ? firstQueryValue(route.query.location, "서울 전체")
+    : "서울 전체",
+);
 const guestCount = computed(() =>
   Number(firstQueryValue(route.query.guests, "1")),
 );
 const activeAvailability = ref<"all" | Stay["availability"]>("all");
-const stayResults = ref<Stay[]>(stays);
+const stayResults = ref<Stay[]>([]);
+const isLoading = ref(true);
+const loadError = ref<string | null>(null);
+let loadSequence = 0;
 
 const queryForCards = computed<Record<string, string>>(() => ({
   location: location.value,
-  checkIn: firstQueryValue(route.query.checkIn, "2026-08-03"),
-  checkOut: firstQueryValue(route.query.checkOut, "2026-10-03"),
+  checkIn: firstQueryValue(route.query.checkIn, defaultPeriod.checkIn),
+  checkOut: firstQueryValue(route.query.checkOut, defaultPeriod.checkOut),
   guests: String(guestCount.value),
 }));
 
 const loadStays = async () => {
+  const sequence = ++loadSequence;
+  isLoading.value = true;
+  loadError.value = null;
   try {
-    stayResults.value = [
-      ...(await $consumerAdapter.listStays({
+    const loaded = await $consumerAdapter.listStays({
         location: location.value,
         checkIn: queryForCards.value.checkIn,
         checkOut: queryForCards.value.checkOut,
         guests: guestCount.value,
         availability: activeAvailability.value,
-      })),
-    ];
-  } catch {
-    stayResults.value = stays;
+      });
+    if (sequence !== loadSequence) return;
+    stayResults.value = [...loaded];
+  } catch (error) {
+    if (sequence !== loadSequence) return;
+    stayResults.value = [];
+    loadError.value =
+      error instanceof Error
+        ? error.message
+        : "공간과 견적을 불러오지 못했습니다.";
+  } finally {
+    if (sequence === loadSequence) isLoading.value = false;
   }
 };
 
@@ -60,6 +80,7 @@ watch(() => route.fullPath, loadStays);
 watch(activeAvailability, loadStays);
 
 const matchesLocation = (stay: Stay) => {
+  if (!supportsLocationSearch) return true;
   if (location.value === "서울 전체") {
     return true;
   }
@@ -138,7 +159,22 @@ const filteredStays = computed(() =>
           </div>
         </div>
 
-        <div v-if="filteredStays.length" class="stay-grid">
+        <div v-if="isLoading" class="empty-state" aria-live="polite">
+          <span aria-hidden="true">…</span>
+          <h2>선택한 기간의 공간을 확인하고 있어요</h2>
+          <p>객실 재고와 서버 견적을 함께 불러오는 중입니다.</p>
+        </div>
+
+        <div v-else-if="loadError" class="empty-state" role="alert">
+          <span aria-hidden="true">!</span>
+          <h2>공간을 불러오지 못했어요</h2>
+          <p>{{ loadError }}</p>
+          <button class="button button--outline" type="button" @click="loadStays">
+            다시 시도
+          </button>
+        </div>
+
+        <div v-else-if="filteredStays.length" class="stay-grid">
           <StayCard
             v-for="stay in filteredStays"
             :key="stay.id"
@@ -163,8 +199,9 @@ const filteredStays = computed(() =>
         <aside class="result-notice">
           <strong>알아두세요</strong>
           <p>
-            이 화면은 프론트엔드 목업입니다. 표시된 예약 가능 여부와 가격은
-            예시이며, 실제 객실을 확보하거나 결제를 처리하지 않습니다.
+            표시 금액은 선택한 입주일과 퇴실일 전체 기간의 서버 견적입니다.
+            보증금은 기간 이용금액과 구분해 표시되며, 예약 요청 시 재고와 가격을
+            서버에서 다시 검증합니다.
           </p>
         </aside>
       </div>

@@ -113,6 +113,13 @@ const validationError = computed(() => {
     const label = `${index + 1}번째 객실 타입`;
     if (!draft.name.trim()) return `${label} 이름을 입력해 주세요.`;
     if (draft.capacity < 1) return `${label}의 최대 인원은 1명 이상이어야 합니다.`;
+    if (
+      draft.baseDailyRent === null ||
+      !Number.isFinite(Number(draft.baseDailyRent)) ||
+      Number(draft.baseDailyRent) < 0
+    ) {
+      return `${label}의 1박 기준가를 입력해 주세요.`;
+    }
     if (roomNumbersForDraft(draft).length < 1) {
       return `${label}에 객실 번호를 1개 이상 입력해 주세요.`;
     }
@@ -353,7 +360,9 @@ async function submitSetup() {
                 type="number"
                 min="0"
                 step="1000"
+                required
               />
+              <small>0원을 포함해 반드시 RatePlan을 생성합니다. 판매 전 실제 금액을 확인하세요.</small>
             </label>
             <label>
               <span>층</span>

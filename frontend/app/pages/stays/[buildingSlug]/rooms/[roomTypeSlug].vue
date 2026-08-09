@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import type { StayAdapter } from "~/adapters/consumer/stay-adapter";
+import { createDefaultStayPeriod } from "~/adapters/consumer/stay-adapter";
+import StayQuoteBreakdown from "~/features/consumer/stays/components/StayQuoteBreakdown.vue";
 import type { Building, Stay } from "~/features/consumer/stays/types";
 import { formatWon } from "~/utils/format-currency";
 
 const route = useRoute();
+const isApiDataMode = String(useRuntimeConfig().public.dataMode ?? "mock") === "api";
+const defaultPeriod = createDefaultStayPeriod();
 const { $consumerAdapter } = useNuxtApp() as unknown as {
   $consumerAdapter: StayAdapter;
 };
@@ -11,35 +15,34 @@ const buildingSlug = computed(() => String(route.params.buildingSlug));
 const roomTypeSlug = computed(() => String(route.params.roomTypeSlug));
 const stay = ref<Stay | null>(null);
 const building = ref<Building | null>(null);
-
-if (false && (!stay.value || !building.value)) {
-  throw createError({
-    statusCode: 404,
-    statusMessage: "객실 유형을 찾을 수 없습니다.",
-  });
-}
+const isLoading = ref(true);
+const loadError = ref<string | null>(null);
+let loadSequence = 0;
 
 const queryValue = (value: unknown, fallback: string) =>
   typeof value === "string" && value.trim() ? value : fallback;
 
 const bookingQuery = computed(() => ({
-  checkIn: queryValue(route.query.checkIn, "2026-08-03"),
-  checkOut: queryValue(route.query.checkOut, "2026-10-03"),
+  checkIn: queryValue(route.query.checkIn, defaultPeriod.checkIn),
+  checkOut: queryValue(route.query.checkOut, defaultPeriod.checkOut),
   guests: queryValue(route.query.guests, "1"),
 }));
 
 const loadStay = async () => {
-  const matches = await $consumerAdapter.listStays({
-    buildingId: buildingSlug.value,
-    roomTypeId: roomTypeSlug.value,
-    checkIn: bookingQuery.value.checkIn,
-    checkOut: bookingQuery.value.checkOut,
-    guests: Number(bookingQuery.value.guests),
-  });
-  stay.value = matches[0] ?? null;
-  building.value =
-    (await $consumerAdapter.getBuilding(buildingSlug.value)) ??
-    (stay.value
+  const sequence = ++loadSequence;
+  isLoading.value = true;
+  loadError.value = null;
+  try {
+    const matches = await $consumerAdapter.listStays({
+      buildingId: buildingSlug.value,
+      roomTypeId: roomTypeSlug.value,
+      checkIn: bookingQuery.value.checkIn,
+      checkOut: bookingQuery.value.checkOut,
+      guests: Number(bookingQuery.value.guests),
+    });
+    if (sequence !== loadSequence) return;
+    stay.value = matches[0] ?? null;
+    building.value = stay.value
       ? {
           slug: stay.value.buildingSlug,
           name: stay.value.buildingName,
@@ -49,9 +52,20 @@ const loadStay = async () => {
           hero: stay.value.image,
           images: stay.value.gallery,
           nearby: [],
-          amenities: stay.value.features,
+          amenities: [],
         }
-      : null);
+      : null;
+  } catch (error) {
+    if (sequence !== loadSequence) return;
+    stay.value = null;
+    building.value = null;
+    loadError.value =
+      error instanceof Error
+        ? error.message
+        : "객실과 견적을 불러오지 못했습니다.";
+  } finally {
+    if (sequence === loadSequence) isLoading.value = false;
+  }
 };
 
 onMounted(loadStay);
@@ -63,10 +77,19 @@ const bookingRoute = computed(() => ({
 }));
 
 const availabilityLabel = computed(() => {
+  if (stay.value?.unavailableReason === "quote_unavailable") {
+    return "선택한 기간에 예약 가능한 요금이 없어요";
+  }
   if (stay.value?.availability === "closed") return "선택한 날짜 예약 마감";
   if (stay.value?.availability === "low") return "남은 객실이 많지 않아요";
   return "선택한 날짜 예약 가능";
 });
+
+const isBookable = computed(
+  () =>
+    Boolean(stay.value?.quote && stay.value.ratePlanId) &&
+    stay.value?.availability !== "closed",
+);
 
 useSeoMeta({
   title: () =>
@@ -76,14 +99,29 @@ useSeoMeta({
 </script>
 
 <template>
-  <div v-if="stay && building" class="room-detail-page">
+  <div v-if="isLoading" class="container empty-state" aria-live="polite">
+    <span aria-hidden="true">…</span>
+    <h1>객실과 기간 견적을 불러오고 있어요</h1>
+    <p>선택한 날짜의 실제 재고를 확인하는 중입니다.</p>
+  </div>
+
+  <div v-else-if="loadError" class="container empty-state" role="alert">
+    <span aria-hidden="true">!</span>
+    <h1>객실을 불러오지 못했어요</h1>
+    <p>{{ loadError }}</p>
+    <button class="button button--outline" type="button" @click="loadStay">
+      다시 시도
+    </button>
+  </div>
+
+  <div v-else-if="stay && building" class="room-detail-page">
     <div class="container room-breadcrumb">
       <NuxtLink :to="`/stays/${building.slug}`">{{ building.name }}</NuxtLink>
       <span aria-hidden="true">/</span>
       <span>{{ stay.roomTypeName }}</span>
     </div>
 
-    <section class="room-gallery" aria-label="객실 사진">
+    <section v-if="!isApiDataMode" class="room-gallery" aria-label="객실 사진">
       <div class="container room-gallery__grid">
         <img
           v-for="(image, index) in stay.gallery"
@@ -99,16 +137,19 @@ useSeoMeta({
       <div class="container room-detail__layout">
         <div class="room-detail__content">
           <header class="room-title">
-            <p class="eyebrow">{{ building.district }} · {{ stay.station }}</p>
+            <p class="eyebrow">
+              {{ building.district }}<template v-if="stay.station"> · {{ stay.station }}</template>
+            </p>
             <h1>{{ stay.roomTypeName }}</h1>
             <p>{{ stay.tagline }}</p>
             <ul aria-label="객실 기본 정보">
               <li>최대 {{ stay.capacity }}명</li>
-              <li>{{ stay.area }}㎡</li>
-              <li>{{ stay.bath }}</li>
+              <li v-if="stay.area !== null">{{ stay.area }}㎡</li>
+              <li v-if="stay.bath">{{ stay.bath }}</li>
             </ul>
           </header>
 
+          <template v-if="!isApiDataMode">
           <section class="room-content-section">
             <p class="eyebrow">Private space</p>
             <h2>내 리듬에 집중하는 개인 공간</h2>
@@ -160,6 +201,30 @@ useSeoMeta({
               취소 및 환불 정책 전체 보기 →
             </NuxtLink>
           </section>
+          </template>
+
+          <section v-else class="room-content-section room-policy-summary">
+            <p class="eyebrow">API information</p>
+            <h2>현재 공개 API가 제공하는 범위</h2>
+            <p>
+              위치, 면적, 욕실, 사진, 편의시설과 상세 운영 정책은 현재 공개 응답에
+              포함되지 않아 임의 정보로 채우지 않습니다.
+            </p>
+            <div class="room-policy-summary__items">
+              <div>
+                <strong>선택 숙박 기간</strong>
+                <span>{{ stay.quote?.nights ?? "-" }}박</span>
+              </div>
+              <div>
+                <strong>전 기간 가용 객실</strong>
+                <span>{{ stay.availableRoomCount }}실</span>
+              </div>
+              <div>
+                <strong>상세 정책</strong>
+                <span>예약 확정 전 운영팀 안내를 확인해 주세요.</span>
+              </div>
+            </div>
+          </section>
         </div>
 
         <aside class="quote-card">
@@ -168,8 +233,12 @@ useSeoMeta({
             {{ availabilityLabel }}
           </div>
           <div class="quote-card__price">
-            <strong>월 {{ formatWon(stay.price) }}원</strong>
-            <span>2개월 예시 견적</span>
+            <strong v-if="stay.quote">
+              {{ formatWon(stay.quote.accommodationTotalAmount) }}원
+            </strong>
+            <strong v-else>견적 없음</strong>
+            <span v-if="stay.quote">{{ stay.quote.nights }}박 기간 이용금액</span>
+            <span v-else>다른 날짜를 검색해 주세요</span>
           </div>
           <dl class="quote-card__conditions">
             <div>
@@ -185,22 +254,9 @@ useSeoMeta({
               <dd>{{ bookingQuery.guests }}명</dd>
             </div>
           </dl>
-          <dl class="quote-card__breakdown">
-            <div>
-              <dt>월 이용료 × 2개월</dt>
-              <dd>{{ formatWon(stay.price * 2) }}원</dd>
-            </div>
-            <div>
-              <dt>관리·서비스 비용</dt>
-              <dd>{{ formatWon(stay.totalPrice - stay.price * 2) }}원</dd>
-            </div>
-            <div class="quote-card__total">
-              <dt>예상 총액</dt>
-              <dd>{{ formatWon(stay.totalPrice) }}원</dd>
-            </div>
-          </dl>
+          <StayQuoteBreakdown v-if="stay.quote" :quote="stay.quote" />
           <NuxtLink
-            v-if="stay.availability !== 'closed'"
+            v-if="isBookable"
             :to="bookingRoute"
             class="button button--primary button--block"
           >
@@ -210,21 +266,28 @@ useSeoMeta({
             현재 예약할 수 없어요
           </button>
           <p>
-            아직 결제되지 않습니다. 최종 가격과 실제 재고는 향후 서버 연결 후
-            예약 직전에 검증됩니다.
+            아직 결제되지 않습니다. 예약 요청을 보내면 서버가 가격을 다시 계산하고
+            배정 객실을 임시 HOLD합니다. 보증금 반환 조건은 계약 전에 안내됩니다.
           </p>
         </aside>
       </div>
     </section>
 
-    <div v-if="stay.availability !== 'closed'" class="mobile-booking-bar">
+    <div v-if="isBookable && stay.quote" class="mobile-booking-bar">
       <div>
-        <strong>월 {{ formatWon(stay.price) }}원</strong>
+        <strong>{{ stay.quote.nights }}박 {{ formatWon(stay.quote.accommodationTotalAmount) }}원</strong>
         <span>{{ availabilityLabel }}</span>
       </div>
       <NuxtLink :to="bookingRoute" class="button button--primary">
         예약하기
       </NuxtLink>
     </div>
+  </div>
+
+  <div v-else class="container empty-state">
+    <span aria-hidden="true">⌕</span>
+    <h1>선택한 기간에 예약 가능한 객실이 없어요</h1>
+    <p>검색 조건을 바꿔 다른 입주일과 퇴실일을 확인해 주세요.</p>
+    <NuxtLink to="/stays" class="button button--outline">공간 다시 찾기</NuxtLink>
   </div>
 </template>

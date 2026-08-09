@@ -3,6 +3,7 @@ import { CalendarDays, DoorOpen, RotateCw } from "@lucide/vue";
 import type {
   OperatorPropertyAdapter,
   OperatorRoom,
+  OperatorRoomType,
 } from "~/adapters/operator/property-adapter";
 import {
   formatRoomFloor,
@@ -36,12 +37,18 @@ const room = ref<RoomOperationsRoom | null>(null);
 const loadState = ref<"loading" | "ready" | "error">("loading");
 const loadError = ref("");
 const inventoryRoom = ref<OperatorRoom | null>(null);
+const inventoryRoomType = ref<OperatorRoomType | null>(null);
 const inventorySaveState = ref<"idle" | "saving" | "saved">("idle");
 const inventoryError = ref("");
 const inventoryForm = reactive({
   status: "AVAILABLE",
   isPublished: true,
 });
+const roomTypeHasActiveRate = computed(() =>
+  (inventoryRoomType.value?.ratePlans ?? []).some((ratePlan) =>
+    ["ACTIVE", "PUBLISHED"].includes(ratePlan.status),
+  ),
+);
 let loadSequence = 0;
 
 function toISODate(date: Date) {
@@ -62,6 +69,7 @@ async function loadRoom() {
   loadState.value = "loading";
   loadError.value = "";
   inventoryRoom.value = null;
+  inventoryRoomType.value = null;
   try {
     if (!$roomOperationsAdapter || !$operatorAdapter) {
       throw new Error("객실 데이터 연결을 초기화하지 못했습니다.");
@@ -78,11 +86,20 @@ async function loadRoom() {
     const resolvedRoom = snapshot.rooms.find(({ id }) => id === roomId.value) ?? null;
     room.value = resolvedRoom;
     if (resolvedRoom) {
-      inventoryRoom.value = await $operatorAdapter.getRoom(
-        workspaceSlug.value,
-        resolvedRoom.buildingId,
-        resolvedRoom.id,
-      );
+      const [loadedInventoryRoom, loadedRoomType] = await Promise.all([
+        $operatorAdapter.getRoom(
+          workspaceSlug.value,
+          resolvedRoom.buildingId,
+          resolvedRoom.id,
+        ),
+        $operatorAdapter.getRoomType(
+          workspaceSlug.value,
+          resolvedRoom.buildingId,
+          resolvedRoom.roomTypeId,
+        ),
+      ]);
+      inventoryRoom.value = loadedInventoryRoom;
+      inventoryRoomType.value = loadedRoomType;
       if (sequence !== loadSequence) return;
       if (inventoryRoom.value) {
         inventoryForm.status = inventoryRoom.value.status;
@@ -104,6 +121,11 @@ async function loadRoom() {
 async function saveInventorySettings() {
   inventoryError.value = "";
   if (!$operatorAdapter || !inventoryRoom.value || !room.value) return;
+  if (inventoryForm.isPublished && !roomTypeHasActiveRate.value) {
+    inventoryError.value =
+      "활성 RatePlan이 없는 객실 타입은 판매 노출을 허용할 수 없습니다.";
+    return;
+  }
   inventorySaveState.value = "saving";
   try {
     inventoryRoom.value = await $operatorAdapter.updateRoom({
@@ -264,10 +286,15 @@ useHead(() => ({
             </select>
           </label>
           <label class="sales-toggle">
-            <input v-model="inventoryForm.isPublished" type="checkbox" />
+            <input
+              v-model="inventoryForm.isPublished"
+              type="checkbox"
+              :disabled="!roomTypeHasActiveRate && !inventoryForm.isPublished"
+            />
             <span>
               <strong>판매 노출 허용</strong>
               <small>해제하면 이 실제 객실은 가용 재고에서 제외됩니다.</small>
+              <small v-if="!roomTypeHasActiveRate">활성 RatePlan이 필요합니다.</small>
             </span>
           </label>
         </div>

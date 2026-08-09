@@ -1,5 +1,9 @@
 import type { BookingAdapter } from "./booking-adapter";
-import type { StayAdapter, StaySearchCriteria } from "./stay-adapter";
+import {
+  countStayNights,
+  type StayAdapter,
+  type StaySearchCriteria,
+} from "./stay-adapter";
 import type {
   BookingConfirmation,
   BookingDraft,
@@ -8,11 +12,44 @@ import {
   buildings,
   stays,
 } from "~/features/consumer/stays/mocks/public-stays.mock";
-import type { Building, Stay } from "~/features/consumer/stays/types";
+import type { Building, Stay, StayQuote } from "~/features/consumer/stays/types";
+
+const quoteForNights = (quote: StayQuote, nights: number): StayQuote => {
+  const rentAmount = Math.round((quote.rentAmount / quote.nights) * nights);
+  const accommodationTotalAmount =
+    rentAmount -
+    quote.discountAmount +
+    quote.managementFeeAmount +
+    quote.utilityAmount +
+    quote.cleaningFeeAmount +
+    quote.additionalFeeAmount +
+    quote.taxAmount;
+
+  return {
+    ...quote,
+    nights,
+    rentAmount,
+    accommodationTotalAmount,
+    totalChargeAmount: accommodationTotalAmount + quote.depositAmount,
+  };
+};
 
 export class MockConsumerAdapter implements StayAdapter, BookingAdapter {
   async listStays(criteria: StaySearchCriteria = {}): Promise<readonly Stay[]> {
-    return stays.filter((stay) => {
+    const nights =
+      criteria.checkIn && criteria.checkOut
+        ? countStayNights(criteria.checkIn, criteria.checkOut)
+        : null;
+
+    return stays.map((stay) =>
+      nights && stay.quote
+        ? { ...stay, quote: quoteForNights(stay.quote, nights) }
+        : stay,
+    ).filter((stay) => {
+      const matchesBuilding =
+        !criteria.buildingId || stay.buildingSlug === criteria.buildingId;
+      const matchesRoomType =
+        !criteria.roomTypeId || stay.roomTypeSlug === criteria.roomTypeId;
       const matchesLocation =
         !criteria.location ||
         criteria.location === "서울 전체" ||
@@ -24,7 +61,13 @@ export class MockConsumerAdapter implements StayAdapter, BookingAdapter {
         criteria.availability === "all" ||
         stay.availability === criteria.availability;
 
-      return matchesLocation && matchesGuests && matchesAvailability;
+      return (
+        matchesBuilding &&
+        matchesRoomType &&
+        matchesLocation &&
+        matchesGuests &&
+        matchesAvailability
+      );
     });
   }
 
@@ -45,11 +88,26 @@ export class MockConsumerAdapter implements StayAdapter, BookingAdapter {
     );
   }
 
-  async createBooking(_draft: BookingDraft): Promise<BookingConfirmation> {
+  async createBooking(draft: BookingDraft): Promise<BookingConfirmation> {
+    const stay = stays.find(
+      (candidate) =>
+        candidate.buildingSlug === draft.buildingSlug &&
+        candidate.roomTypeSlug === draft.roomTypeSlug &&
+        candidate.ratePlanId === draft.ratePlanId,
+    );
+    if (!stay?.quote || !stay.ratePlanId) {
+      throw new Error("예약 가능한 요금제가 없습니다.");
+    }
+
     return {
-      publicToken: `demo-${globalThis.crypto?.randomUUID?.() ?? Date.now()}`,
+      reservationId: `demo-${globalThis.crypto?.randomUUID?.() ?? Date.now()}`,
+      ratePlanId: stay.ratePlanId,
       submittedAt: new Date().toISOString(),
-      status: "preview",
+      status: "REQUESTED",
+      quote: quoteForNights(
+        stay.quote,
+        countStayNights(draft.checkIn, draft.checkOut),
+      ),
     };
   }
 }

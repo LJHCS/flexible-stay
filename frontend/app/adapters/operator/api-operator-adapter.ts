@@ -244,6 +244,16 @@ export class ApiOperatorAdapter
   async createInitialInventory(
     input: CreateInitialInventoryInput,
   ): Promise<CreateInitialInventoryResult> {
+    if (
+      input.roomTypes.some(
+        (roomType) =>
+          roomType.baseDailyRent === null ||
+          !Number.isFinite(Number(roomType.baseDailyRent)) ||
+          Number(roomType.baseDailyRent) < 0,
+      )
+    ) {
+      throw new Error("모든 객실 타입에 유효한 1박 기준가가 필요합니다.");
+    }
     const organizationId = this.resolveOrganizationId(input.workspaceSlug);
     const response = await this.request<InitialInventoryApiResponse>(
       `/admin/organizations/${organizationId}/catalog/initial-setup`,
@@ -265,20 +275,17 @@ export class ApiOperatorAdapter
               initial_registration: true,
               registered_room_count: roomType.rooms.length,
             },
-            rate_plan:
-              roomType.baseDailyRent && roomType.baseDailyRent > 0
-                ? this.toRatePlanBody({
-                    name: "Default",
-                    baseDailyRent: roomType.baseDailyRent,
-                    defaultDeposit: 0,
-                    defaultCleaningFee: 0,
-                    defaultCheckInTime: null,
-                    defaultCheckOutTime: null,
-                    status: "ACTIVE",
-                    validFrom: null,
-                    validTo: null,
-                  })
-                : null,
+            rate_plan: this.toRatePlanBody({
+              name: "Default",
+              baseDailyRent: Number(roomType.baseDailyRent),
+              defaultDeposit: 0,
+              defaultCleaningFee: 0,
+              defaultCheckInTime: "15:00",
+              defaultCheckOutTime: "11:00",
+              status: "ACTIVE",
+              validFrom: null,
+              validTo: null,
+            }),
             rooms: roomType.rooms.map((room) => ({
               room_number: room.roomNumber,
               floor: room.floor || null,

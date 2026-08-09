@@ -14,6 +14,9 @@ const props = withDefaults(
 );
 
 const availabilityLabel = computed(() => {
+  if (props.stay.unavailableReason === "quote_unavailable") {
+    return "예약 가능 요금 없음";
+  }
   const labels: Record<Stay["availability"], string> = {
     available: "예약 가능",
     low: "마감 임박",
@@ -47,7 +50,9 @@ const detailRoute = computed(() => ({
     </NuxtLink>
 
     <div class="stay-card__content">
-      <p class="stay-card__eyebrow">{{ stay.district }} · {{ stay.station }}</p>
+      <p class="stay-card__eyebrow">
+        {{ stay.district }}<template v-if="stay.station"> · {{ stay.station }}</template>
+      </p>
       <h3>
         <NuxtLink :to="detailRoute">{{ stay.roomTypeName }}</NuxtLink>
       </h3>
@@ -56,14 +61,23 @@ const detailRoute = computed(() => ({
 
       <ul class="stay-card__facts" aria-label="객실 기본 정보">
         <li>최대 {{ stay.capacity }}명</li>
-        <li>{{ stay.area }}㎡</li>
-        <li>{{ stay.bath }}</li>
+        <li v-if="stay.area !== null">{{ stay.area }}㎡</li>
+        <li v-if="stay.bath">{{ stay.bath }}</li>
       </ul>
 
       <div class="stay-card__price">
-        <div>
-          <strong>월 {{ formatWon(stay.price) }}원</strong>
-          <span>관리비 포함 견적은 상세에서 확인</span>
+        <div v-if="stay.quote">
+          <strong>
+            {{ stay.quote.nights }}박
+            {{ formatWon(stay.quote.accommodationTotalAmount) }}원
+          </strong>
+          <span>
+            보증금 {{ formatWon(stay.quote.depositAmount) }}원 별도 · 기간 견적
+          </span>
+        </div>
+        <div v-else>
+          <strong>선택 기간 견적 없음</strong>
+          <span>다른 날짜를 검색해 주세요</span>
         </div>
         <NuxtLink :to="detailRoute" class="stay-card__arrow" aria-label="상세 보기">
           →

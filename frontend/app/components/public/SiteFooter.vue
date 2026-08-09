@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import BrandLogo from "~/components/brand/BrandLogo.vue";
+
+const config = useRuntimeConfig();
+const isApiDataMode = computed(() => config.public.dataMode === "api");
 </script>
 
 <template>
@@ -36,8 +39,9 @@ import BrandLogo from "~/components/brand/BrandLogo.vue";
     </div>
 
     <div class="site-footer__bottom">
-      <span>© 2026 Flexible Stay. Frontend demo.</span>
-      <span>현재 화면의 예약과 결제는 실제로 처리되지 않습니다.</span>
+      <span>© 2026 Flexible Stay.</span>
+      <span v-if="isApiDataMode">온라인 결제는 지원하지 않으며, 예약 요청은 운영자 승인 전 확정되지 않습니다.</span>
+      <span v-else>Mock 모드에서는 예약과 결제가 실제로 처리되지 않습니다.</span>
     </div>
   </footer>
 </template>

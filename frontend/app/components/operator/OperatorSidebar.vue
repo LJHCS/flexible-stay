@@ -3,6 +3,7 @@ import {
   BedDouble,
   Building2,
   CalendarDays,
+  CalendarRange,
   ChevronRight,
   CreditCard,
   Globe2,
@@ -36,6 +37,7 @@ const primaryItems = computed<NavigationItem[]>(() => [
 const propertyItems = computed<NavigationItem[]>(() => [
   { label: "지점 관리", to: operatorRoutes.buildings(slug.value), icon: Building2 },
   { label: "객실 타입", to: operatorRoutes.roomTypes(slug.value), icon: PanelsTopLeft },
+  { label: "요금·재고", to: operatorRoutes.rateInventory(slug.value), icon: CalendarRange },
   { label: "공개 관리", to: operatorRoutes.listings(slug.value), icon: Globe2 },
 ]);
 

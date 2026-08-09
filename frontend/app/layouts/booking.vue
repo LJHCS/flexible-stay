@@ -1,5 +1,9 @@
 <script setup lang="ts">
 import BrandLogo from "~/components/brand/BrandLogo.vue";
+
+const isApiDataMode = computed(
+  () => useRuntimeConfig().public.dataMode === "api",
+);
 </script>
 
 <template>
@@ -19,7 +23,8 @@ import BrandLogo from "~/components/brand/BrandLogo.vue";
         <NuxtLink to="/privacy">개인정보 처리방침</NuxtLink>
         <NuxtLink to="/cancellation-policy">취소 정책</NuxtLink>
       </nav>
-      <span>© 2026 Flexible Stay · 화면용 데모</span>
+      <span v-if="isApiDataMode">© 2026 Flexible Stay · 예약 요청은 승인 전 확정되지 않습니다.</span>
+      <span v-else>© 2026 Flexible Stay · Mock 예약 화면</span>
     </footer>
   </div>
 </template>

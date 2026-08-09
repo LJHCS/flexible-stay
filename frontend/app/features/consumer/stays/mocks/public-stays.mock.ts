@@ -1,6 +1,28 @@
-import type { Building, Stay } from "../types";
+import type { Building, Stay, StayQuote } from "../types";
 
 export type { Building, Stay } from "../types";
+
+const createMockQuote = (
+  rentAmount: number,
+  depositAmount: number,
+  cleaningFeeAmount: number,
+): StayQuote => {
+  const accommodationTotalAmount = rentAmount + cleaningFeeAmount;
+  return {
+    nights: 30,
+    rentAmount,
+    discountAmount: 0,
+    managementFeeAmount: 0,
+    utilityAmount: 0,
+    cleaningFeeAmount,
+    additionalFeeAmount: 0,
+    taxAmount: 0,
+    depositAmount,
+    accommodationTotalAmount,
+    totalChargeAmount: accommodationTotalAmount + depositAmount,
+    currency: "KRW",
+  };
+};
 
 export const stays: Stay[] = [
   {
@@ -15,10 +37,12 @@ export const stays: Stay[] = [
     area: 18.4,
     bath: "전용 욕실",
     station: "성수역 도보 8분",
-    price: 1190000,
-    totalPrice: 2861000,
-    availableFrom: "8월 3일 입주 가능",
+    availableRoomCount: 4,
+    ratePlanId: "rate-plan-standard-seongsu",
+    quote: createMockQuote(1190000, 400000, 81000),
+    availableFrom: "선택한 날짜 입주 가능",
     availability: "available",
+    unavailableReason: null,
     image:
       "https://images.unsplash.com/photo-1600566753086-00f18fb6b3ea?auto=format&fit=crop&w=1400&q=86",
     gallery: [
@@ -42,10 +66,12 @@ export const stays: Stay[] = [
     area: 13.2,
     bath: "공용 욕실",
     station: "홍대입구역 도보 10분",
-    price: 890000,
-    totalPrice: 2290000,
+    availableRoomCount: 1,
+    ratePlanId: "rate-plan-private-yeonnam",
+    quote: createMockQuote(890000, 400000, 110000),
     availableFrom: "남은 객실 1개",
     availability: "low",
+    unavailableReason: null,
     image:
       "https://images.unsplash.com/photo-1595526114035-0d45ed16cfbf?auto=format&fit=crop&w=1400&q=86",
     gallery: [
@@ -67,10 +93,12 @@ export const stays: Stay[] = [
     area: 16.8,
     bath: "전용 욕실",
     station: "신림역 도보 7분",
-    price: 760000,
-    totalPrice: 1990000,
+    availableRoomCount: 3,
+    ratePlanId: "rate-plan-compact-sillim",
+    quote: createMockQuote(760000, 400000, 70000),
     availableFrom: "즉시 입주 가능",
     availability: "available",
+    unavailableReason: null,
     image:
       "https://images.unsplash.com/photo-1554995207-c18c203602cb?auto=format&fit=crop&w=1400&q=86",
     gallery: [
@@ -92,10 +120,12 @@ export const stays: Stay[] = [
     area: 23.6,
     bath: "전용 욕실",
     station: "성수역 도보 8분",
-    price: 1490000,
-    totalPrice: 3520000,
+    availableRoomCount: 0,
+    ratePlanId: null,
+    quote: null,
     availableFrom: "선택한 날짜 예약 마감",
     availability: "closed",
+    unavailableReason: "sold_out",
     image:
       "https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=1400&q=86",
     gallery: [
@@ -117,10 +147,12 @@ export const stays: Stay[] = [
     area: 25.1,
     bath: "전용 욕실",
     station: "홍대입구역 도보 10분",
-    price: 1390000,
-    totalPrice: 3310000,
-    availableFrom: "8월 18일 입주 가능",
+    availableRoomCount: 3,
+    ratePlanId: "rate-plan-loft-yeonnam",
+    quote: createMockQuote(1390000, 450000, 80000),
+    availableFrom: "선택한 날짜 입주 가능",
     availability: "available",
+    unavailableReason: null,
     image:
       "https://images.unsplash.com/photo-1615874694520-474822394e73?auto=format&fit=crop&w=1400&q=86",
     gallery: [
@@ -142,10 +174,12 @@ export const stays: Stay[] = [
     area: 33.8,
     bath: "공용 욕실",
     station: "신림역 도보 7분",
-    price: 690000,
-    totalPrice: 1820000,
-    availableFrom: "9월 1일 입주 가능",
+    availableRoomCount: 2,
+    ratePlanId: "rate-plan-share-sillim",
+    quote: createMockQuote(690000, 350000, 90000),
+    availableFrom: "선택한 날짜 입주 가능",
     availability: "available",
+    unavailableReason: null,
     image:
       "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1400&q=86",
     gallery: [

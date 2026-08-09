@@ -1,5 +1,22 @@
 export type StayAvailability = "available" | "low" | "closed";
 
+export type StayUnavailableReason = "sold_out" | "quote_unavailable";
+
+export type StayQuote = {
+  nights: number;
+  rentAmount: number;
+  discountAmount: number;
+  managementFeeAmount: number;
+  utilityAmount: number;
+  cleaningFeeAmount: number;
+  additionalFeeAmount: number;
+  taxAmount: number;
+  depositAmount: number;
+  accommodationTotalAmount: number;
+  totalChargeAmount: number;
+  currency: string;
+};
+
 export type Stay = {
   id: string;
   buildingSlug: string;
@@ -9,13 +26,15 @@ export type Stay = {
   roomTypeName: string;
   tagline: string;
   capacity: number;
-  area: number;
-  bath: "전용 욕실" | "공용 욕실";
-  station: string;
-  price: number;
-  totalPrice: number;
+  area: number | null;
+  bath: "전용 욕실" | "공용 욕실" | null;
+  station: string | null;
+  availableRoomCount: number;
+  ratePlanId: string | null;
+  quote: StayQuote | null;
   availableFrom: string;
   availability: StayAvailability;
+  unavailableReason: StayUnavailableReason | null;
   image: string;
   gallery: string[];
   features: string[];
