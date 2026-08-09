@@ -147,6 +147,9 @@ function normalize(overrides = {}) {
           room_type_name: "Studio",
           capacity: 2,
           available_room_count: 1,
+          rooms: [
+            { room_id: "room-1", room_number: "101", floor: "1" },
+          ],
           rate_plan_id: "rate-1",
           quote: quote(),
         },
@@ -169,6 +172,9 @@ test("snake_case responses map to the operator rate inventory contract", () => {
   assert.equal(studio.physicalRoomCount, 2);
   assert.equal(studio.salesEnabledRoomCount, 1);
   assert.equal(studio.availableRoomCount, 1);
+  assert.deepEqual(studio.availableRooms, [
+    { id: "room-1", roomNumber: "101", floor: "1" },
+  ]);
   assert.equal(studio.ratePlanId, "rate-1");
   assert.equal(studio.baseDailyRent, 65000);
   assert.equal(studio.defaultRatePlan.defaultCleaningFee, 80000);
@@ -243,6 +249,9 @@ test("capacity and missing active rate plan have explicit reasons", () => {
           room_type_name: "Studio",
           capacity: 2,
           available_room_count: 1,
+          rooms: [
+            { room_id: "room-1", room_number: "101", floor: null },
+          ],
           rate_plan_id: null,
           quote: null,
         },
@@ -351,6 +360,8 @@ test("mock adapter uses strict whole-period overlap and validates input", async 
   assert.equal(snapshot.items[0].physicalRoomCount, 2);
   assert.equal(snapshot.items[0].salesEnabledRoomCount, 2);
   assert.equal(snapshot.items[0].availableRoomCount, 2);
+  assert.equal(snapshot.items[0].availableRooms.length, 2);
+  assert.ok(snapshot.items[0].availableRooms.every((room) => room.id));
   assert.equal(snapshot.items[0].quote.nights, 3);
   assert.equal(snapshot.items[0].availabilityReason, null);
 
@@ -380,4 +391,62 @@ test("mock adapter uses strict whole-period overlap and validates input", async 
       }),
     /later than/,
   );
+});
+
+test("availability room details are retained even when backend count differs", () => {
+  const snapshot = normalize({
+    availability: {
+      organization_id: "org-1",
+      check_in_date: options.checkInDate,
+      check_out_date: options.checkOutDate,
+      guests: 2,
+      results: [
+        {
+          building_id: "building-1",
+          building_name: "Seoul House",
+          room_type_id: "type-1",
+          room_type_name: "Studio",
+          capacity: 2,
+          available_room_count: 2,
+          rooms: [
+            { room_id: "room-1", room_number: "101", floor: "1" },
+          ],
+          rate_plan_id: "rate-1",
+          quote: quote(),
+        },
+      ],
+    },
+  });
+
+  assert.equal(snapshot.items[0].availableRoomCount, 2);
+  assert.deepEqual(snapshot.items[0].availableRooms, [
+    { id: "room-1", roomNumber: "101", floor: "1" },
+  ]);
+
+  const reverseMismatch = normalize({
+    availability: {
+      organization_id: "org-1",
+      check_in_date: options.checkInDate,
+      check_out_date: options.checkOutDate,
+      guests: 2,
+      results: [
+        {
+          building_id: "building-1",
+          building_name: "Seoul House",
+          room_type_id: "type-1",
+          room_type_name: "Studio",
+          capacity: 2,
+          available_room_count: 0,
+          rooms: [
+            { room_id: "room-1", room_number: "101", floor: "1" },
+          ],
+          rate_plan_id: "rate-1",
+          quote: null,
+        },
+      ],
+    },
+  });
+
+  assert.equal(reverseMismatch.items[0].availableRoomCount, 0);
+  assert.equal(reverseMismatch.items[0].availableRooms.length, 1);
 });

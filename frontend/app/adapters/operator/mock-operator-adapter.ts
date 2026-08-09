@@ -1,6 +1,7 @@
 import type {
   CreateInitialInventoryInput,
   CreateInitialInventoryResult,
+  CreateOperatorPropertyInput,
   CreateOperatorRoomInput,
   CreateOperatorRatePlanInput,
   CreateOperatorRoomTypeInput,
@@ -17,6 +18,7 @@ import type {
 import type { OperatorReservationAdapter } from "./reservation-adapter";
 import type {
   CreateOperatorReservationInput,
+  OperatorReservationListStatus,
   OperatorReservationSummary,
 } from "~/features/operator/reservations/types";
 
@@ -99,11 +101,37 @@ const reservations: OperatorReservationSummary[] = [
   {
     id: "reservation-401",
     workspaceSlug: "jinsung-stay",
+    organizationId: "organization-jinsung",
+    roomId: "room-401",
+    guestId: "guest-401",
+    ratePlanId: "rate-plan-standard",
+    roomScheduleBlockId: "schedule-block-401",
+    source: "FLEXIBLE_STAY_MARKETPLACE",
+    externalReservationId: null,
+    idempotencyKey: null,
     guestName: "이서준",
+    roomNumber: "401",
+    roomTypeName: "스탠다드 스튜디오",
     roomName: "진성빌딩 · 401호",
     checkIn: "2026-07-10",
     checkOut: "2026-08-15",
-    status: "IN_HOUSE",
+    checkedInAt: "2026-07-10T06:00:00.000Z",
+    checkedOutAt: null,
+    status: "CHECKED_IN",
+    rentAmount: 2_340_000,
+    discountAmount: 0,
+    managementFeeAmount: 0,
+    utilityAmount: 0,
+    cleaningFeeAmount: 80_000,
+    additionalFeeAmount: 0,
+    taxAmount: 0,
+    depositAmount: 500_000,
+    accommodationTotalAmount: 2_420_000,
+    totalChargeAmount: 2_920_000,
+    currency: "KRW",
+    bookedAt: "2026-06-20T02:00:00.000Z",
+    cancelledAt: null,
+    cancellationReason: null,
   },
 ];
 
@@ -154,6 +182,34 @@ export class MockOperatorAdapter
       property.region = input.patch.neighborhood ?? "";
     }
     property.roomCount = rooms.filter((room) => room.buildingId === property.id).length;
+    return { ...property };
+  }
+
+  async createProperty(
+    input: CreateOperatorPropertyInput,
+  ): Promise<OperatorPropertyDetail> {
+    const timestamp = Date.now();
+    const property: OperatorPropertyDetail = {
+      id: `building-${timestamp}`,
+      workspaceSlug: input.workspaceSlug,
+      name: input.property.name,
+      region: input.property.neighborhood ?? "",
+      neighborhood: input.property.neighborhood ?? "",
+      address: input.property.address,
+      roomCount: 0,
+      status: input.property.status,
+      timezone: input.property.timezone,
+      overview: "",
+      overviewImage: "",
+      location: input.property.neighborhood
+        ? { region: input.property.neighborhood }
+        : null,
+      infra: null,
+      spots: null,
+      accommodationPolicy: null,
+      precautions: "",
+    };
+    properties.unshift(property);
     return { ...property };
   }
 
@@ -367,9 +423,14 @@ export class MockOperatorAdapter
     return room;
   }
 
-  async listReservations(workspaceSlug: string) {
+  async listReservations(
+    workspaceSlug: string,
+    status: OperatorReservationListStatus = "ALL",
+  ) {
     return reservations.filter(
-      (reservation) => reservation.workspaceSlug === workspaceSlug,
+      (reservation) =>
+        reservation.workspaceSlug === workspaceSlug &&
+        (status === "ALL" || reservation.status === status),
     );
   }
 
@@ -384,22 +445,141 @@ export class MockOperatorAdapter
   }
 
   async createReservation(input: CreateOperatorReservationInput) {
+    const existing = input.idempotencyKey
+      ? reservations.find(
+          (reservation) =>
+            reservation.workspaceSlug === input.workspaceSlug &&
+            reservation.idempotencyKey === input.idempotencyKey,
+        )
+      : null;
+    if (existing) return existing;
+
+    const roomType = roomTypes.find((candidate) => {
+      const property = properties.find(
+        (item) =>
+          item.id === candidate.buildingId &&
+          item.workspaceSlug === input.workspaceSlug,
+      );
+      return Boolean(property) && candidate.id === input.roomTypeId;
+    });
+    if (!roomType) throw new Error("객실 타입을 찾을 수 없습니다.");
+    if (roomType.capacity < input.guests) {
+      throw new Error("예약 인원이 객실 타입 정원을 초과합니다.");
+    }
+
+    const room = rooms.find(
+      (candidate) =>
+        candidate.roomTypeId === roomType.id &&
+        candidate.status === "AVAILABLE" &&
+        candidate.isPublished,
+    );
+    if (!room) throw new Error("선택한 기간에 예약 가능한 객실이 없습니다.");
+
+    const ratePlan = roomType.ratePlans.find(
+      (candidate) =>
+        candidate.status === "ACTIVE" &&
+        (!input.ratePlanId || candidate.id === input.ratePlanId),
+    );
+    if (!ratePlan) throw new Error("예약 가능한 요금제를 찾을 수 없습니다.");
+
+    const checkInAt = Date.parse(`${input.checkIn}T00:00:00Z`);
+    const checkOutAt = Date.parse(`${input.checkOut}T00:00:00Z`);
+    const nights = (checkOutAt - checkInAt) / 86_400_000;
+    if (!Number.isInteger(nights) || nights <= 0) {
+      throw new Error("퇴실일은 입주일보다 늦어야 합니다.");
+    }
+
+    const rentAmount = ratePlan.baseDailyRent * nights;
+    const accommodationTotalAmount = rentAmount + ratePlan.defaultCleaningFee;
+    const totalChargeAmount = accommodationTotalAmount + ratePlan.defaultDeposit;
+    const timestamp = Date.now();
     const reservation: OperatorReservationSummary = {
-      ...input,
-      id: `reservation-${Date.now()}`,
-      status: "CONFIRMED",
+      id: `reservation-${timestamp}`,
+      workspaceSlug: input.workspaceSlug,
+      organizationId: `organization-${input.workspaceSlug}`,
+      roomId: room.id,
+      guestId: `guest-${timestamp}`,
+      ratePlanId: ratePlan.id,
+      roomScheduleBlockId: `schedule-block-${timestamp}`,
+      source: input.source ?? "FLEXIBLE_STAY_MARKETPLACE",
+      externalReservationId: input.externalReservationId ?? null,
+      idempotencyKey: input.idempotencyKey ?? null,
+      guestName: input.guest.name,
+      roomNumber: room.roomNumber,
+      roomTypeName: roomType.name,
+      roomName: `${roomType.name} ${room.roomNumber}`,
+      checkIn: input.checkIn,
+      checkOut: input.checkOut,
+      checkedInAt: null,
+      checkedOutAt: null,
+      status: "REQUESTED",
+      rentAmount,
+      discountAmount: 0,
+      managementFeeAmount: 0,
+      utilityAmount: 0,
+      cleaningFeeAmount: ratePlan.defaultCleaningFee,
+      additionalFeeAmount: 0,
+      taxAmount: 0,
+      depositAmount: ratePlan.defaultDeposit,
+      accommodationTotalAmount,
+      totalChargeAmount,
+      currency: "KRW",
+      bookedAt: new Date(timestamp).toISOString(),
+      cancelledAt: null,
+      cancellationReason: null,
     };
     reservations.push(reservation);
     return reservation;
   }
 
-  async approveReservation(workspaceSlug: string, reservationId: string) {
+  async approveReservation(
+    workspaceSlug: string,
+    reservationId: string,
+    _reason?: string,
+  ) {
     const reservation = reservations.find(
       (item) => item.workspaceSlug === workspaceSlug && item.id === reservationId,
     );
     if (!reservation) throw new Error("Reservation not found");
+    if (reservation.status !== "REQUESTED") {
+      throw new Error(`Reservation status is ${reservation.status}`);
+    }
     reservation.status = "CONFIRMED";
     return reservation;
+  }
+
+  async rejectReservation(
+    workspaceSlug: string,
+    reservationId: string,
+    reason: string,
+  ) {
+    const reservation = reservations.find(
+      (item) => item.workspaceSlug === workspaceSlug && item.id === reservationId,
+    );
+    if (!reservation) throw new Error("Reservation not found");
+    if (reservation.status !== "REQUESTED" && reservation.status !== "CONFIRMED") {
+      throw new Error(`Reservation status is ${reservation.status}`);
+    }
+    reservation.status = "REJECTED";
+    reservation.cancelledAt = new Date().toISOString();
+    reservation.cancellationReason = reason;
+    return reservation;
+  }
+
+  async expireHolds(workspaceSlug: string) {
+    const expirationThreshold = Date.now() - 2 * 60 * 60 * 1000;
+    let expiredCount = 0;
+    for (const reservation of reservations) {
+      if (
+        reservation.workspaceSlug === workspaceSlug &&
+        reservation.status === "REQUESTED" &&
+        Date.parse(reservation.bookedAt) <= expirationThreshold
+      ) {
+        reservation.status = "EXPIRED";
+        expiredCount += 1;
+      }
+    }
+    return { expiredCount };
   }
 }
 

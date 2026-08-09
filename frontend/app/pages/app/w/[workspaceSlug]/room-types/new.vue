@@ -13,9 +13,11 @@ import type {
   OperatorPropertyAdapter,
   OperatorPropertySummary,
   OperatorRoomType,
+  OperatorStayRuleDraft,
   OperatorStructuredValue,
 } from "~/adapters/operator/property-adapter";
 import { useOperatorWorkspaceRoute } from "~/features/operator/composables/useOperatorWorkspaceRoute";
+import StayRuleEditor from "~/features/operator/room-types/components/StayRuleEditor.vue";
 import { operatorRoutes } from "~/routes/operator-routes";
 
 definePageMeta({
@@ -37,6 +39,7 @@ const isLoading = ref(true);
 const loadError = ref("");
 const isSaving = ref(false);
 const formError = ref("");
+const submittedStayRuleCount = ref(0);
 
 const form = reactive({
   name: "",
@@ -60,6 +63,7 @@ const form = reactive({
   ratePlanStatus: "ACTIVE",
   validFrom: "",
   validTo: "",
+  stayRules: [] as OperatorStayRuleDraft[],
 });
 
 const toErrorMessage = (error: unknown, fallback: string) =>
@@ -95,6 +99,53 @@ function parseStructuredValue(value: string): OperatorStructuredValue | null {
   return parsed as OperatorStructuredValue;
 }
 
+function toNullableNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function stayRuleValidationError(rules: OperatorStayRuleDraft[]): string {
+  for (const [index, rule] of rules.entries()) {
+    const label = `체류 규칙 ${index + 1}`;
+    if (!rule.name.trim()) return `${label}의 이름을 입력해 주세요.`;
+    if (!Number.isInteger(Number(rule.minStayDays)) || Number(rule.minStayDays) < 1) {
+      return `${label}의 최소 숙박일은 1일 이상의 정수여야 합니다.`;
+    }
+    if (
+      !Number.isFinite(Number(rule.discountRate)) ||
+      Number(rule.discountRate) < 0 ||
+      Number(rule.discountRate) > 1
+    ) {
+      return `${label}의 할인율은 0 이상 1 이하여야 합니다.`;
+    }
+    const overrideFields: Array<[string, unknown]> = [
+      ["보증금", rule.depositOverride],
+      ["청소비", rule.cleaningFeeOverride],
+    ];
+    for (const [field, value] of overrideFields) {
+      const parsed = toNullableNumber(value);
+      if (value !== null && value !== "" && (parsed === null || parsed < 0)) {
+        return `${label}의 ${field} override는 0 이상이어야 합니다.`;
+      }
+    }
+  }
+  return "";
+}
+
+function normalizeStayRules(rules: OperatorStayRuleDraft[]): OperatorStayRuleDraft[] {
+  return rules.map((rule) => ({
+    name: rule.name.trim(),
+    minStayDays: Number(rule.minStayDays),
+    discountRate: Number(rule.discountRate),
+    depositOverride: toNullableNumber(rule.depositOverride),
+    cleaningFeeOverride: toNullableNumber(rule.cleaningFeeOverride),
+    checkInTimeOverride: rule.checkInTimeOverride || null,
+    checkOutTimeOverride: rule.checkOutTimeOverride || null,
+    status: rule.status,
+  }));
+}
+
 async function loadBuildings() {
   isLoading.value = true;
   loadError.value = "";
@@ -128,6 +179,26 @@ async function submit() {
     formError.value = "요금제 이름과 1박 기준가를 확인해 주세요.";
     return;
   }
+  if (
+    form.createRatePlan &&
+    [form.defaultDeposit, form.defaultCleaningFee].some(
+      (value) => !Number.isFinite(Number(value)) || Number(value) < 0,
+    )
+  ) {
+    formError.value = "기본 보증금과 청소비는 0 이상이어야 합니다.";
+    return;
+  }
+  if (form.createRatePlan && form.validFrom && form.validTo && form.validFrom > form.validTo) {
+    formError.value = "적용 종료일은 시작일보다 빠를 수 없습니다.";
+    return;
+  }
+  const stayRuleError = form.createRatePlan
+    ? stayRuleValidationError(form.stayRules)
+    : "";
+  if (stayRuleError) {
+    formError.value = stayRuleError;
+    return;
+  }
   if (!$operatorAdapter) return;
 
   isSaving.value = true;
@@ -157,9 +228,13 @@ async function submit() {
             status: form.ratePlanStatus,
             validFrom: form.validFrom || null,
             validTo: form.validTo || null,
+            stayRules: normalizeStayRules(form.stayRules),
           }
         : null,
     });
+    submittedStayRuleCount.value = form.createRatePlan
+      ? form.stayRules.length
+      : 0;
   } catch (error) {
     formError.value = toErrorMessage(error, "객실 타입을 등록하지 못했습니다.");
   } finally {
@@ -202,7 +277,13 @@ watch(workspaceSlug, loadBuildings);
 
     <section v-else-if="createdRoomType" class="success" role="status">
       <CheckCircle2 :size="22" aria-hidden="true" />
-      <div><strong>{{ createdRoomType.name }} 등록을 완료했습니다.</strong><p>객실 타입 공통 정보와 선택한 기준 일 요금이 저장되었습니다.</p></div>
+      <div>
+        <strong>{{ createdRoomType.name }} 등록을 완료했습니다.</strong>
+        <p>객실 타입 공통 정보와 선택한 기준 일 요금이 저장되었습니다.</p>
+        <p v-if="submittedStayRuleCount">
+          체류 규칙 {{ submittedStayRuleCount }}개를 생성 요청에 포함했습니다. 현재 조회 API에는 stay_rules가 없어 저장값을 다시 표시하거나 검증할 수 없습니다.
+        </p>
+      </div>
       <NuxtLink :to="{ path: operatorRoutes.roomType(workspaceSlug, createdRoomType.id), query: { buildingId: createdRoomType.buildingId } }">상세 보기</NuxtLink>
     </section>
 
@@ -242,6 +323,7 @@ watch(workspaceSlug, loadBuildings);
           <label><span>기본 체크아웃</span><input v-model="form.defaultCheckOutTime" type="time" /></label>
           <label><span>적용 시작일</span><input v-model="form.validFrom" type="date" /></label>
           <label><span>적용 종료일</span><input v-model="form.validTo" type="date" /></label>
+          <StayRuleEditor v-model="form.stayRules" />
         </div>
       </section>
 

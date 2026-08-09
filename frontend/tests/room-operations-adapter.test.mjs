@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { normalizeRoomOperations } from "../app/adapters/operator/api-room-operations-adapter.ts";
 import { mockOperatorAdapter } from "../app/adapters/operator/mock-operator-adapter.ts";
+import { mockRoomOperationsAdapter } from "../app/adapters/operator/mock-room-operations-adapter.ts";
 import { roomOperationsRooms } from "../app/features/operator/rooms/mocks/room-operations.mock.ts";
 
 function room(overrides = {}) {
@@ -51,6 +52,8 @@ test("room operation dates are derived in each building timezone", () => {
   });
   assert.equal(snapshot.calendarItems[0].startAt, "2026-08-07");
   assert.equal(snapshot.calendarItems[0].endAt, "2026-08-08");
+  assert.equal(snapshot.calendarItems[0].reservationId, "reservation-1");
+  assert.equal(snapshot.calendarItems[0].backendStatus, "CONFIRMED");
 });
 
 test("future reservations remain next reservations without occupying today", () => {
@@ -103,6 +106,9 @@ test("maintenance and sale restrictions override reservation display state", () 
 
   assert.equal(snapshot.rooms[0].status, "maintenance");
   assert.equal(snapshot.rooms[0].isSellable, false);
+  assert.equal(snapshot.rooms[0].blocks[0].blockType, "MAINTENANCE");
+  assert.equal(snapshot.rooms[0].blocks[0].backendStatus, "ACTIVE");
+  assert.equal(snapshot.rooms[0].blocks[0].reason, "에어컨 수리");
   assert.equal(snapshot.rooms[1].status, "blocked");
   assert.equal(snapshot.rooms[1].isSellable, false);
 });
@@ -135,6 +141,82 @@ test("active reservation HOLD is shown once and blocks sellability", () => {
   assert.equal(snapshot.rooms[0].isSellable, false);
   assert.equal(snapshot.calendarItems.length, 1);
   assert.equal(snapshot.calendarItems[0].kind, "hold");
+  assert.equal(snapshot.calendarItems[0].reservationId, "reservation-1");
+  assert.equal(snapshot.calendarItems[0].expiresAt, "2099-01-01T00:00:00+00:00");
+  assert.equal(snapshot.calendarItems[0].backendStatus, "HELD");
+});
+
+test("inactive blocks remain available as metadata without occupying inventory", () => {
+  const snapshot = normalizeRoomOperations(
+    {
+      rooms: [
+        room({
+          blocks: [
+            {
+              id: "old-block",
+              block_type: "OWNER_BLOCK",
+              status: "CANCELLED",
+              start_at: "2026-08-07T15:00:00+00:00",
+              end_at: "2026-08-09T15:00:00+00:00",
+              expires_at: null,
+              reason: "판매 재개",
+              reservation_id: "reservation-1",
+            },
+          ],
+        }),
+      ],
+    },
+    "2026-08-08",
+  );
+
+  assert.equal(snapshot.rooms[0].status, "available");
+  assert.equal(snapshot.calendarItems.length, 0);
+  assert.deepEqual(snapshot.rooms[0].blocks[0], {
+    id: "old-block",
+    roomId: "room-1",
+    blockType: "OWNER_BLOCK",
+    backendStatus: "CANCELLED",
+    sourceStartAt: "2026-08-07T15:00:00+00:00",
+    sourceEndAt: "2026-08-09T15:00:00+00:00",
+    startDate: "2026-08-08",
+    endDate: "2026-08-10",
+    expiresAt: null,
+    reason: "판매 재개",
+    reservationId: "reservation-1",
+    kind: "block",
+    isActive: false,
+  });
+});
+
+test("mock room operations preserve block metadata consistently", async () => {
+  const snapshot = await mockRoomOperationsAdapter.getOperations("jinsung-stay", {
+    selectedDate: "2026-07-31",
+    fromDate: "2026-07-27",
+    toDate: "2026-08-04",
+  });
+  const holdRoom = snapshot.rooms.find((item) => item.id === "room-404");
+  const maintenanceRoom = snapshot.rooms.find((item) => item.id === "room-304");
+  const hold = holdRoom?.blocks?.find((item) => item.kind === "hold");
+  const maintenance = maintenanceRoom?.blocks?.find(
+    (item) => item.kind === "maintenance",
+  );
+
+  assert.ok(hold);
+  assert.equal(hold.backendStatus, "HELD");
+  assert.equal(hold.blockType, "RESERVATION_HOLD");
+  assert.ok(hold.expiresAt);
+  assert.ok(hold.sourceStartAt.includes("T"));
+  assert.equal(
+    snapshot.calendarItems.find((item) => item.id === "calendar-hold-404")
+      ?.expiresAt,
+    hold.expiresAt,
+  );
+
+  assert.ok(maintenance);
+  assert.equal(maintenance.backendStatus, "ACTIVE");
+  assert.equal(maintenance.blockType, "MAINTENANCE");
+  assert.ok(maintenance.reason);
+  assert.equal(maintenance.reservationId, null);
 });
 
 test("shared mock room and room type identifiers match the catalog", async () => {

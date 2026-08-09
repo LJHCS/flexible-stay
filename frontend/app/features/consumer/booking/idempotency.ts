@@ -1,7 +1,5 @@
-import type { BookingDraft } from "~/features/consumer/booking/types";
-
-type BookingRequestFingerprintInput = Omit<BookingDraft, "idempotencyKey">;
-type IdempotencyStorage = Pick<Storage, "getItem" | "setItem">;
+type IdempotencyStorage = Pick<Storage, "getItem" | "setItem"> &
+  Partial<Pick<Storage, "removeItem">>;
 
 const STORAGE_PREFIX = "flexible-stay:booking-request:";
 const volatileKeys = new Map<string, string>();
@@ -19,9 +17,7 @@ function fallbackHash(value: string) {
     .padStart(8, "0")}`;
 }
 
-export async function fingerprintBookingRequest(
-  input: BookingRequestFingerprintInput,
-) {
+export async function fingerprintBookingRequest<Input extends object>(input: Input) {
   const serialized = JSON.stringify(input);
   if (globalThis.crypto?.subtle) {
     const digest = await globalThis.crypto.subtle.digest(
@@ -67,4 +63,20 @@ export function getOrCreateBookingIdempotencyKey(
     // The in-memory value still keeps retries stable for this page lifetime.
   }
   return created;
+}
+
+export function clearBookingIdempotencyKey(
+  fingerprint: string,
+  storage?: IdempotencyStorage,
+) {
+  const storageKey = `${STORAGE_PREFIX}${fingerprint}`;
+  const resolvedStorage =
+    storage ?? (import.meta.client ? globalThis.sessionStorage : undefined);
+
+  volatileKeys.delete(fingerprint);
+  try {
+    resolvedStorage?.removeItem?.(storageKey);
+  } catch {
+    // A successful request is already complete even if storage cleanup is blocked.
+  }
 }

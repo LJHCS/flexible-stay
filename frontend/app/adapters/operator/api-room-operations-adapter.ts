@@ -1,6 +1,7 @@
 import type {
   RoomCalendarItem,
   RoomCalendarItemKind,
+  RoomOperationBlockSummary,
   RoomOperationalStatus,
   RoomOperationsRoom,
   RoomReservationSummary,
@@ -102,6 +103,18 @@ function formatShortDate(value: string) {
   return `${Number(month)}월 ${Number(day)}일`;
 }
 
+function formatLocalDateTime(value: string, timezone: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "만료 시간 확인 필요";
+  return new Intl.DateTimeFormat("ko-KR", {
+    timeZone: timezone,
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
 function isActiveRange(startDate: string, endDate: string, date: string) {
   return startDate <= date && date < endDate;
 }
@@ -117,7 +130,9 @@ function reservationStatus(status: string): RoomReservationSummary["status"] {
   return "unknown";
 }
 
-function blockKind(blockType: string): RoomCalendarItemKind | null {
+function blockKind(
+  blockType: string,
+): Exclude<RoomCalendarItemKind, "reservation"> | null {
   const normalized = blockType.toUpperCase();
   if (normalized === "RESERVATION_CONFIRMED") return null;
   if (normalized === "RESERVATION_HOLD") return "hold";
@@ -172,31 +187,59 @@ function reservationCalendarItem(
     label: `${summary.guestName} · ${status === "occupied" ? "재실" : "예약"}`,
     startLabel: `입실 · ${summary.guestName}`,
     endLabel: `퇴실 · ${summary.guestName}`,
+    backendStatus: canonicalStatus,
+    sourceStartAt: reservation.start_at,
+    sourceEndAt: reservation.end_at,
+    reservationId: reservation.id,
   };
 }
 
-function blockCalendarItem(
+function normalizeBlock(
   roomId: string,
   block: RoomOperationsApiBlock,
   timezone: string,
-): RoomCalendarItem | null {
-  if (!activeBlock(block)) return null;
+): RoomOperationBlockSummary {
   const kind = blockKind(block.block_type);
-  if (!kind) return null;
+  return {
+    id: block.id,
+    roomId,
+    blockType: block.block_type,
+    backendStatus: block.status,
+    sourceStartAt: block.start_at,
+    sourceEndAt: block.end_at,
+    startDate: localDate(block.start_at, timezone),
+    endDate: localDate(block.end_at, timezone),
+    expiresAt: block.expires_at,
+    reason: block.reason,
+    reservationId: block.reservation_id,
+    kind,
+    isActive: activeBlock(block),
+  };
+}
+
+function blockCalendarItem(block: RoomOperationBlockSummary): RoomCalendarItem | null {
+  if (!block.isActive || !block.kind) return null;
   return {
     id: `block-${block.id}`,
-    roomId,
-    kind,
-    status: blockStatus(kind),
-    startAt: localDate(block.start_at, timezone),
-    endAt: localDate(block.end_at, timezone),
+    roomId: block.roomId,
+    kind: block.kind,
+    status: blockStatus(block.kind),
+    startAt: block.startDate,
+    endAt: block.endDate,
     label:
       block.reason?.trim() ||
-      (kind === "hold"
+      (block.kind === "hold"
         ? "예약 HOLD"
-        : kind === "maintenance"
+        : block.kind === "maintenance"
           ? "정비 일정"
           : "판매 중지"),
+    backendStatus: block.backendStatus,
+    sourceStartAt: block.sourceStartAt,
+    sourceEndAt: block.sourceEndAt,
+    blockType: block.blockType,
+    expiresAt: block.expiresAt,
+    reservationId: block.reservationId,
+    reason: block.reason,
   };
 }
 
@@ -255,8 +298,12 @@ function nextAction(
   currentReservation: RoomReservationSummary | undefined,
   nextReservation: RoomReservationSummary | undefined,
   activeOperation: RoomCalendarItem | undefined,
+  timezone: string,
 ) {
   if (activeOperation) {
+    if (activeOperation.kind === "hold" && activeOperation.expiresAt) {
+      return `HOLD · ${formatLocalDateTime(activeOperation.expiresAt, timezone)} 만료`;
+    }
     return `${activeOperation.label} · ${formatShortDate(activeOperation.endAt)} 종료 예정`;
   }
   if (status === "move_in") return `${formatShortDate(selectedDate)} 입실 예정`;
@@ -281,11 +328,12 @@ function normalizeRoom(
     )
     .map((reservation) => toReservationSummary(reservation, timezone))
     .sort((left, right) => left.startDate.localeCompare(right.startDate));
+  const blocks = room.blocks.map((block) => normalizeBlock(room.id, block, timezone));
   const calendarItems = [
     ...room.reservations.map((reservation) =>
       reservationCalendarItem(room.id, reservation, timezone),
     ),
-    ...room.blocks.map((block) => blockCalendarItem(room.id, block, timezone)),
+    ...blocks.map(blockCalendarItem),
   ].filter((item): item is RoomCalendarItem => Boolean(item));
   const status = deriveRoomStatus(room, selectedDate, reservations, calendarItems);
   const currentReservation = reservations.find(
@@ -332,12 +380,14 @@ function normalizeRoom(
       status,
       ...(currentReservation ? { currentReservation } : {}),
       ...(nextReservation ? { nextReservation } : {}),
+      blocks,
       nextAction: nextAction(
         status,
         selectedDate,
         currentReservation,
         nextReservation,
         activeOperation,
+        timezone,
       ),
       activity: activity.length
         ? activity

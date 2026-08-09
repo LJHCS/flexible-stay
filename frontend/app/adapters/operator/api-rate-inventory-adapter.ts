@@ -81,6 +81,12 @@ type AvailabilityQuoteApiResponse = {
   currency: string;
 };
 
+type AvailabilityRoomApiResponse = {
+  room_id: string;
+  room_number: string;
+  floor: string | null;
+};
+
 type AvailabilityItemApiResponse = {
   building_id: string;
   building_name: string;
@@ -88,6 +94,7 @@ type AvailabilityItemApiResponse = {
   room_type_name: string;
   capacity: number;
   available_room_count: number;
+  rooms: AvailabilityRoomApiResponse[];
   rate_plan_id: string | null;
   quote: AvailabilityQuoteApiResponse | null;
 };
@@ -276,6 +283,13 @@ export function normalizeRateInventory(
           isSalesEnabledRoom(room, operationByRoomId.get(room.id)),
         ).length;
         const availableRoomCount = availability?.available_room_count ?? 0;
+        const availableRooms = Array.isArray(availability?.rooms)
+          ? availability.rooms.map((room) => ({
+              id: room.room_id,
+              roomNumber: room.room_number,
+              floor: room.floor?.trim() || null,
+            }))
+          : [];
         const quote = availability?.quote ? toQuote(availability.quote) : null;
 
         return {
@@ -288,6 +302,7 @@ export function normalizeRateInventory(
           physicalRoomCount,
           salesEnabledRoomCount,
           availableRoomCount,
+          availableRooms,
           quote,
           availabilityReason: unavailableReason({
             physicalRoomCount,

@@ -36,6 +36,22 @@ export interface RoomReservationSummary {
     | "unknown";
 }
 
+export interface RoomOperationBlockSummary {
+  id: string;
+  roomId: string;
+  blockType: string;
+  backendStatus: string;
+  sourceStartAt: string;
+  sourceEndAt: string;
+  startDate: string;
+  endDate: string;
+  expiresAt: string | null;
+  reason: string | null;
+  reservationId: string | null;
+  kind: Exclude<RoomCalendarItemKind, "reservation"> | null;
+  isActive: boolean;
+}
+
 export interface RoomOperationsRoom {
   id: string;
   buildingId: string;
@@ -51,6 +67,8 @@ export interface RoomOperationsRoom {
   status: RoomOperationalStatus;
   currentReservation?: RoomReservationSummary;
   nextReservation?: RoomReservationSummary;
+  /** Complete block metadata returned by room-operations, including inactive blocks. */
+  blocks?: readonly RoomOperationBlockSummary[];
   nextAction: string;
   activity: string[];
 }
@@ -65,6 +83,14 @@ export interface RoomCalendarItem {
   label: string;
   startLabel?: string;
   endLabel?: string;
+  /** Exact backend metadata retained for operator drill-down. */
+  backendStatus?: string;
+  sourceStartAt?: string;
+  sourceEndAt?: string;
+  blockType?: string;
+  expiresAt?: string | null;
+  reservationId?: string | null;
+  reason?: string | null;
 }
 
 export interface RoomStatusOption {

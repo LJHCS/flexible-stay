@@ -15,6 +15,7 @@ import {
   createDefaultStayPeriod,
 } from "../app/adapters/consumer/stay-adapter.ts";
 import {
+  clearBookingIdempotencyKey,
   fingerprintBookingRequest,
   getOrCreateBookingIdempotencyKey,
 } from "../app/features/consumer/booking/idempotency.ts";
@@ -44,11 +45,15 @@ const draft = {
   checkOut: "2026-09-10",
   guests: 2,
   ratePlanId: "rate-plan-1",
+  source: "PARTNER",
+  externalReservationId: "partner-booking-42",
   idempotencyKey: "booking-form-1",
   guest: {
     name: "홍길동",
     email: "guest@example.com",
     phone: "010-1234-5678",
+    nationality: "KR",
+    dateOfBirth: "1994-03-12",
     message: "늦은 입주 예정",
   },
 };
@@ -79,6 +84,11 @@ test("availability without a quote or rate plan is closed instead of becoming ze
       room_type_name: "스튜디오",
       capacity: 2,
       available_room_count: 3,
+      rooms: [
+        { room_id: "room-1", room_number: "101", floor: "1" },
+        { room_id: "room-2", room_number: "102", floor: "1" },
+        { room_id: "room-3", room_number: "201", floor: null },
+      ],
       rate_plan_id: null,
       quote: null,
     },
@@ -92,6 +102,28 @@ test("availability without a quote or rate plan is closed instead of becoming ze
   assert.equal(unavailable.area, null);
   assert.equal(unavailable.bath, null);
   assert.equal(unavailable.station, null);
+  assert.equal("rooms" in unavailable, false);
+});
+
+test("availability room metadata validates the aggregate without entering public Stay data", () => {
+  assert.throws(
+    () =>
+      normalizeAvailabilityItem(
+        {
+          building_id: "building-1",
+          building_name: "Seongsu",
+          room_type_id: "room-type-1",
+          room_type_name: "Studio",
+          capacity: 2,
+          available_room_count: 1,
+          rooms: [],
+          rate_plan_id: null,
+          quote: null,
+        },
+        "2026-09-01",
+      ),
+    /Availability room count mismatch/,
+  );
 });
 
 test("reservation request keeps rate plan and the form idempotency key unchanged", () => {
@@ -105,7 +137,11 @@ test("reservation request keeps rate plan and the form idempotency key unchanged
     name: "홍길동",
     email: "guest@example.com",
     phone: "010-1234-5678",
+    nationality: "KR",
+    date_of_birth: "1994-03-12",
   });
+  assert.equal(first.source, "PARTNER");
+  assert.equal(first.external_reservation_id, "partner-booking-42");
   assert.equal(first.message, "늦은 입주 예정");
 });
 
@@ -113,9 +149,20 @@ test("reservation response preserves server status and monetary snapshot", () =>
   const confirmation = normalizeReservation(
     {
       id: "reservation-1",
+      organization_id: "organization-1",
+      room_id: "room-1",
+      guest_id: "guest-1",
       rate_plan_id: "rate-plan-1",
+      room_schedule_block_id: "block-1",
+      source: "PARTNER",
+      external_reservation_id: "partner-booking-42",
+      idempotency_key: "booking-form-1",
+      checked_in_at: null,
+      checked_out_at: null,
       status: "REQUESTED",
       booked_at: "2026-08-09T02:00:00Z",
+      cancelled_at: null,
+      cancellation_reason: null,
       ...apiQuote,
     },
     draft,
@@ -123,6 +170,16 @@ test("reservation response preserves server status and monetary snapshot", () =>
 
   assert.equal(confirmation.reservationId, "reservation-1");
   assert.equal(confirmation.ratePlanId, "rate-plan-1");
+  assert.equal(confirmation.organizationId, "organization-1");
+  assert.equal(confirmation.roomId, "room-1");
+  assert.equal(confirmation.guestId, "guest-1");
+  assert.equal(confirmation.roomScheduleBlockId, "block-1");
+  assert.equal(confirmation.source, "PARTNER");
+  assert.equal(confirmation.externalReservationId, "partner-booking-42");
+  assert.equal(confirmation.idempotencyKey, "booking-form-1");
+  assert.equal(confirmation.checkedInAt, null);
+  assert.equal(confirmation.checkedOutAt, null);
+  assert.equal(confirmation.cancelledAt, null);
   assert.equal(confirmation.status, "REQUESTED");
   assert.equal(confirmation.quote.nights, 9);
   assert.equal(confirmation.quote.accommodationTotalAmount, 970000);
@@ -144,6 +201,7 @@ test("booking retries reuse a session key only for the same request fingerprint"
   const storage = {
     getItem: (key) => values.get(key) ?? null,
     setItem: (key, value) => values.set(key, value),
+    removeItem: (key) => values.delete(key),
   };
   const { idempotencyKey: _ignored, ...request } = draft;
   const fingerprint = await fingerprintBookingRequest(request);
@@ -167,9 +225,17 @@ test("booking retries reuse a session key only for the same request fingerprint"
     () => "changed-key",
   );
 
+  clearBookingIdempotencyKey(fingerprint, storage);
+  const nextSubmission = getOrCreateBookingIdempotencyKey(
+    fingerprint,
+    storage,
+    () => "next-submission-key",
+  );
+
   assert.equal(first, "stable-key");
   assert.equal(retry, "stable-key");
   assert.equal(changed, "changed-key");
+  assert.equal(nextSubmission, "next-submission-key");
 });
 
 test("consumer booking screens do not restore fake monthly or timer semantics", () => {
@@ -195,10 +261,19 @@ test("consumer booking screens do not restore fake monthly or timer semantics", 
   }
   assert.doesNotMatch(list, /public-stays\.mock/);
   assert.match(booking, /ratePlanId:\s*selectedStay\.ratePlanId/);
+  assert.match(booking, /source:\s*"FLEXIBLE_STAY_MARKETPLACE"/);
+  assert.match(booking, /v-model\.trim="guest\.nationality"/);
+  assert.match(booking, /v-model="guest\.dateOfBirth"/);
+  assert.doesNotMatch(booking, /reservationMetadata|externalReservationId/);
   assert.match(booking, /idempotencyKey/);
   assert.doesNotMatch(confirmation, /`FS-/);
   assert.match(confirmation, /reservationId\.value/);
   assert.match(confirmation, /status === "EXPIRED"/);
+  assert.match(confirmation, /confirmation\.roomId \? "배정됨"/);
+  assert.match(confirmation, /confirmation\.guestId \? "연결됨"/);
+  assert.match(confirmation, /confirmation\.roomScheduleBlockId \? "생성됨"/);
+  assert.doesNotMatch(confirmation, /\{\{ receipt\.confirmation\.(?:roomId|guestId|roomScheduleBlockId|externalReservationId) \}\}/);
+  assert.match(contract, /rooms: AvailabilityRoomApiResponse\[\]/);
   assert.match(list, /loadSequence/);
   assert.match(detail, /loadSequence/);
   assert.match(booking, /loadSequence/);

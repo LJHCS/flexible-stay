@@ -99,10 +99,22 @@ export class MockConsumerAdapter implements StayAdapter, BookingAdapter {
       throw new Error("예약 가능한 요금제가 없습니다.");
     }
 
+    const reference = globalThis.crypto?.randomUUID?.() ?? String(Date.now());
     return {
-      reservationId: `demo-${globalThis.crypto?.randomUUID?.() ?? Date.now()}`,
+      reservationId: `demo-${reference}`,
+      organizationId: "demo-organization",
+      roomId: `demo-room-${stay.roomTypeSlug}`,
+      guestId: `demo-guest-${reference}`,
       ratePlanId: stay.ratePlanId,
+      roomScheduleBlockId: `demo-block-${reference}`,
+      source: draft.source || "FLEXIBLE_STAY_MARKETPLACE",
+      externalReservationId: draft.externalReservationId || null,
+      idempotencyKey: draft.idempotencyKey,
       submittedAt: new Date().toISOString(),
+      checkedInAt: null,
+      checkedOutAt: null,
+      cancelledAt: null,
+      cancellationReason: null,
       status: "REQUESTED",
       quote: quoteForNights(
         stay.quote,

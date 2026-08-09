@@ -2,6 +2,7 @@ import type { OperatorReservationAdapter } from "./reservation-adapter";
 import type {
   CreateInitialInventoryInput,
   CreateInitialInventoryResult,
+  CreateOperatorPropertyInput,
   CreateOperatorRoomInput,
   CreateOperatorRatePlanInput,
   CreateOperatorRoomTypeInput,
@@ -23,6 +24,7 @@ import type {
 } from "./property-adapter";
 import type {
   CreateOperatorReservationInput,
+  OperatorReservationListStatus,
   OperatorReservationStatus,
   OperatorReservationSummary,
 } from "~/features/operator/reservations/types";
@@ -132,14 +134,41 @@ type InitialInventoryApiResponse = {
   room_count: number;
 };
 
-type ReservationRequestApiResponse = {
+type ReservationApiResponse = {
   id: string;
+  organization_id: string;
+  room_id: string;
+  guest_id: string;
+  rate_plan_id: string;
+  room_schedule_block_id: string | null;
+  source: string;
+  external_reservation_id: string | null;
+  idempotency_key: string | null;
+  checked_in_at: string | null;
+  checked_out_at: string | null;
+  status: OperatorReservationStatus;
+  rent_amount: string | number;
+  discount_amount: string | number;
+  management_fee_amount: string | number;
+  utility_amount: string | number;
+  cleaning_fee_amount: string | number;
+  additional_fee_amount: string | number;
+  tax_amount: string | number;
+  deposit_amount: string | number;
+  accommodation_total_amount: string | number;
+  total_charge_amount: string | number;
+  currency: string;
+  booked_at: string;
+  cancelled_at: string | null;
+  cancellation_reason: string | null;
+};
+
+type ReservationRequestApiResponse = ReservationApiResponse & {
   guest_name: string;
   room_number: string;
   room_type_name: string;
   check_in_date: string;
   check_out_date: string;
-  status: OperatorReservationStatus;
 };
 
 export class ApiOperatorAdapter
@@ -241,6 +270,33 @@ export class ApiOperatorAdapter
     return this.toPropertyDetail(input.workspaceSlug, building, rooms.length);
   }
 
+  async createProperty(
+    input: CreateOperatorPropertyInput,
+  ): Promise<OperatorPropertyDetail> {
+    const organizationId = this.resolveOrganizationId(input.workspaceSlug);
+    const building = await this.request<BuildingApiResponse>(
+      `/admin/organizations/${organizationId}/buildings`,
+      {
+        method: "POST",
+        body: {
+          name: input.property.name,
+          address: input.property.address,
+          timezone: input.property.timezone,
+          overview: input.property.overview,
+          overview_image: input.property.overviewImage,
+          neighborhood: input.property.neighborhood,
+          location: input.property.location,
+          infra: input.property.infra,
+          spots: input.property.spots,
+          status: input.property.status,
+          accommodation_policy: input.property.accommodationPolicy,
+          precautions: input.property.precautions,
+        },
+      },
+    );
+    return this.toPropertyDetail(input.workspaceSlug, building, 0);
+  }
+
   async createInitialInventory(
     input: CreateInitialInventoryInput,
   ): Promise<CreateInitialInventoryResult> {
@@ -265,32 +321,42 @@ export class ApiOperatorAdapter
             region: input.building.region,
             address: input.building.address,
             timezone: input.building.timezone,
-            status: "ACTIVE",
+            overview: input.building.overview,
+            status: input.building.status,
+            precautions: input.building.precautions,
           },
           room_types: input.roomTypes.map((roomType) => ({
             name: roomType.name,
             capacity: roomType.capacity,
+            parking: roomType.parking,
+            direction: roomType.direction,
             area: roomType.area,
+            furniture: roomType.furniture,
+            facility: roomType.facility,
+            floor_plan: roomType.floorPlan,
             room_info: {
+              ...(roomType.roomInfo ?? {}),
               initial_registration: true,
               registered_room_count: roomType.rooms.length,
             },
             rate_plan: this.toRatePlanBody({
-              name: "Default",
+              name: roomType.ratePlanName,
               baseDailyRent: Number(roomType.baseDailyRent),
-              defaultDeposit: 0,
-              defaultCleaningFee: 0,
-              defaultCheckInTime: "15:00",
-              defaultCheckOutTime: "11:00",
-              status: "ACTIVE",
-              validFrom: null,
-              validTo: null,
+              defaultDeposit: roomType.defaultDeposit,
+              defaultCleaningFee: roomType.defaultCleaningFee,
+              defaultCheckInTime: roomType.defaultCheckInTime,
+              defaultCheckOutTime: roomType.defaultCheckOutTime,
+              status: roomType.ratePlanStatus,
+              validFrom: roomType.validFrom,
+              validTo: roomType.validTo,
+              stayRules: roomType.stayRules,
             }),
             rooms: roomType.rooms.map((room) => ({
               room_number: room.roomNumber,
               floor: room.floor || null,
-              status: "AVAILABLE",
+              status: room.status,
               is_published: room.isPublished,
+              floor_information: room.floorInformation,
             })),
           })),
         },
@@ -439,11 +505,12 @@ export class ApiOperatorAdapter
 
   async listReservations(
     workspaceSlug: string,
+    status: OperatorReservationListStatus = "ALL",
   ): Promise<readonly OperatorReservationSummary[]> {
     const organizationId = this.resolveOrganizationId(workspaceSlug);
     const reservations = await this.request<ReservationRequestApiResponse[]>(
       `/admin/organizations/${organizationId}/reservation-requests`,
-      { query: { reservation_status: "" } },
+      { query: { reservation_status: status === "ALL" ? "" : status } },
     );
     return reservations.map((reservation) =>
       this.toReservationSummary(workspaceSlug, reservation),
@@ -461,23 +528,79 @@ export class ApiOperatorAdapter
   async createReservation(
     input: CreateOperatorReservationInput,
   ): Promise<OperatorReservationSummary> {
-    return {
-      ...input,
-      id: `manual-${Date.now()}`,
-      status: "CONFIRMED",
-    };
+    const organizationId = this.resolveOrganizationId(input.workspaceSlug);
+    const reservation = await this.request<ReservationApiResponse>(
+      "/public/reservation-requests",
+      {
+        method: "POST",
+        body: {
+          organization_id: decodeURIComponent(organizationId),
+          room_type_id: input.roomTypeId,
+          check_in_date: input.checkIn,
+          check_out_date: input.checkOut,
+          guests: input.guests,
+          guest: {
+            name: input.guest.name,
+            email: input.guest.email ?? null,
+            phone: input.guest.phone ?? null,
+            nationality: input.guest.nationality ?? null,
+            date_of_birth: input.guest.dateOfBirth ?? null,
+          },
+          rate_plan_id: input.ratePlanId ?? null,
+          source: input.source ?? "FLEXIBLE_STAY_MARKETPLACE",
+          external_reservation_id: input.externalReservationId ?? null,
+          idempotency_key: input.idempotencyKey ?? null,
+          message: input.message ?? null,
+        },
+      },
+    );
+    return this.reloadReservation(input.workspaceSlug, reservation.id);
   }
 
   async approveReservation(
     workspaceSlug: string,
     reservationId: string,
+    reason?: string,
   ): Promise<OperatorReservationSummary> {
     const organizationId = this.resolveOrganizationId(workspaceSlug);
-    const reservation = await this.request<ReservationRequestApiResponse>(
+    const reservation = await this.request<ReservationApiResponse>(
       `/admin/organizations/${organizationId}/reservations/${encodeURIComponent(reservationId)}/approve`,
-      { method: "POST", body: {} },
+      { method: "POST", body: { reason: reason ?? null } },
     );
-    return this.toReservationSummary(workspaceSlug, reservation);
+    return this.reloadReservation(workspaceSlug, reservation.id);
+  }
+
+  async rejectReservation(
+    workspaceSlug: string,
+    reservationId: string,
+    reason: string,
+  ): Promise<OperatorReservationSummary> {
+    const organizationId = this.resolveOrganizationId(workspaceSlug);
+    const reservation = await this.request<ReservationApiResponse>(
+      `/admin/organizations/${organizationId}/reservations/${encodeURIComponent(reservationId)}/reject`,
+      { method: "POST", body: { reason } },
+    );
+    return this.reloadReservation(workspaceSlug, reservation.id);
+  }
+
+  async expireHolds(workspaceSlug: string) {
+    const organizationId = this.resolveOrganizationId(workspaceSlug);
+    const response = await this.request<{ expired_count: number }>(
+      `/admin/organizations/${organizationId}/reservations/expire-holds`,
+      { method: "POST" },
+    );
+    return { expiredCount: response.expired_count };
+  }
+
+  private async reloadReservation(
+    workspaceSlug: string,
+    reservationId: string,
+  ): Promise<OperatorReservationSummary> {
+    const reservation = await this.getReservation(workspaceSlug, reservationId);
+    if (!reservation) {
+      throw new Error("예약 변경은 완료됐지만 최신 예약 정보를 다시 불러오지 못했습니다.");
+    }
+    return reservation;
   }
 
   private toReservationSummary(
@@ -487,11 +610,37 @@ export class ApiOperatorAdapter
     return {
       id: reservation.id,
       workspaceSlug,
+      organizationId: reservation.organization_id,
+      roomId: reservation.room_id,
+      guestId: reservation.guest_id,
+      ratePlanId: reservation.rate_plan_id,
+      roomScheduleBlockId: reservation.room_schedule_block_id,
+      source: reservation.source,
+      externalReservationId: reservation.external_reservation_id,
+      idempotencyKey: reservation.idempotency_key,
       guestName: reservation.guest_name,
+      roomNumber: reservation.room_number,
+      roomTypeName: reservation.room_type_name,
       roomName: `${reservation.room_type_name} ${reservation.room_number}`,
       checkIn: reservation.check_in_date,
       checkOut: reservation.check_out_date,
+      checkedInAt: reservation.checked_in_at,
+      checkedOutAt: reservation.checked_out_at,
       status: reservation.status,
+      rentAmount: Number(reservation.rent_amount),
+      discountAmount: Number(reservation.discount_amount),
+      managementFeeAmount: Number(reservation.management_fee_amount),
+      utilityAmount: Number(reservation.utility_amount),
+      cleaningFeeAmount: Number(reservation.cleaning_fee_amount),
+      additionalFeeAmount: Number(reservation.additional_fee_amount),
+      taxAmount: Number(reservation.tax_amount),
+      depositAmount: Number(reservation.deposit_amount),
+      accommodationTotalAmount: Number(reservation.accommodation_total_amount),
+      totalChargeAmount: Number(reservation.total_charge_amount),
+      currency: reservation.currency,
+      bookedAt: reservation.booked_at,
+      cancelledAt: reservation.cancelled_at,
+      cancellationReason: reservation.cancellation_reason,
     };
   }
 
@@ -650,6 +799,16 @@ export class ApiOperatorAdapter
       status: ratePlan.status,
       valid_from: ratePlan.validFrom,
       valid_to: ratePlan.validTo,
+      stay_rules: ratePlan.stayRules.map((rule) => ({
+        name: rule.name,
+        min_stay_days: rule.minStayDays,
+        discount_rate: rule.discountRate,
+        deposit_override: rule.depositOverride,
+        cleaning_fee_override: rule.cleaningFeeOverride,
+        check_in_time_override: rule.checkInTimeOverride,
+        check_out_time_override: rule.checkOutTimeOverride,
+        status: rule.status,
+      })),
     };
   }
 

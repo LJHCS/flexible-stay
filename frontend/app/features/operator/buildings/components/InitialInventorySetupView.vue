@@ -11,20 +11,44 @@ import {
 } from "@lucide/vue";
 import type {
   CreateInitialInventoryResult,
+  OperatorJsonList,
+  OperatorJsonObject,
   OperatorPropertyAdapter,
+  OperatorPropertyStatus,
+  OperatorStayRuleDraft,
+  OperatorStructuredValue,
 } from "~/adapters/operator/property-adapter";
 import { useOperatorWorkspaceRoute } from "../../composables/useOperatorWorkspaceRoute";
+import StayRuleEditor from "~/features/operator/room-types/components/StayRuleEditor.vue";
 import { operatorRoutes } from "~/routes/operator-routes";
 
 type SaveState = "idle" | "saving" | "saved";
+type RegistrationMode = "building-only" | "with-inventory";
 
 interface RoomTypeDraft {
   id: string;
   name: string;
   capacity: number;
+  parking: string;
+  direction: string;
   area: number | null;
+  furnitureJson: string;
+  facilityJson: string;
+  floorPlanJson: string;
+  roomInfoJson: string;
+  ratePlanName: string;
   baseDailyRent: number | null;
+  defaultDeposit: number;
+  defaultCleaningFee: number;
+  defaultCheckInTime: string;
+  defaultCheckOutTime: string;
+  ratePlanStatus: string;
+  validFrom: string;
+  validTo: string;
+  stayRules: OperatorStayRuleDraft[];
   floor: string;
+  roomStatus: string;
+  floorInformationJson: string;
   firstRoomNumber: string;
   roomCount: number;
   roomNumbersText: string;
@@ -37,9 +61,26 @@ const createRoomTypeDraft = (): RoomTypeDraft => ({
   id: `room-type-draft-${nextDraftId++}`,
   name: "",
   capacity: 1,
+  parking: "",
+  direction: "",
   area: null,
+  furnitureJson: "",
+  facilityJson: "",
+  floorPlanJson: "",
+  roomInfoJson: "",
+  ratePlanName: "기본 일 요금",
   baseDailyRent: null,
+  defaultDeposit: 0,
+  defaultCleaningFee: 0,
+  defaultCheckInTime: "15:00",
+  defaultCheckOutTime: "11:00",
+  ratePlanStatus: "ACTIVE",
+  validFrom: "",
+  validTo: "",
+  stayRules: [],
   floor: "",
+  roomStatus: "AVAILABLE",
+  floorInformationJson: "",
   firstRoomNumber: "",
   roomCount: 1,
   roomNumbersText: "",
@@ -56,7 +97,16 @@ const buildingForm = reactive({
   name: "",
   address: "",
   timezone: "Asia/Seoul",
+  overview: "",
+  overviewImage: "",
+  locationJson: "",
+  infraJson: "",
+  spotsJson: "",
+  status: "ACTIVE" as OperatorPropertyStatus,
+  accommodationPolicyJson: "",
+  precautions: "",
 });
+const registrationMode = ref<RegistrationMode>("with-inventory");
 const roomTypeDrafts = ref<RoomTypeDraft[]>([createRoomTypeDraft()]);
 const saveState = ref<SaveState>("idle");
 const errorMessage = ref("");
@@ -70,6 +120,110 @@ const splitRoomNumbers = (value: string) =>
 
 const roomNumbersForDraft = (draft: RoomTypeDraft) =>
   [...new Set(splitRoomNumbers(draft.roomNumbersText))];
+
+function parseJsonObject(label: string, value: string): OperatorJsonObject | null {
+  if (!value.trim()) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    throw new Error(`${label}은 올바른 JSON이어야 합니다.`);
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(`${label}은 JSON 객체 형식이어야 합니다.`);
+  }
+  return parsed as OperatorJsonObject;
+}
+
+function parseJsonList(label: string, value: string): OperatorJsonList | null {
+  if (!value.trim()) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    throw new Error(`${label}은 올바른 JSON이어야 합니다.`);
+  }
+  if (
+    !Array.isArray(parsed) ||
+    parsed.some((item) => !item || typeof item !== "object" || Array.isArray(item))
+  ) {
+    throw new Error(`${label}은 JSON 객체 배열 형식이어야 합니다.`);
+  }
+  return parsed as OperatorJsonList;
+}
+
+function parseStructuredValue(
+  label: string,
+  value: string,
+): OperatorStructuredValue | null {
+  if (!value.trim()) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    throw new Error(`${label}은 올바른 JSON이어야 합니다.`);
+  }
+  if (!parsed || typeof parsed !== "object") {
+    throw new Error(`${label}은 JSON 객체 또는 객체 배열 형식이어야 합니다.`);
+  }
+  if (
+    Array.isArray(parsed) &&
+    parsed.some((item) => !item || typeof item !== "object" || Array.isArray(item))
+  ) {
+    throw new Error(`${label} 배열의 각 항목은 JSON 객체여야 합니다.`);
+  }
+  return parsed as OperatorStructuredValue;
+}
+
+function toNullableNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function stayRuleValidationError(
+  rules: OperatorStayRuleDraft[],
+  prefix: string,
+): string {
+  for (const [index, rule] of rules.entries()) {
+    const label = `${prefix} 체류 규칙 ${index + 1}`;
+    if (!rule.name.trim()) return `${label}의 이름을 입력해 주세요.`;
+    if (!Number.isInteger(Number(rule.minStayDays)) || Number(rule.minStayDays) < 1) {
+      return `${label}의 최소 숙박일은 1일 이상의 정수여야 합니다.`;
+    }
+    if (
+      !Number.isFinite(Number(rule.discountRate)) ||
+      Number(rule.discountRate) < 0 ||
+      Number(rule.discountRate) > 1
+    ) {
+      return `${label}의 할인율은 0 이상 1 이하여야 합니다.`;
+    }
+    const overrides: Array<[string, unknown]> = [
+      ["보증금", rule.depositOverride],
+      ["청소비", rule.cleaningFeeOverride],
+    ];
+    for (const [field, value] of overrides) {
+      const parsed = toNullableNumber(value);
+      if (value !== null && value !== "" && (parsed === null || parsed < 0)) {
+        return `${label}의 ${field} override는 0 이상이어야 합니다.`;
+      }
+    }
+  }
+  return "";
+}
+
+function normalizeStayRules(rules: OperatorStayRuleDraft[]): OperatorStayRuleDraft[] {
+  return rules.map((rule) => ({
+    name: rule.name.trim(),
+    minStayDays: Number(rule.minStayDays),
+    discountRate: Number(rule.discountRate),
+    depositOverride: toNullableNumber(rule.depositOverride),
+    cleaningFeeOverride: toNullableNumber(rule.cleaningFeeOverride),
+    checkInTimeOverride: rule.checkInTimeOverride || null,
+    checkOutTimeOverride: rule.checkOutTimeOverride || null,
+    status: rule.status,
+  }));
+}
 
 const totalRoomCount = computed(() =>
   roomTypeDrafts.value.reduce(
@@ -88,6 +242,10 @@ const formattedTotalDailyRent = computed(() => {
   return new Intl.NumberFormat("ko-KR").format(total);
 });
 
+const totalStayRuleCount = computed(() =>
+  roomTypeDrafts.value.reduce((sum, draft) => sum + draft.stayRules.length, 0),
+);
+
 const duplicateRoomNumbers = computed(() => {
   const seen = new Set<string>();
   const duplicates = new Set<string>();
@@ -104,15 +262,30 @@ const duplicateRoomNumbers = computed(() => {
 });
 
 const validationError = computed(() => {
-  if (!buildingForm.region.trim()) return "지역을 입력해 주세요.";
   if (!buildingForm.name.trim()) return "지점명을 입력해 주세요.";
   if (!buildingForm.address.trim()) return "주소를 입력해 주세요.";
+  if (registrationMode.value === "building-only") {
+    try {
+      parseJsonObject("위치", buildingForm.locationJson);
+      parseJsonList("인프라", buildingForm.infraJson);
+      parseJsonList("주변 명소", buildingForm.spotsJson);
+      parseJsonObject("숙소 정책", buildingForm.accommodationPolicyJson);
+    } catch (error) {
+      return toErrorMessage(error);
+    }
+    return "";
+  }
+  if (!buildingForm.region.trim()) return "초기 등록에는 지역을 입력해 주세요.";
   if (!roomTypeDrafts.value.length) return "객실 타입을 1개 이상 등록해 주세요.";
 
   for (const [index, draft] of roomTypeDrafts.value.entries()) {
     const label = `${index + 1}번째 객실 타입`;
     if (!draft.name.trim()) return `${label} 이름을 입력해 주세요.`;
     if (draft.capacity < 1) return `${label}의 최대 인원은 1명 이상이어야 합니다.`;
+    if (draft.area !== null && (!Number.isFinite(Number(draft.area)) || Number(draft.area) < 0)) {
+      return `${label}의 전용 면적은 0 이상이어야 합니다.`;
+    }
+    if (!draft.ratePlanName.trim()) return `${label}의 요금제 이름을 입력해 주세요.`;
     if (
       draft.baseDailyRent === null ||
       !Number.isFinite(Number(draft.baseDailyRent)) ||
@@ -120,8 +293,30 @@ const validationError = computed(() => {
     ) {
       return `${label}의 1박 기준가를 입력해 주세요.`;
     }
+    if (
+      [draft.defaultDeposit, draft.defaultCleaningFee].some(
+        (value) => !Number.isFinite(Number(value)) || Number(value) < 0,
+      )
+    ) {
+      return `${label}의 기본 보증금과 청소비는 0 이상이어야 합니다.`;
+    }
+    if (draft.validFrom && draft.validTo && draft.validFrom > draft.validTo) {
+      return `${label}의 적용 종료일은 시작일보다 빠를 수 없습니다.`;
+    }
+    const stayRuleError = stayRuleValidationError(draft.stayRules, label);
+    if (stayRuleError) return stayRuleError;
+    if (!draft.roomStatus.trim()) return `${label}의 객실 상태를 선택해 주세요.`;
     if (roomNumbersForDraft(draft).length < 1) {
       return `${label}에 객실 번호를 1개 이상 입력해 주세요.`;
+    }
+    try {
+      parseJsonList(`${label} 가구`, draft.furnitureJson);
+      parseJsonList(`${label} 시설`, draft.facilityJson);
+      parseStructuredValue(`${label} 평면도`, draft.floorPlanJson);
+      parseJsonObject(`${label} 추가 객실 정보`, draft.roomInfoJson);
+      parseJsonObject(`${label} 층별 정보`, draft.floorInformationJson);
+    } catch (error) {
+      return toErrorMessage(error);
     }
   }
 
@@ -156,6 +351,14 @@ function clearResult() {
   saveState.value = "idle";
 }
 
+function selectRegistrationMode(mode: RegistrationMode) {
+  if (saveState.value === "saving") return;
+  registrationMode.value = mode;
+  buildingForm.status = mode === "building-only" ? "DRAFT" : "ACTIVE";
+  errorMessage.value = "";
+  clearResult();
+}
+
 function toErrorMessage(error: unknown) {
   if (error instanceof Error && error.message) return error.message;
   return "초기 등록 저장 중 오류가 발생했습니다.";
@@ -175,27 +378,78 @@ async function submitSetup() {
 
   saveState.value = "saving";
   try {
-    createdResult.value = await $operatorAdapter.createInitialInventory({
-      workspaceSlug: workspaceSlug.value,
-      building: {
-        name: buildingForm.name.trim(),
-        region: buildingForm.region.trim(),
-        address: buildingForm.address.trim(),
-        timezone: buildingForm.timezone,
-      },
-      roomTypes: roomTypeDrafts.value.map((draft) => ({
-        name: draft.name.trim(),
-        capacity: Number(draft.capacity),
-        area: draft.area === null ? null : Number(draft.area),
-        baseDailyRent:
-          draft.baseDailyRent === null ? null : Number(draft.baseDailyRent),
-        rooms: roomNumbersForDraft(draft).map((roomNumber) => ({
-          roomNumber,
-          floor: draft.floor.trim(),
-          isPublished: draft.isPublished,
+    if (registrationMode.value === "building-only") {
+      const building = await $operatorAdapter.createProperty({
+        workspaceSlug: workspaceSlug.value,
+        property: {
+          name: buildingForm.name.trim(),
+          address: buildingForm.address.trim(),
+          timezone: buildingForm.timezone,
+          overview: buildingForm.overview.trim() || null,
+          overviewImage: buildingForm.overviewImage.trim() || null,
+          neighborhood: buildingForm.region.trim() || null,
+          location: parseJsonObject("위치", buildingForm.locationJson),
+          infra: parseJsonList("인프라", buildingForm.infraJson),
+          spots: parseJsonList("주변 명소", buildingForm.spotsJson),
+          status: buildingForm.status,
+          accommodationPolicy: parseJsonObject(
+            "숙소 정책",
+            buildingForm.accommodationPolicyJson,
+          ),
+          precautions: buildingForm.precautions.trim() || null,
+        },
+      });
+      createdResult.value = {
+        building,
+        roomTypeCount: 0,
+        roomCount: 0,
+      };
+    } else {
+      createdResult.value = await $operatorAdapter.createInitialInventory({
+        workspaceSlug: workspaceSlug.value,
+        building: {
+          name: buildingForm.name.trim(),
+          region: buildingForm.region.trim(),
+          address: buildingForm.address.trim(),
+          timezone: buildingForm.timezone,
+          overview: buildingForm.overview.trim() || null,
+          status: buildingForm.status,
+          precautions: buildingForm.precautions.trim() || null,
+        },
+        roomTypes: roomTypeDrafts.value.map((draft) => ({
+          name: draft.name.trim(),
+          capacity: Number(draft.capacity),
+          parking: draft.parking.trim() || null,
+          direction: draft.direction.trim() || null,
+          area: draft.area === null ? null : Number(draft.area),
+          furniture: parseJsonList("가구", draft.furnitureJson),
+          facility: parseJsonList("시설", draft.facilityJson),
+          floorPlan: parseStructuredValue("평면도", draft.floorPlanJson),
+          roomInfo: parseJsonObject("추가 객실 정보", draft.roomInfoJson),
+          ratePlanName: draft.ratePlanName.trim(),
+          baseDailyRent:
+            draft.baseDailyRent === null ? null : Number(draft.baseDailyRent),
+          defaultDeposit: Number(draft.defaultDeposit),
+          defaultCleaningFee: Number(draft.defaultCleaningFee),
+          defaultCheckInTime: draft.defaultCheckInTime || null,
+          defaultCheckOutTime: draft.defaultCheckOutTime || null,
+          ratePlanStatus: draft.ratePlanStatus,
+          validFrom: draft.validFrom || null,
+          validTo: draft.validTo || null,
+          stayRules: normalizeStayRules(draft.stayRules),
+          rooms: roomNumbersForDraft(draft).map((roomNumber) => ({
+            roomNumber,
+            floor: draft.floor.trim(),
+            status: draft.roomStatus,
+            isPublished: draft.isPublished,
+            floorInformation: parseJsonObject(
+              "층별 정보",
+              draft.floorInformationJson,
+            ),
+          })),
         })),
-      })),
-    });
+      });
+    }
     saveState.value = "saved";
   } catch (error) {
     saveState.value = "idle";
@@ -211,46 +465,87 @@ async function submitSetup() {
         <NuxtLink :to="operatorRoutes.buildings(workspaceSlug)" class="back-link">
           지점 관리로 돌아가기
         </NuxtLink>
-        <p class="eyebrow">Initial setup</p>
-        <h1>숙소 초기 등록</h1>
-        <p>지역, 객실 타입, 객실 번호를 운영 재고로 등록합니다.</p>
+        <p class="eyebrow">Property registration</p>
+        <h1>지점 등록</h1>
+        <p>지점만 먼저 만들거나 객실 재고까지 한 번에 등록할 수 있습니다.</p>
       </div>
       <NuxtLink :to="operatorRoutes.buildings(workspaceSlug)" class="secondary-action">
         지점 목록
       </NuxtLink>
     </header>
 
+    <section class="mode-selector" aria-labelledby="registration-mode-title">
+      <header>
+        <span>1</span>
+        <div>
+          <h2 id="registration-mode-title">등록 범위를 선택하세요</h2>
+          <p>선택한 방식에 따라 필요한 정보만 요청합니다.</p>
+        </div>
+      </header>
+      <div class="mode-options">
+        <button
+          type="button"
+          :aria-pressed="registrationMode === 'building-only'"
+          :class="{ active: registrationMode === 'building-only' }"
+          @click="selectRegistrationMode('building-only')"
+        >
+          <Building2 :size="19" aria-hidden="true" />
+          <span><strong>지점만 생성</strong><small>상태와 상세 정보를 지정해 지점을 만든 뒤 객실 타입과 객실을 나중에 추가합니다.</small></span>
+        </button>
+        <button
+          type="button"
+          :aria-pressed="registrationMode === 'with-inventory'"
+          :class="{ active: registrationMode === 'with-inventory' }"
+          @click="selectRegistrationMode('with-inventory')"
+        >
+          <DoorOpen :size="19" aria-hidden="true" />
+          <span><strong>객실까지 한 번에</strong><small>지점, 객실 타입, 기본 요금제와 실제 호실을 함께 등록합니다.</small></span>
+        </button>
+      </div>
+    </section>
+
     <section v-if="createdResult" class="result-panel" role="status">
       <CheckCircle2 :size="20" aria-hidden="true" />
       <div>
         <strong>{{ createdResult.building.name }} 등록 완료</strong>
-        <span>
-          객실 타입 {{ createdResult.roomTypeCount }}개,
-          객실 {{ createdResult.roomCount }}개가 등록됐습니다.
+        <span v-if="registrationMode === 'building-only'">
+          {{ createdResult.building.status }} 지점으로 저장됐습니다. 객실 재고는 생성하지 않았습니다.
+        </span>
+        <span v-else>
+          객실 타입 {{ createdResult.roomTypeCount }}개, 객실 {{ createdResult.roomCount }}개가 등록됐습니다.
+          <template v-if="totalStayRuleCount"> 체류 규칙 {{ totalStayRuleCount }}개도 요청에 포함했지만 현재 조회 API로는 다시 확인할 수 없습니다.</template>
         </span>
       </div>
       <div class="result-actions">
         <NuxtLink :to="operatorRoutes.buildings(workspaceSlug)">목록 보기</NuxtLink>
-        <button type="button" @click="clearResult">계속 수정</button>
+        <NuxtLink :to="operatorRoutes.building(workspaceSlug, createdResult.building.id)">상세 보기</NuxtLink>
       </div>
     </section>
 
-    <section class="summary-grid" aria-label="등록 요약">
+    <section
+      class="summary-grid"
+      :class="{ 'summary-grid--building': registrationMode === 'building-only' }"
+      aria-label="등록 요약"
+    >
       <article>
         <span>지역</span>
         <strong>{{ buildingForm.region || "미입력" }}</strong>
       </article>
-      <article>
+      <article v-if="registrationMode === 'with-inventory'">
         <span>객실 타입</span>
         <strong>{{ roomTypeDrafts.length }}개</strong>
       </article>
-      <article>
+      <article v-if="registrationMode === 'with-inventory'">
         <span>객실 수</span>
         <strong>{{ totalRoomCount }}개</strong>
       </article>
-      <article>
+      <article v-if="registrationMode === 'with-inventory'">
         <span>1일 총 기준가</span>
         <strong>{{ formattedTotalDailyRent }}원</strong>
+      </article>
+      <article v-else>
+        <span>생성 상태</span>
+        <strong>{{ buildingForm.status }}</strong>
       </article>
     </section>
 
@@ -266,10 +561,10 @@ async function submitSetup() {
 
         <div class="field-grid">
           <label>
-            <span>지역</span>
+            <span>지역 {{ registrationMode === "with-inventory" ? "(필수)" : "(선택)" }}</span>
             <input
               v-model="buildingForm.region"
-              required
+              :required="registrationMode === 'with-inventory'"
               maxlength="80"
               placeholder="예: 서울 성동구 성수동"
             />
@@ -299,10 +594,44 @@ async function submitSetup() {
               <option value="UTC">UTC</option>
             </select>
           </label>
+          <label>
+            <span>지점 상태</span>
+            <select v-model="buildingForm.status">
+              <option value="ACTIVE">운영 중</option>
+              <option value="DRAFT">작성 중</option>
+              <option value="PAUSED">중지</option>
+            </select>
+          </label>
+          <label class="full">
+            <span>지점 소개</span>
+            <textarea v-model="buildingForm.overview" rows="4" placeholder="숙소와 운영 특징을 입력하세요." />
+          </label>
+          <label class="full">
+            <span>주의사항</span>
+            <textarea v-model="buildingForm.precautions" rows="4" placeholder="입실 전 확인할 주의사항" />
+          </label>
         </div>
+
+        <details v-if="registrationMode === 'building-only'" class="advanced-fields">
+          <summary>지점 상세 필드 입력</summary>
+          <p>일반 지점 생성 API가 받는 이미지·위치·인프라·명소·숙소 정책을 함께 저장합니다.</p>
+          <div class="field-grid">
+            <label class="full">
+              <span>대표 이미지 URL</span>
+              <input v-model="buildingForm.overviewImage" type="url" placeholder="https://..." />
+            </label>
+            <label><span>위치 JSON 객체</span><textarea v-model="buildingForm.locationJson" rows="6" spellcheck="false" placeholder='{ "lat": 37.5, "lng": 127.0 }' /></label>
+            <label><span>숙소 정책 JSON 객체</span><textarea v-model="buildingForm.accommodationPolicyJson" rows="6" spellcheck="false" placeholder='{ "pets": false }' /></label>
+            <label><span>인프라 JSON 객체 배열</span><textarea v-model="buildingForm.infraJson" rows="6" spellcheck="false" placeholder='[{ "name": "엘리베이터" }]' /></label>
+            <label><span>주변 명소 JSON 객체 배열</span><textarea v-model="buildingForm.spotsJson" rows="6" spellcheck="false" placeholder='[{ "name": "성수역" }]' /></label>
+          </div>
+        </details>
+        <p v-else class="schema-limit">
+          초기 일괄 등록 API는 대표 이미지·위치·인프라·명소·숙소 정책을 받지 않습니다. 이 필드가 필요하면 “지점만 생성”을 선택하거나 생성 후 지점 상세에서 보완하세요.
+        </p>
       </section>
 
-      <section class="form-panel">
+      <section v-if="registrationMode === 'with-inventory'" class="form-panel">
         <header class="panel-header panel-header--spread">
           <div class="panel-title">
             <DoorOpen :size="19" aria-hidden="true" />
@@ -370,6 +699,55 @@ async function submitSetup() {
             </label>
           </div>
 
+          <details class="advanced-fields">
+            <summary>객실 타입 상세 필드</summary>
+            <p>초기 등록 API가 받는 주차·방향과 구조화된 가구·시설·평면도·추가 정보를 입력합니다.</p>
+            <div class="field-grid">
+              <label><span>주차 안내</span><input v-model="roomType.parking" maxlength="240" placeholder="예: 사전 문의" /></label>
+              <label><span>방향</span><input v-model="roomType.direction" maxlength="120" placeholder="예: 남향" /></label>
+              <label><span>가구 JSON 객체 배열</span><textarea v-model="roomType.furnitureJson" rows="6" spellcheck="false" placeholder='[{ "name": "퀸 침대" }]' /></label>
+              <label><span>시설 JSON 객체 배열</span><textarea v-model="roomType.facilityJson" rows="6" spellcheck="false" placeholder='[{ "name": "전용 욕실" }]' /></label>
+              <label><span>평면도 JSON</span><textarea v-model="roomType.floorPlanJson" rows="6" spellcheck="false" placeholder='{ "image_url": "https://..." }' /></label>
+              <label><span>추가 객실 정보 JSON 객체</span><textarea v-model="roomType.roomInfoJson" rows="6" spellcheck="false" placeholder='{ "bath_type": "PRIVATE" }' /></label>
+            </div>
+          </details>
+
+          <details class="advanced-fields" open>
+            <summary>초기 요금제와 체류 규칙</summary>
+            <p>1박 기준가와 함께 RatePlanCreate의 기본 금액·시간·기간·상태·체류 규칙을 전송합니다.</p>
+            <div class="field-grid">
+              <label class="full"><span>요금제 이름</span><input v-model="roomType.ratePlanName" required maxlength="100" /></label>
+              <label><span>요금제 상태</span><select v-model="roomType.ratePlanStatus"><option value="ACTIVE">운영 중</option><option value="DRAFT">작성 중</option><option value="PAUSED">중지</option></select></label>
+              <label><span>기본 보증금</span><input v-model.number="roomType.defaultDeposit" type="number" min="0" step="10000" /></label>
+              <label><span>기본 청소비</span><input v-model.number="roomType.defaultCleaningFee" type="number" min="0" step="10000" /></label>
+              <label><span>기본 체크인</span><input v-model="roomType.defaultCheckInTime" type="time" /></label>
+              <label><span>기본 체크아웃</span><input v-model="roomType.defaultCheckOutTime" type="time" /></label>
+              <label><span>적용 시작일</span><input v-model="roomType.validFrom" type="date" /></label>
+              <label><span>적용 종료일</span><input v-model="roomType.validTo" type="date" /></label>
+              <StayRuleEditor v-model="roomType.stayRules" />
+            </div>
+          </details>
+
+          <div class="field-grid room-options">
+            <label>
+              <span>생성 객실 상태</span>
+              <select v-model="roomType.roomStatus">
+                <option value="AVAILABLE">이용 가능</option>
+                <option value="OCCUPIED">투숙 중</option>
+                <option value="MAINTENANCE">정비 중</option>
+                <option value="BLOCKED">판매 중지</option>
+              </select>
+            </label>
+            <label class="publish-toggle">
+              <span>판매 공개</span>
+              <span><input v-model="roomType.isPublished" type="checkbox" /> 생성 즉시 공개</span>
+            </label>
+            <label class="full">
+              <span>층별 정보 JSON 객체</span>
+              <textarea v-model="roomType.floorInformationJson" rows="4" spellcheck="false" placeholder='{ "wing": "A", "elevator": "east" }' />
+            </label>
+          </div>
+
           <div class="generator-row">
             <label>
               <span>시작 호수</span>
@@ -418,10 +796,11 @@ async function submitSetup() {
       </p>
 
       <footer class="submit-bar">
-        <span>저장 후 객실 운영과 예약 가능 재고에 바로 포함됩니다.</span>
+        <span v-if="registrationMode === 'building-only'">지점을 {{ buildingForm.status }} 상태로 저장하며 객실·요금·가용 재고는 생성하지 않습니다.</span>
+        <span v-else>객실과 요금제를 함께 생성합니다. 체류 규칙은 전송되지만 조회 API에서 다시 확인할 수 없습니다.</span>
         <button type="submit" :disabled="saveState === 'saving'">
           <Save :size="16" aria-hidden="true" />
-          {{ saveState === "saving" ? "저장 중" : "초기 등록 저장" }}
+          {{ saveState === "saving" ? "저장 중" : registrationMode === "building-only" ? "지점만 생성" : "초기 등록 저장" }}
         </button>
       </footer>
     </form>
@@ -447,6 +826,88 @@ async function submitSetup() {
 .result-actions {
   display: flex;
   align-items: center;
+}
+
+.mode-selector {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-card);
+  background: var(--admin-canvas);
+}
+
+.mode-selector > header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mode-selector > header > span {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 9999px;
+  color: #fff;
+  background: var(--admin-primary);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.mode-selector p {
+  margin-top: 4px;
+  color: var(--admin-muted);
+  font-size: 11px;
+}
+
+.mode-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.mode-options button {
+  display: flex;
+  min-height: 88px;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 15px;
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-control);
+  color: var(--admin-charcoal);
+  background: var(--admin-canvas);
+  text-align: left;
+  cursor: pointer;
+}
+
+.mode-options button:hover,
+.mode-options button.active {
+  border-color: var(--admin-primary);
+  background: #f1f8f5;
+  box-shadow: 0 0 0 2px rgb(23 107 91 / 8%);
+}
+
+.mode-options button > svg {
+  flex: 0 0 auto;
+  color: var(--admin-primary);
+}
+
+.mode-options button > span {
+  display: grid;
+  gap: 5px;
+}
+
+.mode-options strong {
+  color: var(--admin-ink);
+  font-size: 12px;
+}
+
+.mode-options small {
+  color: var(--admin-muted);
+  font-size: 10px;
+  line-height: 1.5;
 }
 
 .page-header {
@@ -532,6 +993,10 @@ h1 {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
+}
+
+.summary-grid--building {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .summary-grid article {
@@ -653,6 +1118,69 @@ h2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 13px;
+}
+
+.advanced-fields {
+  padding: 13px;
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-control);
+  background: var(--admin-surface-soft);
+}
+
+.advanced-fields summary {
+  color: var(--admin-ink);
+  font-size: 12px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.advanced-fields > p {
+  margin: 7px 0 13px;
+  color: var(--admin-muted);
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.advanced-fields:not([open]) > p,
+.advanced-fields:not([open]) > .field-grid {
+  display: none;
+}
+
+.schema-limit {
+  margin: 0;
+  padding: 11px;
+  border: 1px solid #ead7ad;
+  border-radius: var(--admin-radius-control);
+  color: #755d28;
+  background: #fff9e8;
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.room-options {
+  padding: 13px;
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-control);
+  background: var(--admin-canvas);
+}
+
+.publish-toggle > span:last-child {
+  display: flex;
+  min-height: 42px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 11px;
+  border: 1px solid #d7dedb;
+  border-radius: var(--admin-radius-control);
+  background: #fff;
+  font-weight: 500;
+}
+
+.publish-toggle input {
+  width: 17px;
+  min-height: 17px;
+  margin: 0;
+  accent-color: var(--admin-primary);
 }
 
 label {
@@ -835,6 +1363,10 @@ textarea:focus {
 
   .summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mode-options {
+    grid-template-columns: 1fr;
   }
 
   .field-grid {

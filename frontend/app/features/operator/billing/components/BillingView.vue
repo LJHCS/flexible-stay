@@ -5,6 +5,9 @@ import {
 } from "../mocks/billing.mock";
 import type { InvoiceStatus, SubscriptionStatus } from "../types";
 
+const config = useRuntimeConfig();
+const isApiMode = computed(() => String(config.public.dataMode) === "api");
+
 const subscriptionStatusLabels: Record<SubscriptionStatus, string> = {
   TRIAL: "무료 체험",
   ACTIVE: "이용 중",
@@ -24,12 +27,21 @@ const formatCurrency = (value: number) =>
     <header class="page-head">
       <div>
         <p class="eyebrow">Workspace billing</p>
-        <h1>요금제와 결제</h1>
-        <p>워크스페이스 이용 현황과 월별 청구 내역을 확인합니다.</p>
+        <h1>서비스 요금제</h1>
+        <p>Flexible Stay 서비스 구독과 이용요금 영역입니다. 숙소 매출·수납과는 별개입니다.</p>
       </div>
       <button type="button" disabled>결제 수단 관리</button>
     </header>
 
+    <section v-if="isApiMode" class="unsupported-card" role="status">
+      <span class="unsupported-icon" aria-hidden="true">!</span>
+      <div>
+        <h2>서비스 구독 조회 API가 아직 없습니다.</h2>
+        <p>API 모드에서는 가상의 구독 요금과 청구서를 표시하지 않습니다. PMS의 예약 금액·매출·수납 데이터도 이 화면에 섞지 않습니다.</p>
+      </div>
+    </section>
+
+    <template v-else>
     <section class="plan-card">
       <div>
         <span class="status">{{ subscriptionStatusLabels[mockWorkspaceSubscription.status] }}</span>
@@ -66,8 +78,9 @@ const formatCurrency = (value: number) =>
         </table>
       </div>
     </section>
+    </template>
 
-    <aside class="notice"><strong>프론트엔드 Mock 화면</strong><span>실제 구독 변경, 카드 등록, 청구서 다운로드는 결제 API 연결 후 활성화됩니다.</span></aside>
+    <aside class="notice" :class="{ api: isApiMode }"><strong>{{ isApiMode ? "API 미지원" : "프론트엔드 Mock 화면" }}</strong><span>{{ isApiMode ? "서비스 구독 조회·변경·결제수단 API가 준비되면 연결합니다." : "실제 구독 변경, 카드 등록, 청구서 다운로드는 결제 API 연결 후 활성화됩니다." }}</span></aside>
   </div>
 </template>
 
@@ -103,6 +116,11 @@ td strong { color: #27342f; }
 .invoice-status.void { background: #eef1f0; color: #64716c; }
 td button { border: 0; background: transparent; color: #9ba5a1; font: inherit; font-size: 9px; }
 .notice { display: flex; gap: 10px; padding: 13px 15px; border: 1px solid #e8dcc0; border-radius: 12px; background: #fff9eb; color: #796635; font-size: 10px; }
+.notice.api { border-color: #cfe0da; background: #f0f8f5; color: #41645a; }
+.unsupported-card { display: flex; align-items: flex-start; gap: 14px; padding: 24px; border: 1px solid #cfe0da; border-radius: 17px; background: #f6fbf9; }
+.unsupported-card h2 { margin: 0; font-size: 16px; }
+.unsupported-card p { max-width: 680px; margin: 7px 0 0; color: #64746e; font-size: 11px; line-height: 1.65; }
+.unsupported-icon { display: grid; flex: 0 0 30px; width: 30px; height: 30px; place-items: center; border-radius: 50%; background: #dcefe8; color: #176b5b; font-size: 14px; font-weight: 900; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
 @media (max-width: 650px) { .page-head { align-items: flex-start; } .plan-card { grid-template-columns: 1fr; } .price { justify-content: flex-start; } dl { grid-template-columns: 1fr; } .notice { display: grid; } }
 </style>

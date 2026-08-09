@@ -5,9 +5,11 @@ import {
   type AuthTokenProvider,
 } from "~/adapters/operator/api-operator-adapter";
 import { ApiDashboardAdapter } from "~/adapters/operator/api-dashboard-adapter";
+import { ApiExceptionAdapter } from "~/adapters/operator/api-exception-adapter";
 import { ApiRateInventoryAdapter } from "~/adapters/operator/api-rate-inventory-adapter";
 import { ApiRoomOperationsAdapter } from "~/adapters/operator/api-room-operations-adapter";
 import { mockDashboardAdapter } from "~/adapters/operator/mock-dashboard-adapter";
+import { mockExceptionAdapter } from "~/adapters/operator/mock-exception-adapter";
 import { mockOperatorAdapter } from "~/adapters/operator/mock-operator-adapter";
 import { mockRateInventoryAdapter } from "~/adapters/operator/mock-rate-inventory-adapter";
 import { mockRoomOperationsAdapter } from "~/adapters/operator/mock-room-operations-adapter";
@@ -81,6 +83,15 @@ export default defineNuxtPlugin((nuxtApp) => {
               resolveOrganizationId,
             )
           : mockDashboardAdapter,
+      exceptionAdapter:
+        dataMode === "api"
+          ? new ApiExceptionAdapter(
+              apiBaseUrl,
+              organizationId,
+              authTokenProvider,
+              resolveOrganizationId,
+            )
+          : mockExceptionAdapter,
       rateInventoryAdapter:
         dataMode === "api"
           ? new ApiRateInventoryAdapter(

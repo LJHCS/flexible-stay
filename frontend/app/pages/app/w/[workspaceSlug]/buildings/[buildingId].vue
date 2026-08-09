@@ -48,7 +48,9 @@ const roomDraft = reactive({
   roomTypeId: "",
   roomNumber: "",
   floor: "",
+  status: "AVAILABLE",
   isPublished: true,
+  floorInformationJson: "",
 });
 
 const form = reactive({
@@ -118,7 +120,12 @@ function fillForm(value: OperatorPropertyDetail) {
 
 function parseJsonObject(label: string, value: string): OperatorJsonObject | null {
   if (!value.trim()) return null;
-  const parsed: unknown = JSON.parse(value);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    throw new Error(`${label} JSON 문법을 확인해 주세요.`);
+  }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error(`${label}은 JSON 객체 형식이어야 합니다.`);
   }
@@ -127,7 +134,12 @@ function parseJsonObject(label: string, value: string): OperatorJsonObject | nul
 
 function parseJsonList(label: string, value: string): OperatorJsonList | null {
   if (!value.trim()) return null;
-  const parsed: unknown = JSON.parse(value);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    throw new Error(`${label} JSON 문법을 확인해 주세요.`);
+  }
   if (!Array.isArray(parsed) || parsed.some((item) => !item || typeof item !== "object" || Array.isArray(item))) {
     throw new Error(`${label}은 JSON 객체 배열 형식이어야 합니다.`);
   }
@@ -219,7 +231,9 @@ function openRoomCreator() {
   roomDraft.roomTypeId = roomTypes.value[0]?.id ?? "";
   roomDraft.roomNumber = "";
   roomDraft.floor = "";
+  roomDraft.status = "AVAILABLE";
   roomDraft.isPublished = selectedRoomTypeHasActiveRate.value;
+  roomDraft.floorInformationJson = "";
   isRoomCreatorOpen.value = true;
 }
 
@@ -237,6 +251,10 @@ async function createRoom() {
   if (!$operatorAdapter || !building.value) return;
   isCreatingRoom.value = true;
   try {
+    const floorInformation = parseJsonObject(
+      "층별 정보",
+      roomDraft.floorInformationJson,
+    );
     const created = await $operatorAdapter.createRoom({
       workspaceSlug: workspaceSlug.value,
       buildingId: building.value.id,
@@ -244,9 +262,9 @@ async function createRoom() {
         roomTypeId: roomDraft.roomTypeId,
         roomNumber: roomDraft.roomNumber.trim(),
         floor: roomDraft.floor.trim() || null,
-        status: "AVAILABLE",
+        status: roomDraft.status,
         isPublished: roomDraft.isPublished,
-        floorInformation: null,
+        floorInformation,
       },
     });
     rooms.value = [...rooms.value, created].sort((left, right) =>
@@ -339,7 +357,27 @@ useHead(() => ({
           </label>
           <label><span>층</span><input v-model="roomDraft.floor" maxlength="40" placeholder="예: 4, B1" /></label>
           <label><span>객실 번호</span><input v-model="roomDraft.roomNumber" required maxlength="80" placeholder="예: 401" /></label>
+          <label>
+            <span>자산 상태</span>
+            <select v-model="roomDraft.status">
+              <option value="AVAILABLE">운영 가능</option>
+              <option value="OUT_OF_SERVICE">운영 제외</option>
+              <option value="RETIRED">사용 종료</option>
+            </select>
+          </label>
           <label class="published-toggle"><input v-model="roomDraft.isPublished" type="checkbox" :disabled="!selectedRoomTypeHasActiveRate" /><span>판매 노출 허용</span><small v-if="!selectedRoomTypeHasActiveRate">ACTIVE RatePlan 필요</small></label>
+          <label class="room-create-wide">
+            <span>층별 정보 JSON <small>선택</small></span>
+            <textarea
+              v-model="roomDraft.floorInformationJson"
+              rows="4"
+              spellcheck="false"
+              placeholder='{ "wing": "A", "access_note": "엘리베이터 오른쪽" }'
+            />
+          </label>
+          <p class="room-create-note">
+            운영 제외·사용 종료 상태이거나 판매 노출이 꺼진 객실은 가용 재고에서 제외됩니다.
+          </p>
           <p v-if="roomCreateError" class="form-error" role="alert"><AlertCircle :size="15" aria-hidden="true" />{{ roomCreateError }}</p>
           <div class="room-create-actions">
             <button type="button" @click="isRoomCreatorOpen = false">취소</button>
@@ -461,7 +499,12 @@ h1 { color: var(--admin-ink); font-size: 32px; font-weight: 720; }
 .published-toggle input { width: 17px; min-height: 17px; accent-color: var(--admin-primary); }
 .published-toggle small { color: #a33d32; font-size: 9px; white-space: nowrap; }
 .room-create-form .form-error,
+.room-create-wide,
+.room-create-note,
 .room-create-actions { grid-column: 1 / -1; }
+.room-create-wide textarea { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; }
+.room-create-wide small { color: var(--admin-muted); font-size: 9px; font-weight: 500; }
+.room-create-note { margin: 0; color: var(--admin-muted); font-size: 10px; }
 .room-create-actions { display: flex; justify-content: flex-end; gap: 7px; }
 .room-create-actions button[type="submit"] { border-color: var(--admin-primary); color: #fff; background: var(--admin-primary); }
 .inventory-table-wrap { overflow-x: auto; }

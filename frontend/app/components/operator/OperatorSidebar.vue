@@ -11,6 +11,7 @@ import {
   LogOut,
   PanelsTopLeft,
   Settings2,
+  TriangleAlert,
   Users,
 } from "@lucide/vue";
 import type { Component } from "vue";
@@ -30,6 +31,7 @@ interface NavigationItem {
 
 const primaryItems = computed<NavigationItem[]>(() => [
   { label: "운영 홈", to: operatorRoutes.dashboard(slug.value), icon: LayoutDashboard },
+  { label: "운영 예외", to: operatorRoutes.exceptions(slug.value), icon: TriangleAlert },
   { label: "예약 관리", to: operatorRoutes.reservations(slug.value), icon: CalendarDays },
   { label: "객실 운영", to: operatorRoutes.rooms(slug.value), icon: BedDouble },
 ]);

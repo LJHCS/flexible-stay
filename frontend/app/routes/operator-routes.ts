@@ -8,6 +8,7 @@ export const operatorRoutes = {
   onboarding: "/app/onboarding",
   workspaces: "/app/workspaces",
   dashboard: (slug: string): string => `${workspaceBase(slug)}/dashboard`,
+  exceptions: (slug: string): string => `${workspaceBase(slug)}/exceptions`,
   reservations: (slug: string): string =>
     `${workspaceBase(slug)}/reservations`,
   reservationNew: (slug: string): string =>

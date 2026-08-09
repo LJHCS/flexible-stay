@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { CalendarDays, DoorOpen, RotateCw } from "@lucide/vue";
+import { AlertTriangle, DoorOpen, RotateCw } from "@lucide/vue";
 import type {
+  OperatorJsonObject,
   OperatorPropertyAdapter,
   OperatorRoom,
   OperatorRoomType,
@@ -37,15 +38,26 @@ const room = ref<RoomOperationsRoom | null>(null);
 const loadState = ref<"loading" | "ready" | "error">("loading");
 const loadError = ref("");
 const inventoryRoom = ref<OperatorRoom | null>(null);
-const inventoryRoomType = ref<OperatorRoomType | null>(null);
+const inventoryRoomTypes = ref<OperatorRoomType[]>([]);
+const buildingRooms = ref<OperatorRoom[]>([]);
 const inventorySaveState = ref<"idle" | "saving" | "saved">("idle");
 const inventoryError = ref("");
 const inventoryForm = reactive({
+  roomTypeId: "",
+  roomNumber: "",
+  floor: "",
   status: "AVAILABLE",
   isPublished: true,
+  floorInformationJson: "",
 });
+const selectedInventoryRoomType = computed(
+  () =>
+    inventoryRoomTypes.value.find(
+      (roomType) => roomType.id === inventoryForm.roomTypeId,
+    ) ?? null,
+);
 const roomTypeHasActiveRate = computed(() =>
-  (inventoryRoomType.value?.ratePlans ?? []).some((ratePlan) =>
+  (selectedInventoryRoomType.value?.ratePlans ?? []).some((ratePlan) =>
     ["ACTIVE", "PUBLISHED"].includes(ratePlan.status),
   ),
 );
@@ -64,12 +76,40 @@ function addDays(value: string, amount: number) {
   return toISODate(date);
 }
 
+function stringifyJson(value: unknown) {
+  return value === null ? "" : JSON.stringify(value, null, 2);
+}
+
+function parseJsonObject(value: string): OperatorJsonObject | null {
+  if (!value.trim()) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    throw new Error("층별 정보 JSON 문법을 확인해 주세요.");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("층별 정보는 JSON 객체 형식이어야 합니다.");
+  }
+  return parsed as OperatorJsonObject;
+}
+
+function fillInventoryForm(value: OperatorRoom) {
+  inventoryForm.roomTypeId = value.roomTypeId;
+  inventoryForm.roomNumber = value.roomNumber;
+  inventoryForm.floor = value.floor;
+  inventoryForm.status = value.status;
+  inventoryForm.isPublished = value.isPublished;
+  inventoryForm.floorInformationJson = stringifyJson(value.floorInformation);
+}
+
 async function loadRoom() {
   const sequence = ++loadSequence;
   loadState.value = "loading";
   loadError.value = "";
   inventoryRoom.value = null;
-  inventoryRoomType.value = null;
+  inventoryRoomTypes.value = [];
+  buildingRooms.value = [];
   try {
     if (!$roomOperationsAdapter || !$operatorAdapter) {
       throw new Error("객실 데이터 연결을 초기화하지 못했습니다.");
@@ -86,24 +126,33 @@ async function loadRoom() {
     const resolvedRoom = snapshot.rooms.find(({ id }) => id === roomId.value) ?? null;
     room.value = resolvedRoom;
     if (resolvedRoom) {
-      const [loadedInventoryRoom, loadedRoomType] = await Promise.all([
+      const [loadedInventoryRoom, listedRoomTypes, listedRooms] = await Promise.all([
         $operatorAdapter.getRoom(
           workspaceSlug.value,
           resolvedRoom.buildingId,
           resolvedRoom.id,
         ),
-        $operatorAdapter.getRoomType(
+        $operatorAdapter.listRoomTypes(
           workspaceSlug.value,
           resolvedRoom.buildingId,
-          resolvedRoom.roomTypeId,
         ),
+        $operatorAdapter.listRooms(workspaceSlug.value, resolvedRoom.buildingId),
       ]);
-      inventoryRoom.value = loadedInventoryRoom;
-      inventoryRoomType.value = loadedRoomType;
+      const loadedRoomTypes = await Promise.all(
+        listedRoomTypes.map(async (listedRoomType) =>
+          (await $operatorAdapter.getRoomType(
+            workspaceSlug.value,
+            resolvedRoom.buildingId,
+            listedRoomType.id,
+          )) ?? listedRoomType,
+        ),
+      );
       if (sequence !== loadSequence) return;
+      inventoryRoom.value = loadedInventoryRoom;
+      inventoryRoomTypes.value = [...loadedRoomTypes];
+      buildingRooms.value = [...listedRooms];
       if (inventoryRoom.value) {
-        inventoryForm.status = inventoryRoom.value.status;
-        inventoryForm.isPublished = inventoryRoom.value.isPublished;
+        fillInventoryForm(inventoryRoom.value);
       }
     }
     loadState.value = "ready";
@@ -121,6 +170,25 @@ async function loadRoom() {
 async function saveInventorySettings() {
   inventoryError.value = "";
   if (!$operatorAdapter || !inventoryRoom.value || !room.value) return;
+  if (!inventoryForm.roomTypeId) {
+    inventoryError.value = "객실 타입을 선택해 주세요.";
+    return;
+  }
+  if (!inventoryForm.roomNumber.trim()) {
+    inventoryError.value = "객실 번호를 입력해 주세요.";
+    return;
+  }
+  if (
+    buildingRooms.value.some(
+      (candidate) =>
+        candidate.id !== inventoryRoom.value?.id &&
+        candidate.roomNumber.trim().toLocaleLowerCase() ===
+          inventoryForm.roomNumber.trim().toLocaleLowerCase(),
+    )
+  ) {
+    inventoryError.value = "같은 지점에 이미 사용 중인 객실 번호입니다.";
+    return;
+  }
   if (inventoryForm.isPublished && !roomTypeHasActiveRate.value) {
     inventoryError.value =
       "활성 RatePlan이 없는 객실 타입은 판매 노출을 허용할 수 없습니다.";
@@ -128,13 +196,20 @@ async function saveInventorySettings() {
   }
   inventorySaveState.value = "saving";
   try {
+    const floorInformation = parseJsonObject(
+      inventoryForm.floorInformationJson,
+    );
     inventoryRoom.value = await $operatorAdapter.updateRoom({
       workspaceSlug: workspaceSlug.value,
       buildingId: inventoryRoom.value.buildingId,
       roomId: inventoryRoom.value.id,
       patch: {
+        roomTypeId: inventoryForm.roomTypeId,
+        roomNumber: inventoryForm.roomNumber.trim(),
+        floor: inventoryForm.floor.trim() || null,
         status: inventoryForm.status,
         isPublished: inventoryForm.isPublished,
+        floorInformation,
       },
     });
     await loadRoom();
@@ -269,14 +344,43 @@ useHead(() => ({
         <header>
           <div>
             <p class="eyebrow">Asset & sellability</p>
-            <h2>객실 자산·판매 설정</h2>
-            <span>재실·HOLD·정비 상태는 이 값에 저장하지 않고 일정에서 계산합니다.</span>
+            <h2>객실 자산 정보 편집</h2>
+            <span>실제 호실 식별 정보와 판매 기본값을 카탈로그에 저장합니다.</span>
           </div>
           <span v-if="inventorySaveState === 'saved'" class="saved-message" role="status">
             저장했습니다.
           </span>
         </header>
         <div class="settings-grid">
+          <label>
+            <span>객실 타입</span>
+            <select v-model="inventoryForm.roomTypeId" required>
+              <option value="" disabled>객실 타입 선택</option>
+              <option
+                v-for="roomType in inventoryRoomTypes"
+                :key="roomType.id"
+                :value="roomType.id"
+              >
+                {{ roomType.name }}
+              </option>
+            </select>
+            <small v-if="selectedInventoryRoomType && !roomTypeHasActiveRate">
+              이 타입에는 활성 RatePlan이 없어 판매 노출을 켤 수 없습니다.
+            </small>
+          </label>
+          <label>
+            <span>객실 번호</span>
+            <input
+              v-model="inventoryForm.roomNumber"
+              required
+              maxlength="80"
+              autocomplete="off"
+            />
+          </label>
+          <label>
+            <span>층</span>
+            <input v-model="inventoryForm.floor" maxlength="80" placeholder="예: 4, B1" />
+          </label>
           <label>
             <span>자산 생명주기</span>
             <select v-model="inventoryForm.status">
@@ -285,7 +389,16 @@ useHead(() => ({
               <option value="RETIRED">사용 종료</option>
             </select>
           </label>
-          <label class="sales-toggle">
+          <label class="settings-wide">
+            <span>층별 정보 JSON <small>선택</small></span>
+            <textarea
+              v-model="inventoryForm.floorInformationJson"
+              rows="5"
+              spellcheck="false"
+              placeholder='{ "wing": "A", "access_note": "엘리베이터 오른쪽" }'
+            />
+          </label>
+          <label class="sales-toggle settings-wide">
             <input
               v-model="inventoryForm.isPublished"
               type="checkbox"
@@ -298,9 +411,14 @@ useHead(() => ({
             </span>
           </label>
         </div>
-        <p class="settings-note">
-          객실 번호·층·객실 타입은 예약 연결에 영향을 주는 식별 정보이므로 이 운영 화면에서는 읽기 전용입니다.
-        </p>
+        <aside class="reservation-caution">
+          <AlertTriangle :size="17" aria-hidden="true" />
+          <div>
+            <strong>식별 정보 변경 전 예약을 별도로 확인하세요.</strong>
+            <p>현재 백엔드는 이 객실에 연결된 모든 미래 예약의 존재 여부를 확인하는 전용 API를 제공하지 않습니다. 화면에 보이는 일정 범위 밖의 예약은 확인할 수 없으므로, 객실 타입·번호·층 변경 전에 운영 기록을 별도로 점검해야 합니다.</p>
+          </div>
+        </aside>
+        <p class="settings-note">재실·HOLD·정비 상태는 자산 상태에 덮어쓰지 않고 예약·일정 블록에서 계산합니다.</p>
         <p v-if="inventoryError" class="inventory-error" role="alert">{{ inventoryError }}</p>
         <footer>
           <NuxtLink
@@ -349,12 +467,24 @@ h1 { margin: 0; color: var(--admin-ink); font-size: clamp(28px, 3.4vw, 40px); le
 .settings-grid { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 12px; }
 .settings-grid label { display: grid; gap: 7px; }
 .settings-grid label > span { color: var(--admin-charcoal); font-size: 11px; font-weight: 700; }
-.settings-grid select { width: 100%; min-height: 42px; padding: 0 11px; border: 1px solid var(--admin-border); border-radius: var(--admin-radius-control); color: var(--admin-ink); background: #fff; font: inherit; font-size: 12px; }
+.settings-grid input,
+.settings-grid select,
+.settings-grid textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--admin-border); border-radius: var(--admin-radius-control); color: var(--admin-ink); background: #fff; font: inherit; font-size: 12px; }
+.settings-grid input,
+.settings-grid select { min-height: 42px; padding: 0 11px; }
+.settings-grid textarea { resize: vertical; padding: 11px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; line-height: 1.55; }
+.settings-grid label > small { color: var(--admin-muted); font-size: 10px; font-weight: 500; line-height: 1.5; }
+.settings-grid label > span small { color: var(--admin-muted); font-size: 9px; font-weight: 500; }
+.settings-wide { grid-column: 1 / -1; }
 .sales-toggle { display: flex !important; min-height: 42px; align-items: center; flex-direction: row; gap: 10px !important; padding: 10px 12px; border: 1px solid var(--admin-border); border-radius: var(--admin-radius-control); }
 .sales-toggle input { width: 17px; height: 17px; flex: 0 0 auto; accent-color: var(--admin-primary); }
 .sales-toggle span { display: grid; gap: 2px; }
 .sales-toggle strong { color: var(--admin-ink); font-size: 11px; }
 .sales-toggle small { color: var(--admin-muted); font-size: 10px; font-weight: 500; }
+.reservation-caution { display: flex; align-items: flex-start; gap: 10px; padding: 13px; border: 1px solid #ead7ad; border-radius: var(--admin-radius-control); color: #755d28; background: #fff9e8; }
+.reservation-caution > svg { flex: 0 0 auto; margin-top: 1px; }
+.reservation-caution strong { color: #5f4a1d; font-size: 11px; }
+.reservation-caution p { margin: 5px 0 0; font-size: 10px; line-height: 1.6; }
 .settings-note { margin: 0; padding: 10px 12px; border-radius: var(--admin-radius-control); color: var(--admin-muted); background: var(--admin-surface-soft); font-size: 10px; line-height: 1.6; }
 .inventory-error { margin: 0; padding: 10px 12px; border: 1px solid #e9c9c2; border-radius: var(--admin-radius-control); color: #a33d32; background: #fff8f6; font-size: 11px; }
 .inventory-settings footer a,

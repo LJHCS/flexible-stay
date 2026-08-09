@@ -1,4 +1,4 @@
-import type { ConsumerBooking, ConsumerProfile } from "../types";
+import type { ConsumerBooking } from "../types";
 
 export const consumerBookingsMock: ConsumerBooking[] = [
   {
@@ -28,10 +28,3 @@ export const consumerBookingsMock: ConsumerBooking[] = [
     image: "https://images.unsplash.com/photo-1595526114035-0d45ed16cfbf?auto=format&fit=crop&w=1200&q=82",
   },
 ];
-
-export const consumerProfileMock: ConsumerProfile = {
-  name: "김게스트",
-  email: "guest@flexiblestay.co.kr",
-  phone: "010-1234-5678",
-  marketingConsent: false,
-};

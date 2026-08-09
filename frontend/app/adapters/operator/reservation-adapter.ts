@@ -1,11 +1,14 @@
 import type {
   CreateOperatorReservationInput,
+  ExpireOperatorReservationHoldsResult,
+  OperatorReservationListStatus,
   OperatorReservationSummary,
 } from "~/features/operator/reservations/types";
 
 export interface OperatorReservationAdapter {
   listReservations(
     workspaceSlug: string,
+    status?: OperatorReservationListStatus,
   ): Promise<readonly OperatorReservationSummary[]>;
   getReservation(
     workspaceSlug: string,
@@ -17,5 +20,14 @@ export interface OperatorReservationAdapter {
   approveReservation(
     workspaceSlug: string,
     reservationId: string,
+    reason?: string,
   ): Promise<OperatorReservationSummary>;
+  rejectReservation(
+    workspaceSlug: string,
+    reservationId: string,
+    reason: string,
+  ): Promise<OperatorReservationSummary>;
+  expireHolds(
+    workspaceSlug: string,
+  ): Promise<ExpireOperatorReservationHoldsResult>;
 }

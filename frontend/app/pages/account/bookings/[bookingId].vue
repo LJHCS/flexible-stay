@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import UiBadge from "~/components/ui/UiBadge.vue";
+import UiEmptyState from "~/components/ui/UiEmptyState.vue";
 import UiErrorState from "~/components/ui/UiErrorState.vue";
 import AccountNavigation from "~/features/consumer/account/components/AccountNavigation.vue";
 import { consumerBookingStatusMeta } from "~/features/consumer/account/constants";
@@ -12,9 +13,13 @@ definePageMeta({ middleware: "consumer-auth" });
 useHead({ title: "예약 상세 | Flexible Stay" });
 
 const route = useRoute();
+const config = useRuntimeConfig();
+const isMockMode = String(config.public.dataMode ?? "mock") !== "api";
 const bookingId = computed(() => String(route.params.bookingId));
 const booking = computed(() =>
-  consumerBookingsMock.find((item) => item.id === bookingId.value),
+  isMockMode
+    ? consumerBookingsMock.find((item) => item.id === bookingId.value)
+    : undefined,
 );
 </script>
 
@@ -23,14 +28,28 @@ const booking = computed(() =>
     <AccountNavigation />
     <main class="booking-detail">
       <NuxtLink :to="consumerRoutes.bookings" class="back-link">← 내 예약으로 돌아가기</NuxtLink>
-      <template v-if="booking">
+      <UiEmptyState
+        v-if="!isMockMode"
+        title="예약 상세 조회를 아직 지원하지 않아요."
+        description="현재 백엔드에는 소비자 계정용 예약 상세 조회 endpoint가 없습니다. 이 주소와 일치하는 Mock 예약을 대신 표시하지 않습니다."
+      >
+        <template #action>
+          <NuxtLink :to="consumerRoutes.bookings" class="error-link">
+            내 예약 안내 보기
+          </NuxtLink>
+        </template>
+      </UiEmptyState>
+      <template v-else-if="booking">
         <header>
           <div>
             <p class="eyebrow">Booking detail</p>
             <h1>{{ booking.propertyName }}</h1>
             <span>예약번호 {{ booking.publicToken }}</span>
           </div>
-          <UiBadge :tone="consumerBookingStatusMeta[booking.status].tone">{{ consumerBookingStatusMeta[booking.status].label }}</UiBadge>
+          <div class="booking-badges">
+            <UiBadge tone="warning" size="small">Mock 예약</UiBadge>
+            <UiBadge :tone="consumerBookingStatusMeta[booking.status].tone">{{ consumerBookingStatusMeta[booking.status].label }}</UiBadge>
+          </div>
         </header>
         <img class="hero" :src="booking.image" :alt="booking.propertyName" />
         <section class="details">
@@ -45,8 +64,8 @@ const booking = computed(() =>
           </dl>
         </section>
         <section class="demo-notice">
-          <strong>프론트엔드 시연 예약</strong>
-          <p>현재 예약 변경과 취소 요청은 실제로 처리되지 않습니다. 백엔드 연동 후 제공될 예정입니다.</p>
+          <strong>Mock 시연 예약</strong>
+          <p>이 예약은 Mock 모드에서만 보이는 데모 데이터입니다. 예약 변경·취소 API 요청은 전송되지 않습니다.</p>
           <button type="button" disabled>예약 취소 요청</button>
         </section>
       </template>
@@ -64,6 +83,7 @@ const booking = computed(() =>
 header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
 header h1 { margin: 0; color: var(--ink); font-size: clamp(28px, 4vw, 40px); letter-spacing: -.05em; }
 header span { display: block; margin-top: 7px; color: var(--muted); font-size: 12px; }
+.booking-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
 .hero { width: 100%; height: min(360px, 45vw); min-height: 230px; border-radius: var(--radius-lg); object-fit: cover; }
 .details, .demo-notice { padding: 24px; border: 1px solid var(--border-soft); border-radius: var(--radius-md); background: var(--canvas); }
 .details h2 { margin: 0 0 18px; color: var(--ink); font-size: 19px; }

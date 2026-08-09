@@ -29,14 +29,31 @@ export type OperatorPropertyDetail = OperatorPropertySummary & {
 export type OperatorInitialRoomInput = {
   roomNumber: string;
   floor: string;
+  status: string;
   isPublished: boolean;
+  floorInformation: OperatorJsonObject | null;
 };
 
 export type OperatorInitialRoomTypeInput = {
   name: string;
   capacity: number;
+  parking: string | null;
+  direction: string | null;
   area: number | null;
+  furniture: OperatorJsonList | null;
+  facility: OperatorJsonList | null;
+  floorPlan: OperatorStructuredValue | null;
+  roomInfo: OperatorJsonObject | null;
+  ratePlanName: string;
   baseDailyRent: number | null;
+  defaultDeposit: number;
+  defaultCleaningFee: number;
+  defaultCheckInTime: string | null;
+  defaultCheckOutTime: string | null;
+  ratePlanStatus: string;
+  validFrom: string | null;
+  validTo: string | null;
+  stayRules: OperatorStayRuleDraft[];
   rooms: OperatorInitialRoomInput[];
 };
 
@@ -47,6 +64,9 @@ export type CreateInitialInventoryInput = {
     region: string;
     address: string;
     timezone: string;
+    overview: string | null;
+    status: OperatorPropertyStatus;
+    precautions: string | null;
   };
   roomTypes: OperatorInitialRoomTypeInput[];
 };
@@ -55,6 +75,24 @@ export type CreateInitialInventoryResult = {
   building: OperatorPropertySummary;
   roomTypeCount: number;
   roomCount: number;
+};
+
+export type CreateOperatorPropertyInput = {
+  workspaceSlug: string;
+  property: {
+    name: string;
+    address: string;
+    timezone: string;
+    overview: string | null;
+    overviewImage: string | null;
+    neighborhood: string | null;
+    location: OperatorJsonObject | null;
+    infra: OperatorJsonList | null;
+    spots: OperatorJsonList | null;
+    status: OperatorPropertyStatus;
+    accommodationPolicy: OperatorJsonObject | null;
+    precautions: string | null;
+  };
 };
 
 export type UpdateOperatorPropertyInput = {
@@ -90,6 +128,17 @@ export type OperatorRatePlan = {
   validTo: string | null;
 };
 
+export type OperatorStayRuleDraft = {
+  name: string;
+  minStayDays: number;
+  discountRate: number;
+  depositOverride: number | null;
+  cleaningFeeOverride: number | null;
+  checkInTimeOverride: string | null;
+  checkOutTimeOverride: string | null;
+  status: string;
+};
+
 export type OperatorRatePlanDraft = {
   name: string;
   baseDailyRent: number;
@@ -100,6 +149,7 @@ export type OperatorRatePlanDraft = {
   status: string;
   validFrom: string | null;
   validTo: string | null;
+  stayRules: OperatorStayRuleDraft[];
 };
 
 export type OperatorRoomType = {
@@ -199,6 +249,9 @@ export interface OperatorPropertyAdapter {
   ): Promise<OperatorPropertyDetail | null>;
   updateProperty(
     input: UpdateOperatorPropertyInput,
+  ): Promise<OperatorPropertyDetail>;
+  createProperty(
+    input: CreateOperatorPropertyInput,
   ): Promise<OperatorPropertyDetail>;
   createInitialInventory(
     input: CreateInitialInventoryInput,

@@ -3,11 +3,23 @@ import { consumerRoutes } from "~/routes/consumer-routes";
 
 const route = useRoute();
 const identity = useIdentity();
+const isClientReady = ref(false);
 const links = [
   { to: consumerRoutes.account, label: "계정 홈", exact: true },
   { to: consumerRoutes.bookings, label: "내 예약", exact: false },
   { to: consumerRoutes.profile, label: "프로필", exact: false },
 ];
+
+const displayName = computed(() =>
+  isClientReady.value ? identity.user.value?.name ?? "게스트" : "게스트",
+);
+const displayEmail = computed(() =>
+  isClientReady.value ? identity.user.value?.email ?? "" : "",
+);
+
+onMounted(() => {
+  isClientReady.value = true;
+});
 
 function isActive(link: (typeof links)[number]) {
   return link.exact ? route.path === link.to : route.path.startsWith(link.to);
@@ -23,8 +35,8 @@ async function signOut() {
   <aside class="account-navigation" aria-label="계정 메뉴">
     <div>
       <small>Guest account</small>
-      <strong>{{ identity.user.value?.name ?? "게스트" }}</strong>
-      <span>{{ identity.user.value?.email }}</span>
+      <strong>{{ displayName }}</strong>
+      <span>{{ displayEmail }}</span>
     </div>
     <nav>
       <NuxtLink
@@ -43,7 +55,7 @@ async function signOut() {
 .account-navigation > div { display: grid; gap: 4px; padding-bottom: 17px; border-bottom: 1px solid var(--border-soft); }
 .account-navigation small { color: var(--brand); font-size: 9px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
 .account-navigation strong { margin-top: 4px; color: var(--ink); font-size: 16px; }
-.account-navigation span { overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; }
+.account-navigation span { min-height: 1.2em; overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; }
 nav { display: grid; gap: 5px; }
 nav a { padding: 10px 11px; border-radius: var(--radius-sm); color: var(--body); font-size: 13px; font-weight: 680; }
 nav a:hover, nav a[aria-current="page"] { color: var(--brand-active); background: var(--brand-pale); }

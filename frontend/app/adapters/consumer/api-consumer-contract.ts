@@ -26,7 +26,16 @@ export type MoneyBreakdownApiResponse = {
 
 export type ReservationApiResponse = {
   id: string;
+  organization_id: string;
+  room_id: string;
+  guest_id: string;
   rate_plan_id: string;
+  room_schedule_block_id: string | null;
+  source: string;
+  external_reservation_id: string | null;
+  idempotency_key: string | null;
+  checked_in_at: string | null;
+  checked_out_at: string | null;
   status: string;
   rent_amount: string;
   discount_amount: string;
@@ -40,6 +49,14 @@ export type ReservationApiResponse = {
   total_charge_amount: string;
   currency: string;
   booked_at: string;
+  cancelled_at: string | null;
+  cancellation_reason: string | null;
+};
+
+export type AvailabilityRoomApiResponse = {
+  room_id: string;
+  room_number: string;
+  floor: string | null;
 };
 
 export type AvailabilityItemApiResponse = {
@@ -49,6 +66,7 @@ export type AvailabilityItemApiResponse = {
   room_type_name: string;
   capacity: number;
   available_room_count: number;
+  rooms: AvailabilityRoomApiResponse[];
   rate_plan_id: string | null;
   quote: MoneyBreakdownApiResponse | null;
 };
@@ -107,6 +125,11 @@ export const normalizeAvailabilityItem = (
   item: AvailabilityItemApiResponse,
   checkIn: string,
 ): Stay => {
+  if (item.available_room_count !== item.rooms.length) {
+    throw new TypeError(
+      `Availability room count mismatch for room type ${item.room_type_id}.`,
+    );
+  }
   const unavailableReason: StayUnavailableReason | null =
     item.available_room_count <= 0
       ? "sold_out"
@@ -159,10 +182,14 @@ export const buildReservationRequestBody = (
     name: draft.guest.name,
     email: draft.guest.email,
     phone: draft.guest.phone,
+    nationality: draft.guest.nationality?.trim() || null,
+    date_of_birth: draft.guest.dateOfBirth || null,
   },
   rate_plan_id: draft.ratePlanId,
+  source: draft.source?.trim() || "FLEXIBLE_STAY_MARKETPLACE",
+  external_reservation_id: draft.externalReservationId?.trim() || null,
   idempotency_key: draft.idempotencyKey,
-  message: draft.guest.message,
+  message: draft.guest.message?.trim() || null,
 });
 
 export const normalizeReservation = (
@@ -170,8 +197,19 @@ export const normalizeReservation = (
   draft: BookingDraft,
 ): BookingConfirmation => ({
   reservationId: response.id,
+  organizationId: response.organization_id,
+  roomId: response.room_id,
+  guestId: response.guest_id,
   ratePlanId: response.rate_plan_id,
+  roomScheduleBlockId: response.room_schedule_block_id,
+  source: response.source,
+  externalReservationId: response.external_reservation_id,
+  idempotencyKey: response.idempotency_key,
   submittedAt: response.booked_at,
+  checkedInAt: response.checked_in_at,
+  checkedOutAt: response.checked_out_at,
+  cancelledAt: response.cancelled_at,
+  cancellationReason: response.cancellation_reason,
   status: response.status,
   quote: normalizeMoneyBreakdown({
     nights: countNights(draft.checkIn, draft.checkOut),

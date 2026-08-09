@@ -12,6 +12,8 @@ import { formatKoreanDate } from "~/utils/format-date";
 definePageMeta({ middleware: "consumer-auth" });
 useHead({ title: "내 예약 | Flexible Stay" });
 
+const config = useRuntimeConfig();
+const isMockMode = String(config.public.dataMode ?? "mock") !== "api";
 const selectedStatus = ref<"all" | ConsumerBookingStatus>("all");
 const statusOptions: { value: "all" | ConsumerBookingStatus; label: string }[] = [
   { value: "all", label: "전체" },
@@ -21,7 +23,9 @@ const statusOptions: { value: "all" | ConsumerBookingStatus; label: string }[] =
   { value: "cancelled", label: "취소" },
 ];
 const visibleBookings = computed(() =>
-  selectedStatus.value === "all"
+  !isMockMode
+    ? []
+    : selectedStatus.value === "all"
     ? consumerBookingsMock
     : consumerBookingsMock.filter((booking) => booking.status === selectedStatus.value),
 );
@@ -31,13 +35,18 @@ const visibleBookings = computed(() =>
   <div class="account-page container">
     <AccountNavigation />
     <main class="bookings-content">
-      <header>
-        <p class="eyebrow">Bookings</p>
-        <h1>내 예약</h1>
-        <p>예정된 입주부터 지난 이용 내역까지 확인할 수 있습니다.</p>
+      <header class="page-heading">
+        <div>
+          <p class="eyebrow">Bookings</p>
+          <h1>내 예약</h1>
+          <p>예정된 입주부터 지난 이용 내역까지 확인할 수 있습니다.</p>
+        </div>
+        <UiBadge :tone="isMockMode ? 'warning' : 'info'" size="small">
+          {{ isMockMode ? "Mock 예약 데이터" : "예약 조회 API 미지원" }}
+        </UiBadge>
       </header>
 
-      <div class="status-tabs" role="group" aria-label="예약 상태 필터">
+      <div v-if="isMockMode" class="status-tabs" role="group" aria-label="예약 상태 필터">
         <button
           v-for="option in statusOptions"
           :key="option.value"
@@ -47,7 +56,7 @@ const visibleBookings = computed(() =>
         >{{ option.label }}</button>
       </div>
 
-      <div v-if="visibleBookings.length" class="booking-list">
+      <div v-if="isMockMode && visibleBookings.length" class="booking-list">
         <article v-for="booking in visibleBookings" :key="booking.id">
           <img :src="booking.image" :alt="booking.propertyName" />
           <div class="booking-copy">
@@ -62,7 +71,18 @@ const visibleBookings = computed(() =>
           </div>
         </article>
       </div>
-      <UiEmptyState v-else title="해당 상태의 예약이 없습니다." description="다른 상태를 선택해 예약 내역을 확인해 보세요." />
+      <UiEmptyState
+        v-else-if="!isMockMode"
+        title="예약 목록을 불러올 API가 없습니다."
+        description="현재 백엔드는 소비자 계정의 예약 목록·상세 조회 endpoint를 제공하지 않습니다. API 모드에서는 데모 예약을 대신 표시하지 않습니다."
+      >
+        <template #action>
+          <NuxtLink :to="consumerRoutes.stays" class="empty-action">
+            예약 가능한 공간 보기
+          </NuxtLink>
+        </template>
+      </UiEmptyState>
+      <UiEmptyState v-else title="해당 상태의 Mock 예약이 없습니다." description="다른 상태를 선택해 데모 예약 내역을 확인해 보세요." />
     </main>
   </div>
 </template>
@@ -70,8 +90,9 @@ const visibleBookings = computed(() =>
 <style scoped>
 .account-page { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 32px; padding-block: 38px 80px; }
 .bookings-content { display: grid; align-content: start; gap: 24px; }
-header h1 { margin: 0; color: var(--ink); font-size: clamp(28px, 4vw, 40px); letter-spacing: -.05em; }
-header > p:last-child { margin: 9px 0 0; color: var(--muted); }
+.page-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
+.page-heading h1 { margin: 0; color: var(--ink); font-size: clamp(28px, 4vw, 40px); letter-spacing: -.05em; }
+.page-heading > div > p:last-child { margin: 9px 0 0; color: var(--muted); }
 .status-tabs { display: flex; gap: 6px; overflow-x: auto; }
 .status-tabs button { flex: 0 0 auto; padding: 9px 13px; border: 1px solid var(--border); border-radius: var(--radius-full); color: var(--muted); background: var(--canvas); cursor: pointer; font: inherit; font-size: 12px; font-weight: 700; }
 .status-tabs button.active { border-color: var(--brand); color: var(--brand-active); background: var(--brand-pale); }
@@ -84,5 +105,6 @@ header > p:last-child { margin: 9px 0 0; color: var(--muted); }
 .booking-action { display: grid; justify-items: end; gap: 20px; }
 .booking-action strong { color: var(--ink); font-size: 15px; }
 .booking-action a { padding: 9px 13px; border-radius: var(--radius-sm); color: #fff; background: var(--brand); font-size: 12px; font-weight: 750; }
-@media (max-width: 760px) { .account-page { grid-template-columns: 1fr; } .booking-list article { grid-template-columns: 96px 1fr; } .booking-list img { width: 96px; height: 96px; } .booking-action { grid-column: 1 / -1; grid-template-columns: 1fr auto; align-items: center; justify-items: start; } }
+.empty-action { display: inline-flex; margin-top: 8px; padding: 10px 14px; border-radius: var(--radius-sm); color: #fff; background: var(--brand); font-size: 12px; font-weight: 750; }
+@media (max-width: 760px) { .account-page { grid-template-columns: 1fr; } .page-heading { flex-direction: column; } .booking-list article { grid-template-columns: 96px 1fr; } .booking-list img { width: 96px; height: 96px; } .booking-action { grid-column: 1 / -1; grid-template-columns: 1fr auto; align-items: center; justify-items: start; } }
 </style>

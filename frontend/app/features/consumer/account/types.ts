@@ -17,10 +17,3 @@ export type ConsumerBooking = {
   status: ConsumerBookingStatus;
   image: string;
 };
-
-export type ConsumerProfile = {
-  name: string;
-  email: string;
-  phone: string;
-  marketingConsent: boolean;
-};

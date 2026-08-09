@@ -52,6 +52,17 @@ export type RateInventoryAvailabilityReason = {
   message: string;
 };
 
+/**
+ * Operator-only projection of the physical rooms returned by public availability.
+ * Consumer surfaces must use availableRoomCount and must not render these IDs or
+ * room numbers.
+ */
+export type RateInventoryAvailableRoom = {
+  id: string;
+  roomNumber: string;
+  floor: string | null;
+};
+
 export type RateInventoryItem = {
   roomTypeId: string;
   roomTypeName: string;
@@ -63,6 +74,8 @@ export type RateInventoryItem = {
   salesEnabledRoomCount: number;
   /** Number of rooms available for the entire [checkInDate, checkOutDate) range. */
   availableRoomCount: number;
+  /** Exact physical rooms returned by the backend for operator drill-down. */
+  availableRooms: readonly RateInventoryAvailableRoom[];
   quote: RateInventoryQuote | null;
   /** Null only when at least one room is available and the backend returned a quote. */
   availabilityReason: RateInventoryAvailabilityReason | null;

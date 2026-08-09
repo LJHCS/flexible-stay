@@ -417,6 +417,36 @@ watch(workspaceSlug, () => {
               <AlertCircle :size="14" aria-hidden="true" />{{ availabilityCopy(item) }}
             </p>
 
+            <details
+              v-if="item.availableRoomCount > 0 || item.availableRooms.length > 0"
+              class="available-room-details"
+            >
+              <summary>
+                <span><DoorOpen :size="15" aria-hidden="true" />전 기간 가용 실물 객실</span>
+                <span>{{ item.availableRooms.length }}실 확인<ChevronDown :size="14" aria-hidden="true" /></span>
+              </summary>
+              <div v-if="item.availableRooms.length" class="available-room-links">
+                <NuxtLink
+                  v-for="room in item.availableRooms"
+                  :key="room.id"
+                  :to="operatorRoutes.room(workspaceSlug, room.id)"
+                >
+                  <span>{{ room.roomNumber }}호</span>
+                  <small>{{ room.floor ? `${room.floor}층` : "층 미지정" }}</small>
+                  <ArrowRight :size="13" aria-hidden="true" />
+                </NuxtLink>
+              </div>
+              <p v-else class="available-room-contract-note">
+                서버 집계는 {{ item.availableRoomCount }}실이지만 개별 객실 목록이 응답에 없습니다.
+              </p>
+              <p
+                v-if="item.availableRooms.length && item.availableRooms.length !== item.availableRoomCount"
+                class="available-room-contract-note"
+              >
+                서버 집계 {{ item.availableRoomCount }}실 · 개별 응답 {{ item.availableRooms.length }}실로 차이가 있습니다.
+              </p>
+            </details>
+
             <details v-if="item.quote" class="quote-details">
               <summary><span><CircleDollarSign :size="15" aria-hidden="true" />견적 상세</span><span>{{ formatMoney(item.quote.totalChargeAmount, item.quote.currency) }}<ChevronDown :size="14" aria-hidden="true" /></span></summary>
               <dl>
@@ -536,6 +566,16 @@ watch(workspaceSlug, () => {
 .availability-track { height: 4px; overflow: hidden; background: var(--admin-surface); }
 .availability-track span { display: block; height: 100%; border-radius: 0 99px 99px 0; background: var(--admin-primary); }
 .availability-reason { display: flex; align-items: center; gap: 6px; margin: 0; padding: 10px 17px; border-bottom: 1px solid #f0e1dd; color: #915047; background: #fffaf8; font-size: 12px; }
+.available-room-details { border-bottom: 1px solid var(--admin-border); }
+.available-room-details summary { display: flex; min-height: 45px; box-sizing: border-box; align-items: center; justify-content: space-between; gap: 12px; padding: 0 17px; color: var(--admin-charcoal); background: #f7faf9; font-size: 12px; font-weight: 750; cursor: pointer; list-style: none; }
+.available-room-details summary::-webkit-details-marker { display: none; }
+.available-room-details summary span { display: inline-flex; align-items: center; gap: 6px; }
+.available-room-details[open] summary svg:last-child { transform: rotate(180deg); }
+.available-room-links { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 17px; }
+.available-room-links a { display: inline-flex; min-height: 34px; align-items: center; gap: 6px; padding: 0 10px; border: 1px solid var(--admin-border); border-radius: 9px; color: var(--admin-primary); background: var(--admin-canvas); font-size: 11px; font-weight: 800; text-decoration: none; }
+.available-room-links a:hover { border-color: var(--admin-primary); background: var(--admin-surface-soft); }
+.available-room-links small { color: var(--admin-muted); font-size: 10px; font-weight: 650; }
+.available-room-contract-note { margin: 0; padding: 10px 17px; color: #8b611c; background: #fff9ed; font-size: 11px; }
 .quote-details { border-bottom: 1px solid var(--admin-border); }
 .quote-details summary { display: flex; min-height: 45px; box-sizing: border-box; align-items: center; justify-content: space-between; gap: 12px; padding: 0 17px; color: var(--admin-charcoal); background: var(--admin-surface-soft); font-size: 12px; font-weight: 750; cursor: pointer; list-style: none; }
 .quote-details summary::-webkit-details-marker { display: none; }
@@ -570,7 +610,9 @@ watch(workspaceSlug, () => {
 .results-empty a:focus-visible,
 .section-header > a:focus-visible,
 .card-actions > a:focus-visible,
-.quote-details summary:focus-visible { outline: 3px solid rgb(23 107 91 / 30%); outline-offset: 2px; }
+.quote-details summary:focus-visible,
+.available-room-details summary:focus-visible,
+.available-room-links a:focus-visible { outline: 3px solid rgb(23 107 91 / 30%); outline-offset: 2px; }
 @media (max-width: 1120px) {
   .filters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .building-field { grid-column: span 2; }

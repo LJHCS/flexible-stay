@@ -20,6 +20,17 @@ const receipt = computed(() =>
 
 const visibleReference = computed(() => reservationId.value);
 
+const formatDateTime = (value: string | null) => {
+  if (!value) return "—";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return new Intl.DateTimeFormat("ko-KR", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "Asia/Seoul",
+  }).format(parsed);
+};
+
 const statusLabel = computed(() => {
   const status = receipt.value?.confirmation.status;
   if (status === "REQUESTED") return "검토 대기";
@@ -28,6 +39,13 @@ const statusLabel = computed(() => {
   if (status === "EXPIRED") return "HOLD 만료";
   if (status === "CANCELLED") return "예약 취소";
   return status ?? "상세 확인 필요";
+});
+
+const sourceLabel = computed(() => {
+  const source = receipt.value?.confirmation.source;
+  if (source === "FLEXIBLE_STAY_MARKETPLACE") return "Flexible Stay 웹 예약";
+  if (source === "OPERATOR_MANUAL") return "운영팀 접수";
+  return source ? "제휴 채널 예약" : "확인 필요";
 });
 
 const statusDescription = computed(() => {
@@ -123,6 +141,57 @@ useSeoMeta({
             variant="confirmation"
           />
 
+          <section class="server-snapshot" aria-labelledby="server-snapshot-title">
+            <div class="server-snapshot__heading">
+              <div>
+                <span>Server receipt</span>
+                <h2 id="server-snapshot-title">접수 시 서버 기록</h2>
+              </div>
+              <strong>{{ statusLabel }}</strong>
+            </div>
+            <dl class="server-snapshot__lifecycle">
+              <div>
+                <dt>접수 일시</dt>
+                <dd>{{ formatDateTime(receipt.confirmation.submittedAt) }}</dd>
+              </div>
+              <div>
+                <dt>접수 경로</dt>
+                <dd>{{ sourceLabel }}</dd>
+              </div>
+              <div v-if="receipt.confirmation.checkedInAt">
+                <dt>체크인 처리</dt>
+                <dd>{{ formatDateTime(receipt.confirmation.checkedInAt) }}</dd>
+              </div>
+              <div v-if="receipt.confirmation.checkedOutAt">
+                <dt>체크아웃 처리</dt>
+                <dd>{{ formatDateTime(receipt.confirmation.checkedOutAt) }}</dd>
+              </div>
+              <div v-if="receipt.confirmation.cancelledAt">
+                <dt>취소 처리</dt>
+                <dd>{{ formatDateTime(receipt.confirmation.cancelledAt) }}</dd>
+              </div>
+              <div v-if="receipt.confirmation.cancellationReason">
+                <dt>취소 사유</dt>
+                <dd>{{ receipt.confirmation.cancellationReason }}</dd>
+              </div>
+              <div>
+                <dt>객실 배정</dt>
+                <dd>{{ receipt.confirmation.roomId ? "배정됨" : "확인 필요" }}</dd>
+              </div>
+              <div>
+                <dt>고객 연결</dt>
+                <dd>{{ receipt.confirmation.guestId ? "연결됨" : "확인 필요" }}</dd>
+              </div>
+              <div>
+                <dt>임시 HOLD</dt>
+                <dd>{{ receipt.confirmation.roomScheduleBlockId ? "생성됨" : "응답에 없음" }}</dd>
+              </div>
+            </dl>
+            <p class="server-snapshot__privacy-note">
+              내부 객실·고객·HOLD 식별자는 이 확인 상태에 보존되지만 공개 화면에는 표시하지 않습니다.
+            </p>
+          </section>
+
           <div class="confirmation-card__notice">
             <strong>결제가 완료된 예약이 아닙니다</strong>
             <p>
@@ -172,3 +241,79 @@ useSeoMeta({
     </div>
   </div>
 </template>
+
+<style scoped>
+.server-snapshot {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid #dce5e2;
+  border-radius: 12px;
+  background: #f8fbfa;
+}
+
+.server-snapshot__heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.server-snapshot__heading span {
+  color: #73817c;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.server-snapshot__heading h2 {
+  margin: 4px 0 0;
+  font-size: 17px;
+}
+
+.server-snapshot__heading strong {
+  color: #176b5b;
+  font-size: 12px;
+}
+
+.server-snapshot__lifecycle {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 18px;
+  margin: 0;
+}
+
+.server-snapshot dt,
+.server-snapshot dd {
+  margin: 0;
+}
+
+.server-snapshot dt {
+  margin-bottom: 4px;
+  color: #73817c;
+  font-size: 10px;
+}
+
+.server-snapshot dd {
+  overflow-wrap: anywhere;
+  color: #34423d;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.server-snapshot__privacy-note {
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid #dce5e2;
+  color: #73817c;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+@media (max-width: 620px) {
+  .server-snapshot__lifecycle {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

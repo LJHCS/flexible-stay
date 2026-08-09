@@ -118,11 +118,12 @@ export class MockRateInventoryAdapter implements OperatorRateInventoryAdapter {
         const physicalRooms = catalogRooms.filter(isManagedPhysicalRoom);
         const salesEnabledRoomCount = physicalRooms.filter(isSalesEnabled).length;
         const capacityEligible = roomType.capacity >= options.guests;
-        const availableRoomCount = capacityEligible
+        const availablePhysicalRooms = capacityEligible
           ? physicalRooms.filter((room) =>
               isAvailableForWholePeriod(room, options),
-            ).length
-          : 0;
+            )
+          : [];
+        const availableRoomCount = availablePhysicalRooms.length;
         const rawRatePlan =
           roomType.ratePlans.find((ratePlan) =>
             applicableRatePlan(ratePlan, options),
@@ -143,6 +144,11 @@ export class MockRateInventoryAdapter implements OperatorRateInventoryAdapter {
           physicalRoomCount: physicalRooms.length,
           salesEnabledRoomCount,
           availableRoomCount,
+          availableRooms: availablePhysicalRooms.map((room) => ({
+            id: room.id,
+            roomNumber: room.roomNumber,
+            floor: room.floor?.trim() || null,
+          })),
           quote,
           availabilityReason: unavailableReason({
             physicalRoomCount: physicalRooms.length,

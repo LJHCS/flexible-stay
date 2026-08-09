@@ -7,6 +7,7 @@ import {
 import type { BookingReceipt } from "~/features/consumer/booking/types";
 import StayQuoteBreakdown from "~/features/consumer/stays/components/StayQuoteBreakdown.vue";
 import {
+  clearBookingIdempotencyKey,
   fingerprintBookingRequest,
   getOrCreateBookingIdempotencyKey,
 } from "~/features/consumer/booking/idempotency";
@@ -52,6 +53,8 @@ const guest = reactive({
   name: "",
   email: "",
   phone: "",
+  nationality: "",
+  dateOfBirth: "",
   message: "",
 });
 
@@ -116,10 +119,13 @@ const submitBooking = async () => {
       checkOut: checkOut.value,
       guests: Number(guests.value),
       ratePlanId: selectedStay.ratePlanId,
+      source: "FLEXIBLE_STAY_MARKETPLACE",
       guest: {
         name: guest.name.trim(),
         email: guest.email.trim().toLowerCase(),
         phone: guest.phone.trim(),
+        nationality: guest.nationality.trim() || undefined,
+        dateOfBirth: guest.dateOfBirth || undefined,
         message: guest.message.trim(),
       },
     };
@@ -146,6 +152,7 @@ const submitBooking = async () => {
         guests: guests.value,
       },
     });
+    clearBookingIdempotencyKey(fingerprint);
   } catch (error) {
     submitError.value =
       error instanceof Error
@@ -241,6 +248,25 @@ useSeoMeta({
                 autocomplete="email"
                 placeholder="stay@example.com"
                 required
+              />
+            </label>
+            <label class="form-field">
+              <span>국적 <small>선택</small></span>
+              <input
+                v-model.trim="guest.nationality"
+                type="text"
+                name="nationality"
+                autocomplete="country-name"
+                placeholder="예: 대한민국"
+              />
+            </label>
+            <label class="form-field">
+              <span>생년월일 <small>선택</small></span>
+              <input
+                v-model="guest.dateOfBirth"
+                type="date"
+                name="dateOfBirth"
+                autocomplete="bday"
               />
             </label>
             <label class="form-field form-field--wide">

@@ -42,9 +42,21 @@ const reservationTitle = computed(() =>
   props.room.currentReservation ? "현재 예약" : "다음 예약",
 );
 
+const linkedReservationId = computed(
+  () => props.calendarItem?.reservationId ?? reservation.value?.id ?? null,
+);
+
+const blockItems = computed(() =>
+  [...(props.room.blocks ?? [])]
+    .sort((left, right) => right.sourceStartAt.localeCompare(left.sourceStartAt))
+    .slice(0, 6),
+);
+
 const primaryActionLabel = computed(() => {
-  if (props.calendarItem?.kind === "reservation") {
-    return "선택 예약 보기";
+  if (linkedReservationId.value) {
+    return props.calendarItem?.kind === "reservation"
+      ? "선택 예약 보기"
+      : "연결 예약 보기";
   }
 
   if (props.calendarItem) {
@@ -66,16 +78,11 @@ const primaryActionLabel = computed(() => {
 });
 
 const primaryActionLocation = computed(() => {
-  if (props.calendarItem?.kind === "reservation") {
-    return {
-      path: operatorRoutes.reservations(workspaceSlug.value),
-      query: {
-        reservation_id: props.calendarItem.id.replace(
-          /^calendar-/,
-          "reservation-",
-        ),
-      },
-    };
+  if (linkedReservationId.value) {
+    return operatorRoutes.reservation(
+      workspaceSlug.value,
+      linkedReservationId.value,
+    );
   }
 
   if (props.calendarItem) {
@@ -143,6 +150,18 @@ const formatFullDate = (value: string) =>
     month: "long",
     day: "numeric",
   }).format(new Date(`${value}T12:00:00`));
+
+const formatExactDateTime = (value: string) => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "시간 확인 필요";
+  return new Intl.DateTimeFormat("ko-KR", {
+    timeZone: props.room.timezone,
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+};
 
 function getFocusableElements() {
   if (!drawerRoot.value) return [];
@@ -251,6 +270,28 @@ onBeforeUnmount(() => {
                 {{ formatFullDate(calendarItem.startAt) }} –
                 {{ formatFullDate(calendarItem.endAt) }}
               </p>
+              <dl v-if="calendarItem.backendStatus || calendarItem.blockType">
+                <div v-if="calendarItem.backendStatus">
+                  <dt>서버 상태</dt>
+                  <dd>{{ calendarItem.backendStatus }}</dd>
+                </div>
+                <div v-if="calendarItem.blockType">
+                  <dt>블록 유형</dt>
+                  <dd>{{ calendarItem.blockType }}</dd>
+                </div>
+                <div v-if="calendarItem.expiresAt">
+                  <dt>HOLD 만료</dt>
+                  <dd>{{ formatExactDateTime(calendarItem.expiresAt) }}</dd>
+                </div>
+                <div v-if="calendarItem.reservationId">
+                  <dt>연결 예약</dt>
+                  <dd>
+                    <NuxtLink :to="operatorRoutes.reservation(workspaceSlug, calendarItem.reservationId)">
+                      {{ calendarItem.reservationId }}
+                    </NuxtLink>
+                  </dd>
+                </div>
+              </dl>
             </div>
           </section>
 
@@ -300,6 +341,32 @@ onBeforeUnmount(() => {
                 <p>{{ activity }}</p>
               </li>
             </ol>
+          </section>
+
+          <section v-if="blockItems.length" class="drawer-section">
+            <header>
+              <History :size="17" aria-hidden="true" />
+              <h3>서버 일정 블록</h3>
+            </header>
+            <ul class="block-list">
+              <li v-for="block in blockItems" :key="block.id">
+                <div>
+                  <span>{{ block.blockType }}</span>
+                  <strong>{{ block.reason || "사유 없음" }}</strong>
+                  <small>{{ formatFullDate(block.startDate) }} – {{ formatFullDate(block.endDate) }}</small>
+                </div>
+                <div class="block-meta">
+                  <span :data-active="block.isActive">{{ block.backendStatus }}</span>
+                  <small v-if="block.expiresAt">{{ formatExactDateTime(block.expiresAt) }} 만료</small>
+                  <NuxtLink
+                    v-if="block.reservationId"
+                    :to="operatorRoutes.reservation(workspaceSlug, block.reservationId)"
+                  >
+                    연결 예약
+                  </NuxtLink>
+                </div>
+              </li>
+            </ul>
           </section>
         </div>
 
@@ -509,6 +576,30 @@ onBeforeUnmount(() => {
   font-size: 12px;
 }
 
+.selected-schedule dl {
+  display: grid;
+  gap: 7px;
+  margin: 7px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--admin-border);
+}
+
+.selected-schedule dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.selected-schedule dt,
+.selected-schedule dd {
+  margin: 0;
+  font-size: 10px;
+}
+
+.selected-schedule dt { color: var(--admin-muted); }
+.selected-schedule dd { overflow-wrap: anywhere; color: var(--admin-charcoal); text-align: right; }
+.selected-schedule a { color: var(--admin-primary); font-weight: 750; text-decoration: none; }
+
 .next-action {
   display: grid;
   gap: 4px;
@@ -558,6 +649,33 @@ onBeforeUnmount(() => {
   color: var(--admin-charcoal);
   font-size: 12px;
 }
+
+.block-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.block-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 11px;
+  border: 1px solid var(--admin-border);
+  border-radius: 9px;
+  background: var(--admin-surface-soft);
+}
+
+.block-list li > div { display: grid; gap: 3px; }
+.block-list li span { color: var(--admin-muted); font-size: 9px; font-weight: 800; }
+.block-list li strong { color: var(--admin-charcoal); font-size: 11px; }
+.block-list li small { color: var(--admin-muted); font-size: 9px; }
+.block-meta { justify-items: end; text-align: right; }
+.block-meta > span { padding: 3px 6px; border-radius: 999px; background: #ecefed; }
+.block-meta > span[data-active="true"] { color: var(--admin-primary); background: #e4f2ed; }
+.block-meta a { color: var(--admin-primary); font-size: 9px; font-weight: 800; text-decoration: none; }
 
 .drawer-footer {
   display: grid;

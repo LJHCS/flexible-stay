@@ -15,9 +15,11 @@ import type {
   OperatorPropertySummary,
   OperatorRatePlan,
   OperatorRoomType,
+  OperatorStayRuleDraft,
   OperatorStructuredValue,
 } from "~/adapters/operator/property-adapter";
 import { useOperatorWorkspaceRoute } from "~/features/operator/composables/useOperatorWorkspaceRoute";
+import StayRuleEditor from "~/features/operator/room-types/components/StayRuleEditor.vue";
 import { operatorRoutes } from "~/routes/operator-routes";
 
 const props = defineProps<{ roomTypeId: string }>();
@@ -34,6 +36,7 @@ const loadError = ref("");
 const saveState = ref<"idle" | "saving" | "saved">("idle");
 const formError = ref("");
 const ratePlanError = ref("");
+const ratePlanWriteNotice = ref("");
 const isCreatingRatePlan = ref(false);
 const activeSection = ref("basics");
 
@@ -59,6 +62,7 @@ const ratePlanForm = reactive({
   status: "ACTIVE",
   validFrom: "",
   validTo: "",
+  stayRules: [] as OperatorStayRuleDraft[],
 });
 
 const sections = [
@@ -128,6 +132,53 @@ function parseStructuredValue(value: string): OperatorStructuredValue | null {
     throw new Error("평면도 배열의 각 항목은 JSON 객체여야 합니다.");
   }
   return parsed as OperatorStructuredValue;
+}
+
+function toNullableNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function stayRuleValidationError(rules: OperatorStayRuleDraft[]): string {
+  for (const [index, rule] of rules.entries()) {
+    const label = `체류 규칙 ${index + 1}`;
+    if (!rule.name.trim()) return `${label}의 이름을 입력해 주세요.`;
+    if (!Number.isInteger(Number(rule.minStayDays)) || Number(rule.minStayDays) < 1) {
+      return `${label}의 최소 숙박일은 1일 이상의 정수여야 합니다.`;
+    }
+    if (
+      !Number.isFinite(Number(rule.discountRate)) ||
+      Number(rule.discountRate) < 0 ||
+      Number(rule.discountRate) > 1
+    ) {
+      return `${label}의 할인율은 0 이상 1 이하여야 합니다.`;
+    }
+    const overrides: Array<[string, unknown]> = [
+      ["보증금", rule.depositOverride],
+      ["청소비", rule.cleaningFeeOverride],
+    ];
+    for (const [field, value] of overrides) {
+      const parsed = toNullableNumber(value);
+      if (value !== null && value !== "" && (parsed === null || parsed < 0)) {
+        return `${label}의 ${field} override는 0 이상이어야 합니다.`;
+      }
+    }
+  }
+  return "";
+}
+
+function normalizeStayRules(rules: OperatorStayRuleDraft[]): OperatorStayRuleDraft[] {
+  return rules.map((rule) => ({
+    name: rule.name.trim(),
+    minStayDays: Number(rule.minStayDays),
+    discountRate: Number(rule.discountRate),
+    depositOverride: toNullableNumber(rule.depositOverride),
+    cleaningFeeOverride: toNullableNumber(rule.cleaningFeeOverride),
+    checkInTimeOverride: rule.checkInTimeOverride || null,
+    checkOutTimeOverride: rule.checkOutTimeOverride || null,
+    status: rule.status,
+  }));
 }
 
 async function findRoomType(
@@ -242,6 +293,7 @@ function resetRatePlanForm() {
   ratePlanForm.status = "ACTIVE";
   ratePlanForm.validFrom = "";
   ratePlanForm.validTo = "";
+  ratePlanForm.stayRules = [];
 }
 
 function overlapsActiveRatePlan() {
@@ -259,8 +311,17 @@ function overlapsActiveRatePlan() {
 
 async function addRatePlan() {
   ratePlanError.value = "";
+  ratePlanWriteNotice.value = "";
   if (!ratePlanForm.name.trim() || Number(ratePlanForm.baseDailyRent) < 0) {
     ratePlanError.value = "요금제 이름과 1박 기준가를 확인해 주세요.";
+    return;
+  }
+  if (
+    [ratePlanForm.defaultDeposit, ratePlanForm.defaultCleaningFee].some(
+      (value) => !Number.isFinite(Number(value)) || Number(value) < 0,
+    )
+  ) {
+    ratePlanError.value = "기본 보증금과 청소비는 0 이상이어야 합니다.";
     return;
   }
   if (
@@ -274,6 +335,11 @@ async function addRatePlan() {
   if (overlapsActiveRatePlan()) {
     ratePlanError.value =
       "같은 기간에 운영 중인 요금제가 있습니다. 겹치지 않는 기간을 선택하거나 작성 중 상태로 추가해 주세요.";
+    return;
+  }
+  const stayRuleError = stayRuleValidationError(ratePlanForm.stayRules);
+  if (stayRuleError) {
+    ratePlanError.value = stayRuleError;
     return;
   }
   if (!$operatorAdapter || !roomType.value) return;
@@ -293,9 +359,14 @@ async function addRatePlan() {
         status: ratePlanForm.status,
         validFrom: ratePlanForm.validFrom || null,
         validTo: ratePlanForm.validTo || null,
+        stayRules: normalizeStayRules(ratePlanForm.stayRules),
       },
     });
     roomType.value.ratePlans = [...roomType.value.ratePlans, created];
+    const sentRuleCount = ratePlanForm.stayRules.length;
+    ratePlanWriteNotice.value = sentRuleCount
+      ? `요금제와 체류 규칙 ${sentRuleCount}개를 생성 요청에 포함했습니다. 조회 API에는 stay_rules가 없어 저장값을 다시 표시하거나 검증할 수 없습니다.`
+      : "요금제를 추가했습니다.";
     resetRatePlanForm();
   } catch (error) {
     ratePlanError.value = toErrorMessage(error, "요금제를 추가하지 못했습니다.");
@@ -370,11 +441,29 @@ watch([workspaceSlug, () => props.roomTypeId], () => {
 
       <section v-show="activeSection === 'rates'" class="form-section rate-section">
         <div class="section-copy"><h2>RatePlan</h2><p>기준가는 1박 단위입니다. 기존 요금제는 읽기 전용이며, 같은 기간의 운영 중 요금제는 중복 추가하지 않습니다.</p></div>
+        <p class="api-limit">현재 RatePlan 조회 응답은 stay_rules를 반환하지 않습니다. 아래에서 체류 규칙을 생성 요청에 포함할 수 있지만, 저장 후 이 화면에서 규칙을 다시 불러오거나 서버 저장값을 검증할 수 없습니다.</p>
         <div v-if="roomType.ratePlans.length" class="rate-list">
           <article v-for="ratePlan in roomType.ratePlans" :key="ratePlan.id" class="rate-item"><header><strong>{{ ratePlan.name }}</strong><span>{{ ratePlan.status }}</span></header><dl><div><dt>1박 기준가</dt><dd>{{ formatWon(ratePlan.baseDailyRent) }}원</dd></div><div><dt>보증금</dt><dd>{{ formatWon(ratePlan.defaultDeposit) }}원</dd></div><div><dt>청소비</dt><dd>{{ formatWon(ratePlan.defaultCleaningFee) }}원</dd></div><div><dt>체크인 / 아웃</dt><dd>{{ ratePlan.defaultCheckInTime ?? "-" }} / {{ ratePlan.defaultCheckOutTime ?? "-" }}</dd></div></dl><small>{{ ratePlanPeriod(ratePlan) }}</small></article>
         </div>
         <p v-else class="no-rates">등록된 요금제가 없습니다.</p>
-        <div class="new-rate"><h3><Plus :size="15" aria-hidden="true" />새 요금제 추가</h3><div class="rate-fields"><div class="field full"><label for="rate-name">요금제 이름</label><input id="rate-name" v-model="ratePlanForm.name" maxlength="100" /></div><div class="field"><label for="daily-rent">1박 기준가</label><input id="daily-rent" v-model.number="ratePlanForm.baseDailyRent" type="number" min="0" step="1000" /></div><div class="field"><label for="rate-status">상태</label><select id="rate-status" v-model="ratePlanForm.status"><option value="ACTIVE">운영 중</option><option value="DRAFT">작성 중</option><option value="PAUSED">중지</option></select></div><div class="field"><label for="deposit">기본 보증금</label><input id="deposit" v-model.number="ratePlanForm.defaultDeposit" type="number" min="0" step="10000" /></div><div class="field"><label for="cleaning-fee">기본 청소비</label><input id="cleaning-fee" v-model.number="ratePlanForm.defaultCleaningFee" type="number" min="0" step="10000" /></div><div class="field"><label for="check-in">체크인</label><input id="check-in" v-model="ratePlanForm.defaultCheckInTime" type="time" /></div><div class="field"><label for="check-out">체크아웃</label><input id="check-out" v-model="ratePlanForm.defaultCheckOutTime" type="time" /></div><div class="field"><label for="valid-from">적용 시작일</label><input id="valid-from" v-model="ratePlanForm.validFrom" type="date" /></div><div class="field"><label for="valid-to">적용 종료일</label><input id="valid-to" v-model="ratePlanForm.validTo" type="date" /></div></div><p v-if="ratePlanError" class="inline-error" role="alert">{{ ratePlanError }}</p><button class="secondary-button" type="button" :disabled="isCreatingRatePlan" @click="addRatePlan"><Plus :size="14" aria-hidden="true" />{{ isCreatingRatePlan ? "추가 중" : "요금제 추가" }}</button></div>
+        <div class="new-rate">
+          <h3><Plus :size="15" aria-hidden="true" />새 요금제 추가</h3>
+          <div class="rate-fields">
+            <div class="field full"><label for="rate-name">요금제 이름</label><input id="rate-name" v-model="ratePlanForm.name" maxlength="100" /></div>
+            <div class="field"><label for="daily-rent">1박 기준가</label><input id="daily-rent" v-model.number="ratePlanForm.baseDailyRent" type="number" min="0" step="1000" /></div>
+            <div class="field"><label for="rate-status">상태</label><select id="rate-status" v-model="ratePlanForm.status"><option value="ACTIVE">운영 중</option><option value="DRAFT">작성 중</option><option value="PAUSED">중지</option></select></div>
+            <div class="field"><label for="deposit">기본 보증금</label><input id="deposit" v-model.number="ratePlanForm.defaultDeposit" type="number" min="0" step="10000" /></div>
+            <div class="field"><label for="cleaning-fee">기본 청소비</label><input id="cleaning-fee" v-model.number="ratePlanForm.defaultCleaningFee" type="number" min="0" step="10000" /></div>
+            <div class="field"><label for="check-in">체크인</label><input id="check-in" v-model="ratePlanForm.defaultCheckInTime" type="time" /></div>
+            <div class="field"><label for="check-out">체크아웃</label><input id="check-out" v-model="ratePlanForm.defaultCheckOutTime" type="time" /></div>
+            <div class="field"><label for="valid-from">적용 시작일</label><input id="valid-from" v-model="ratePlanForm.validFrom" type="date" /></div>
+            <div class="field"><label for="valid-to">적용 종료일</label><input id="valid-to" v-model="ratePlanForm.validTo" type="date" /></div>
+            <StayRuleEditor v-model="ratePlanForm.stayRules" />
+          </div>
+          <p v-if="ratePlanError" class="inline-error" role="alert">{{ ratePlanError }}</p>
+          <p v-else-if="ratePlanWriteNotice" class="write-notice" role="status">{{ ratePlanWriteNotice }}</p>
+          <button class="secondary-button" type="button" :disabled="isCreatingRatePlan" @click="addRatePlan"><Plus :size="14" aria-hidden="true" />{{ isCreatingRatePlan ? "추가 중" : "요금제 추가" }}</button>
+        </div>
       </section>
 
       <p v-if="formError" class="form-error" role="alert"><AlertCircle :size="16" aria-hidden="true" />{{ formError }}</p>
@@ -452,6 +541,9 @@ watch([workspaceSlug, () => props.roomTypeId], () => {
 .rate-item dd { margin: 3px 0 0; color: var(--admin-charcoal); font-size: 10px; font-weight: 750; }
 .rate-item > small,
 .no-rates { margin: 0; color: var(--admin-muted); font-size: 9px; }
+.api-limit,
+.write-notice { margin: 0; padding: 10px; border: 1px solid #ead7ad; border-radius: var(--admin-radius-control); color: #755d28; background: #fff9e8; font-size: 10px; line-height: 1.55; }
+.write-notice { border-color: #b9d7cb; color: #24584e; background: #eef7f3; }
 .new-rate { display: grid; gap: 13px; padding-top: 18px; border-top: 1px solid var(--admin-border); }
 .new-rate h3 { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--admin-ink); font-size: 13px; }
 .rate-fields { display: grid; gap: 11px; }
