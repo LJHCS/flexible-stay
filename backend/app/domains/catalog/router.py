@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
@@ -15,6 +16,8 @@ from app.domains.catalog.schemas import (
     BuildingUpdate,
     InitialCatalogCreate,
     InitialCatalogRead,
+    RateCalendarDayRead,
+    RateCalendarDayUpsert,
     RatePlanCreate,
     RatePlanRead,
     RoomCreate,
@@ -190,6 +193,25 @@ def create_rate_plan(
     return catalog_service.create_rate_plan(
         workspace_access.organization_id,
         room_type_id,
+        payload,
+    )
+
+
+@router.put(
+    "/admin/organizations/{organization_id}/rate-plans/{rate_plan_id}/calendar-days/{target_date}",
+    response_model=RateCalendarDayRead,
+)
+def upsert_rate_calendar_day(
+    rate_plan_id: str,
+    target_date: date,
+    payload: RateCalendarDayUpsert,
+    catalog_service: CatalogServiceDep,
+    workspace_access: WorkspaceManagementAccessDep,
+):
+    return catalog_service.upsert_rate_calendar_day(
+        workspace_access.organization_id,
+        rate_plan_id,
+        target_date,
         payload,
     )
 

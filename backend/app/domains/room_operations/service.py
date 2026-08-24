@@ -3,13 +3,15 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import HTTPException, status
 
-from app.db.models import Building
+from app.db.models import Building, RoomScheduleBlock
 from app.domains.room_operations.repository import RoomOperationsRepository
 from app.domains.room_operations.schemas import (
     RoomOperationBlock,
     RoomOperationReservation,
     RoomOperationRoom,
     RoomOperationsResponse,
+    RoomScheduleBlockCancelRequest,
+    RoomScheduleBlockCreate,
 )
 
 
@@ -123,6 +125,87 @@ class RoomOperationsService:
                     )
 
         return RoomOperationsResponse(rooms=list(room_items.values()))
+
+    def create_block(
+        self,
+        organization_id: str,
+        payload: RoomScheduleBlockCreate,
+    ) -> RoomOperationBlock:
+        if payload.start_date >= payload.end_date:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="start_date must be before end_date",
+            )
+        row = self.repository.get_room_row(organization_id, payload.room_id)
+        if row is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Room not found")
+        _room, _room_type, building = row
+        start_at, end_at = _utc_date_bounds(payload.start_date, payload.end_date, building)
+        if self.repository.has_overlapping_active_block(
+            organization_id,
+            payload.room_id,
+            start_at,
+            end_at,
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Room already has an active block in this date range",
+            )
+        block = RoomScheduleBlock(
+            organization_id=organization_id,
+            room_id=payload.room_id,
+            block_type=payload.block_type.upper(),
+            start_at=start_at,
+            end_at=end_at,
+            status="ACTIVE",
+            reason=payload.reason,
+        )
+        self.repository.add(block)
+        self.repository.commit()
+        self.repository.refresh(block)
+        return self._block_read(block, reservation_id=None)
+
+    def cancel_block(
+        self,
+        organization_id: str,
+        block_id: str,
+        payload: RoomScheduleBlockCancelRequest,
+    ) -> RoomOperationBlock:
+        row = self.repository.get_block_row(organization_id, block_id)
+        if row is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Block not found")
+        block, reservation = row
+        if reservation is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Reservation blocks must be changed from the reservation API",
+            )
+        if block.status not in {"ACTIVE", "HELD", "CONFIRMED"}:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Block status is {block.status}",
+            )
+        block.status = "CANCELLED"
+        block.reason = payload.reason
+        self.repository.commit()
+        self.repository.refresh(block)
+        return self._block_read(block, reservation_id=None)
+
+    @staticmethod
+    def _block_read(
+        block: RoomScheduleBlock,
+        reservation_id: str | None,
+    ) -> RoomOperationBlock:
+        return RoomOperationBlock(
+            id=block.id,
+            block_type=block.block_type,
+            status=block.status,
+            start_at=_as_utc(block.start_at),
+            end_at=_as_utc(block.end_at),
+            expires_at=_as_utc(block.expires_at) if block.expires_at is not None else None,
+            reason=block.reason,
+            reservation_id=reservation_id,
+        )
 
 
 def _as_utc(value: datetime) -> datetime:

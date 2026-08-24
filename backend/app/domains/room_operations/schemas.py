@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, Field
 
@@ -20,6 +20,18 @@ class RoomOperationBlock(BaseModel):
     expires_at: datetime | None
     reason: str | None
     reservation_id: str | None
+
+
+class RoomScheduleBlockCreate(BaseModel):
+    room_id: str
+    start_date: date
+    end_date: date
+    block_type: str = "OWNER_BLOCK"
+    reason: str | None = None
+
+
+class RoomScheduleBlockCancelRequest(BaseModel):
+    reason: str = "Cancelled by operator"
 
 
 class RoomOperationRoom(BaseModel):

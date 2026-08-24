@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { mockOpsAdapter } from "~/adapters/ops/mock-ops-adapter";
+import type { ReviewAdapter } from "~/adapters/ops/review-adapter";
 import type { ListingReviewStatus } from "~/features/ops/listing-review/types";
 import { opsRoutes } from "~/routes/ops-routes";
 
 definePageMeta({ layout: "ops", middleware: ["ops-auth"] });
 useHead({ title: "숙소 공개 심사 | Flexible Stay Ops" });
 
-const { data: reviews } = await useAsyncData("ops-listing-reviews", () => mockOpsAdapter.listListingReviews());
+const { $opsAdapter } = useNuxtApp() as unknown as {
+  $opsAdapter: ReviewAdapter;
+};
+const { data: reviews, error, refresh } = await useAsyncData("ops-listing-reviews", () => $opsAdapter.listListingReviews());
 const status = ref<ListingReviewStatus | "ALL">("ALL");
 const filteredReviews = computed(() => (reviews.value ?? []).filter(
   (review) => status.value === "ALL" || review.status === status.value,
@@ -34,6 +37,10 @@ const formatDate = (value: string) =>
       </select>
     </div>
     <div class="ops-card ops-table-wrap">
+      <div v-if="error" class="ops-empty" role="alert">
+        심사 요청을 불러오지 못했습니다.
+        <button type="button" class="ops-button" @click="refresh()">다시 시도</button>
+      </div>
       <table class="ops-table">
         <thead><tr><th>숙소</th><th>워크스페이스</th><th>제출자</th><th>위험도</th><th>상태</th><th>접수일</th></tr></thead>
         <tbody>

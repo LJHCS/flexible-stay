@@ -1,48 +1,95 @@
 <script setup lang="ts">
 import { useOperatorWorkspaceRoute } from "../../composables/useOperatorWorkspaceRoute";
-import { mockWorkspaceProfile } from "../mocks/workspace.mock";
+import type { OperatorWorkspaceAdapter } from "~/adapters/operator/workspace-adapter";
 import { operatorRoutes } from "~/routes/operator-routes";
+import type { OperatorWorkspaceProfile } from "../types";
 
 const { workspaceSlug } = useOperatorWorkspaceRoute();
 const config = useRuntimeConfig();
-const identity = useIdentity();
-const isApiMode = computed(() => String(config.public.authMode) === "api");
-const membership = computed(() =>
-  identity.workspaceMemberships.value.find(
-    ({ workspace }) => workspace.slug === workspaceSlug.value,
-  ) ?? null,
-);
-const form = reactive({ ...mockWorkspaceProfile, slug: workspaceSlug.value });
+const { $workspaceAdapter } = useNuxtApp() as unknown as {
+  $workspaceAdapter?: OperatorWorkspaceAdapter;
+};
+const isApiMode = computed(() => String(config.public.dataMode) === "api");
+const emptyProfile = (slug: string): OperatorWorkspaceProfile => ({
+  name: "",
+  slug,
+  kind: "BUSINESS",
+  status: "ACTIVE",
+  businessNumber: "",
+  contactName: "",
+  contactPhone: "",
+  contactEmail: "",
+});
+const form = reactive<OperatorWorkspaceProfile>(emptyProfile(workspaceSlug.value));
 const savedSnapshot = ref(JSON.stringify(form));
-const saveState = ref<"idle" | "saving" | "saved">("idle");
+const saveState = ref<"idle" | "loading" | "saving" | "saved">("idle");
+const loadError = ref("");
+const saveError = ref("");
 const isDirty = computed(() => JSON.stringify(form) !== savedSnapshot.value);
 
-watchEffect(() => {
-  if (!isApiMode.value || !membership.value) return;
-  const { workspace } = membership.value;
-  Object.assign(form, {
-    name: workspace.name,
-    slug: workspace.slug,
-    kind: workspace.kind,
-    businessNumber: "",
-    contactName: "",
-    contactPhone: "",
-    contactEmail: "",
-  });
+const syncProfile = (profile: OperatorWorkspaceProfile) => {
+  Object.assign(form, profile);
   savedSnapshot.value = JSON.stringify(form);
-});
+};
+
+const loadProfile = async () => {
+  if (!$workspaceAdapter) {
+    loadError.value = "워크스페이스 데이터 연결을 초기화하지 못했습니다.";
+    return;
+  }
+  saveState.value = "loading";
+  loadError.value = "";
+  try {
+    syncProfile(await $workspaceAdapter.getProfile(workspaceSlug.value));
+  } catch (error) {
+    loadError.value =
+      error instanceof Error
+        ? error.message
+        : "워크스페이스 정보를 불러오지 못했습니다.";
+    syncProfile(emptyProfile(workspaceSlug.value));
+  } finally {
+    saveState.value = "idle";
+  }
+};
 
 const save = async () => {
-  if (isApiMode.value) return;
-  if (!isDirty.value) return;
+  if (!$workspaceAdapter || !isDirty.value || saveState.value === "saving") return;
   saveState.value = "saving";
-  await new Promise((resolve) => window.setTimeout(resolve, 450));
-  savedSnapshot.value = JSON.stringify(form);
-  saveState.value = "saved";
-  window.setTimeout(() => {
+  saveError.value = "";
+  try {
+    const updated = await $workspaceAdapter.updateProfile({
+      workspaceSlug: workspaceSlug.value,
+      patch: {
+        name: form.name,
+        kind: form.kind,
+        status: form.status,
+        businessNumber: form.businessNumber,
+        contactName: form.contactName,
+        contactPhone: form.contactPhone,
+        contactEmail: form.contactEmail,
+      },
+    });
+    syncProfile(updated);
+    saveState.value = "saved";
+    window.setTimeout(() => {
+      saveState.value = "idle";
+    }, 1400);
+  } catch (error) {
+    saveError.value =
+      error instanceof Error
+        ? error.message
+        : "워크스페이스 정보를 저장하지 못했습니다.";
     saveState.value = "idle";
-  }, 1400);
+  }
 };
+
+onMounted(() => {
+  void loadProfile();
+});
+
+watch(workspaceSlug, () => {
+  void loadProfile();
+});
 </script>
 
 <template>
@@ -53,10 +100,9 @@ const save = async () => {
         <h1>워크스페이스 설정</h1>
         <p>운영 주체와 고객 응대에 사용할 기본 정보를 관리합니다.</p>
       </div>
-      <button v-if="!isApiMode" type="button" :disabled="!isDirty || saveState === 'saving'" @click="save">
+      <button type="button" :disabled="!isDirty || saveState === 'saving' || saveState === 'loading'" @click="save">
         {{ saveState === "saving" ? "저장 중..." : saveState === "saved" ? "저장됨" : "변경사항 저장" }}
       </button>
-      <span v-else class="source-badge">API · 읽기 전용</span>
     </header>
 
     <nav class="settings-links" aria-label="워크스페이스 설정 메뉴">
@@ -75,7 +121,7 @@ const save = async () => {
         <div class="field-grid">
           <label>
             <span>워크스페이스 이름</span>
-            <input v-model="form.name" maxlength="40" :readonly="isApiMode" />
+            <input v-model="form.name" maxlength="40" />
           </label>
           <label>
             <span>워크스페이스 주소</span>
@@ -84,14 +130,14 @@ const save = async () => {
           </label>
           <label>
             <span>운영 유형</span>
-            <select v-model="form.kind" :disabled="isApiMode">
+            <select v-model="form.kind">
               <option value="PERSONAL">개인 운영</option>
               <option value="BUSINESS">사업자 운영</option>
             </select>
           </label>
           <label>
             <span>사업자 등록번호</span>
-            <input v-model="form.businessNumber" inputmode="numeric" :readonly="isApiMode" :placeholder="isApiMode ? 'API 미지원' : ''" />
+            <input v-model="form.businessNumber" inputmode="numeric" />
           </label>
         </div>
       </section>
@@ -102,17 +148,17 @@ const save = async () => {
           <p>운영 공지와 검수 관련 안내를 받을 담당자입니다.</p>
         </div>
         <div class="field-grid">
-          <label><span>담당자 이름</span><input v-model="form.contactName" :readonly="isApiMode" :placeholder="isApiMode ? 'API 미지원' : ''" /></label>
-          <label><span>연락처</span><input v-model="form.contactPhone" type="tel" :readonly="isApiMode" :placeholder="isApiMode ? 'API 미지원' : ''" /></label>
-          <label class="full"><span>이메일</span><input v-model="form.contactEmail" type="email" :readonly="isApiMode" :placeholder="isApiMode ? 'API 미지원' : ''" /></label>
+          <label><span>담당자 이름</span><input v-model="form.contactName" /></label>
+          <label><span>연락처</span><input v-model="form.contactPhone" type="tel" /></label>
+          <label class="full"><span>이메일</span><input v-model="form.contactEmail" type="email" /></label>
         </div>
       </section>
     </form>
 
+    <p v-if="loadError || saveError" class="state-note error" role="alert">{{ loadError || saveError }}</p>
     <aside class="mock-note" :class="{ api: isApiMode }">
-      <strong>{{ isApiMode ? "현재 백엔드 제공 범위" : "프론트엔드 Mock 설정" }}</strong>
-      <span v-if="isApiMode">로그인 응답의 이름·주소 식별자·운영 유형·상태만 표시합니다. 워크스페이스 수정과 사업자·연락처 저장 API는 아직 없습니다.</span>
-      <span v-else>저장 상태는 현재 화면에서만 유지되며 새로고침하면 초기값으로 돌아갑니다.</span>
+      <strong>{{ isApiMode ? "API 연결" : "프론트엔드 Mock 설정" }}</strong>
+      <span>{{ isApiMode ? "워크스페이스 기본 정보와 연락처를 서버에 저장합니다." : "저장 상태는 Mock 어댑터 메모리에 유지됩니다." }}</span>
     </aside>
   </div>
 </template>
@@ -147,6 +193,8 @@ label small { color: #87928e; font-size: 9px; }
 .slug-field input { border: 0; border-radius: 0; }
 .mock-note { display: flex; gap: 10px; padding: 13px 15px; border: 1px solid #e8dcc0; border-radius: 12px; background: #fff9eb; color: #796635; font-size: 10px; }
 .mock-note.api { border-color: #cfe0da; background: #f0f8f5; color: #41645a; }
+.state-note { margin: 0; padding: 12px 14px; border-radius: 11px; font-size: 10px; }
+.state-note.error { border: 1px solid #ead0cd; background: #fff5f4; color: #a44943; }
 @media (max-width: 760px) { .page-head { align-items: flex-start; } .settings-card section { grid-template-columns: 1fr; } .field-grid { grid-template-columns: 1fr; } label.full { grid-column: auto; } }
 </style>
 

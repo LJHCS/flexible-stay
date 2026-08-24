@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { mockWorkspaceMembers } from "../mocks/members.mock";
+import { useOperatorWorkspaceRoute } from "../../composables/useOperatorWorkspaceRoute";
+import type { OperatorWorkspaceAdapter } from "~/adapters/operator/workspace-adapter";
 import type {
   InviteWorkspaceMemberInput,
   WorkspaceMember,
@@ -7,18 +8,17 @@ import type {
 import type { WorkspaceRole } from "~/types/workspace";
 
 const config = useRuntimeConfig();
-const route = useRoute();
-const identity = useIdentity();
-const isApiMode = computed(() => String(config.public.authMode) === "api");
-const workspaceSlug = computed(() => {
-  const value = Array.isArray(route.params.workspaceSlug)
-    ? route.params.workspaceSlug[0]
-    : route.params.workspaceSlug;
-  return typeof value === "string" ? value : "";
-});
-const members = ref<WorkspaceMember[]>(mockWorkspaceMembers.map((member) => ({ ...member })));
+const { workspaceSlug } = useOperatorWorkspaceRoute();
+const { $workspaceAdapter } = useNuxtApp() as unknown as {
+  $workspaceAdapter?: OperatorWorkspaceAdapter;
+};
+const isApiMode = computed(() => String(config.public.dataMode) === "api");
+const members = ref<WorkspaceMember[]>([]);
 const inviteOpen = ref(false);
 const inviteError = ref("");
+const loadError = ref("");
+const isLoading = ref(false);
+const isInviting = ref(false);
 const invite = reactive<InviteWorkspaceMemberInput>({
   email: "",
   role: "STAFF",
@@ -38,27 +38,9 @@ const statusLabels = {
   SUSPENDED: "중지",
 } as const;
 
-const apiMember = computed<WorkspaceMember | null>(() => {
-  const user = identity.user.value;
-  const membership = identity.workspaceMemberships.value.find(
-    ({ workspace }) => workspace.slug === workspaceSlug.value,
-  );
-  if (!user || !membership) return null;
-  return {
-    id: user.id,
-    name: user.name,
-    email: user.email,
-    role: membership.role,
-    status: "ACTIVE",
-    lastActiveAt: null,
-  };
-});
-const visibleMembers = computed(() =>
-  isApiMode.value ? (apiMember.value ? [apiMember.value] : []) : members.value,
-);
+const visibleMembers = computed(() => members.value);
 
 const formatLastActive = (value: string | null) => {
-  if (isApiMode.value) return "활동 정보 API 없음";
   if (!value) return "아직 접속하지 않음";
   return new Intl.DateTimeFormat("ko-KR", {
     month: "short",
@@ -68,8 +50,26 @@ const formatLastActive = (value: string | null) => {
   }).format(new Date(value));
 };
 
-const submitInvite = () => {
-  if (isApiMode.value) return;
+const loadMembers = async () => {
+  if (!$workspaceAdapter) {
+    loadError.value = "멤버 데이터 연결을 초기화하지 못했습니다.";
+    return;
+  }
+  isLoading.value = true;
+  loadError.value = "";
+  try {
+    members.value = [...(await $workspaceAdapter.listMembers(workspaceSlug.value))];
+  } catch (error) {
+    loadError.value =
+      error instanceof Error ? error.message : "멤버 목록을 불러오지 못했습니다.";
+    members.value = [];
+  } finally {
+    isLoading.value = false;
+  }
+};
+
+const submitInvite = async () => {
+  if (!$workspaceAdapter || isInviting.value) return;
   inviteError.value = "";
   const email = invite.email.trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -81,18 +81,31 @@ const submitInvite = () => {
     return;
   }
 
-  members.value.push({
-    id: `member-${members.value.length + 1}`,
-    name: "초대 대기",
-    email,
-    role: invite.role,
-    status: "INVITED",
-    lastActiveAt: null,
-  });
-  invite.email = "";
-  invite.role = "STAFF";
-  inviteOpen.value = false;
+  isInviting.value = true;
+  try {
+    const created = await $workspaceAdapter.inviteMember(workspaceSlug.value, {
+      email,
+      role: invite.role,
+    });
+    members.value = [...members.value, created];
+    invite.email = "";
+    invite.role = "STAFF";
+    inviteOpen.value = false;
+  } catch (error) {
+    inviteError.value =
+      error instanceof Error ? error.message : "멤버 초대를 생성하지 못했습니다.";
+  } finally {
+    isInviting.value = false;
+  }
 };
+
+onMounted(() => {
+  void loadMembers();
+});
+
+watch(workspaceSlug, () => {
+  void loadMembers();
+});
 </script>
 
 <template>
@@ -103,20 +116,20 @@ const submitInvite = () => {
         <h1>멤버와 권한</h1>
         <p>함께 운영하는 멤버를 초대하고 워크스페이스 역할을 확인합니다.</p>
       </div>
-      <button type="button" :disabled="isApiMode" @click="inviteOpen = !inviteOpen">
-        {{ isApiMode ? "초대 API 미지원" : inviteOpen ? "초대 닫기" : "멤버 초대" }}
+      <button type="button" :disabled="isLoading" @click="inviteOpen = !inviteOpen">
+        {{ inviteOpen ? "초대 닫기" : "멤버 초대" }}
       </button>
     </header>
 
-    <section v-if="isApiMode" class="api-notice" role="status">
-      <strong>현재 로그인한 멤버만 표시합니다.</strong>
-      <span>백엔드에 워크스페이스 멤버 목록·초대·역할 변경 endpoint가 없어 가상의 멤버를 대신 보여주지 않습니다.</span>
+    <section class="api-notice" role="status">
+      <strong>{{ isApiMode ? "API 연결" : "Mock 멤버 데이터" }}</strong>
+      <span>{{ isApiMode ? "워크스페이스 멤버 목록과 초대 상태를 서버에서 조회합니다." : "초대 상태는 Mock 어댑터 메모리에 유지됩니다." }}</span>
     </section>
 
-    <form v-if="inviteOpen && !isApiMode" class="invite-card" @submit.prevent="submitInvite">
+    <form v-if="inviteOpen" class="invite-card" @submit.prevent="submitInvite">
       <div>
         <h2>새 멤버 초대</h2>
-        <p>초대 메일 발송은 API 연결 후 동작합니다.</p>
+        <p>초대 대상은 워크스페이스 멤버십에 초대 대기 상태로 등록됩니다.</p>
       </div>
       <label>
         <span>이메일</span>
@@ -131,7 +144,7 @@ const submitInvite = () => {
           <option value="VIEWER">조회 전용</option>
         </select>
       </label>
-      <button type="submit">초대 추가</button>
+      <button type="submit" :disabled="isInviting">{{ isInviting ? "초대 중..." : "초대 추가" }}</button>
       <p v-if="inviteError" class="error" role="alert">{{ inviteError }}</p>
     </form>
 
@@ -157,10 +170,14 @@ const submitInvite = () => {
               <td><span class="status" :class="member.status.toLowerCase()">{{ statusLabels[member.status] }}</span></td>
               <td>{{ formatLastActive(member.lastActiveAt) }}</td>
             </tr>
+            <tr v-if="!isLoading && visibleMembers.length === 0">
+              <td colspan="4">표시할 멤버가 없습니다.</td>
+            </tr>
           </tbody>
         </table>
       </div>
     </section>
+    <p v-if="loadError" class="error" role="alert">{{ loadError }}</p>
   </div>
 </template>
 

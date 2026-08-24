@@ -502,6 +502,10 @@ async function closeRoom() {
   previousTrigger.value?.focus();
 }
 
+async function handleRoomOperationChanged() {
+  await loadOperations();
+}
+
 async function closeDateAgenda() {
   if (selectedRoom.value) {
     await closeRoom();
@@ -835,6 +839,7 @@ async function closeDateAgenda() {
       :selected-date="selectedDate"
       :stacked="isDateAgendaOpen"
       @close="closeRoom"
+      @changed="handleRoomOperationChanged"
     />
 
     <RoomDateAgendaDialog

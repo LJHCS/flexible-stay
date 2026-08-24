@@ -1,7 +1,14 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db.models import Building, RatePlan, RatePlanStayRule, Room, RoomType
+from app.db.models import (
+    Building,
+    RateCalendarDay,
+    RatePlan,
+    RatePlanStayRule,
+    Room,
+    RoomType,
+)
 from app.domains.catalog.schemas import (
     BuildingCreate,
     RatePlanCreate,
@@ -68,6 +75,43 @@ class CatalogRepository:
                 .order_by(RatePlan.created_at.desc(), RatePlan.id.asc())
             )
         )
+
+    def get_rate_plan(self, organization_id: str, rate_plan_id: str) -> RatePlan | None:
+        return self.db.scalar(
+            select(RatePlan)
+            .join(RoomType, RoomType.id == RatePlan.room_type_id)
+            .join(Building, Building.id == RoomType.building_id)
+            .where(
+                RatePlan.id == rate_plan_id,
+                Building.organization_id == organization_id,
+            )
+        )
+
+    def get_rate_calendar_day(
+        self,
+        rate_plan_id: str,
+        target_date,
+    ) -> RateCalendarDay | None:
+        return self.db.scalar(
+            select(RateCalendarDay).where(
+                RateCalendarDay.rate_plan_id == rate_plan_id,
+                RateCalendarDay.date == target_date,
+            )
+        )
+
+    def add_rate_calendar_day(
+        self,
+        rate_plan_id: str,
+        target_date,
+        payload,
+    ) -> RateCalendarDay:
+        calendar_day = RateCalendarDay(
+            rate_plan_id=rate_plan_id,
+            date=target_date,
+            **payload.model_dump(),
+        )
+        self.db.add(calendar_day)
+        return calendar_day
 
     def add_rate_plan(self, room_type_id: str, payload: RatePlanCreate) -> RatePlan:
         rate_plan = RatePlan(

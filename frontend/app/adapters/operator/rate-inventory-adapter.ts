@@ -89,11 +89,32 @@ export type RateInventorySnapshot = {
   items: readonly RateInventoryItem[];
 };
 
+export type RateInventoryCalendarDay = {
+  id: string;
+  ratePlanId: string;
+  date: string;
+  dailyRentOverride: number | null;
+  name: string | null;
+  status: string;
+};
+
+export type UpsertRateCalendarDayInput = {
+  workspaceSlug: string;
+  ratePlanId: string;
+  date: string;
+  dailyRentOverride: number | null;
+  name?: string | null;
+  status?: string;
+};
+
 export interface OperatorRateInventoryAdapter {
   getRateInventory(
     workspaceSlug: string,
     options: GetRateInventoryOptions,
   ): Promise<RateInventorySnapshot>;
+  upsertRateCalendarDay(
+    input: UpsertRateCalendarDayInput,
+  ): Promise<RateInventoryCalendarDay>;
 }
 
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;

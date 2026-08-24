@@ -33,6 +33,14 @@ type Filters = {
   guests: number;
 };
 
+type OverrideForm = {
+  date: string;
+  dailyRentOverride: number | null;
+  name: string;
+  state: "idle" | "saving" | "saved";
+  error: string;
+};
+
 const route = useRoute();
 const router = useRouter();
 const { workspaceSlug } = useOperatorWorkspaceRoute();
@@ -61,6 +69,7 @@ const isInitializing = ref(true);
 const isLoading = ref(false);
 const loadError = ref("");
 const filterError = ref("");
+const overrideForms = reactive<Record<string, OverrideForm>>({});
 let loadSequence = 0;
 
 function firstQueryValue(value: unknown) {
@@ -162,6 +171,9 @@ async function loadInventory(filters: Filters, updateQuery = false) {
       filters,
     );
     if (sequence !== loadSequence) return;
+    for (const item of loaded.items) {
+      ensureOverrideForm(item, filters.checkInDate);
+    }
     snapshot.value = loaded;
     activeFilters.value = { ...filters };
   } catch (error) {
@@ -173,6 +185,75 @@ async function loadInventory(filters: Filters, updateQuery = false) {
         : "요금·재고를 불러오지 못했습니다.";
   } finally {
     if (sequence === loadSequence) isLoading.value = false;
+  }
+}
+
+function ensureOverrideForm(item: RateInventoryItem, defaultDate: string) {
+  const existing = overrideForms[item.roomTypeId];
+  if (existing) return existing;
+  const initialRate =
+    item.defaultRatePlan?.baseDailyRent ?? item.baseDailyRent ?? null;
+  overrideForms[item.roomTypeId] = {
+    date: defaultDate,
+    dailyRentOverride: initialRate,
+    name: "",
+    state: "idle",
+    error: "",
+  };
+  return overrideForms[item.roomTypeId]!;
+}
+
+function overrideFormFor(item: RateInventoryItem) {
+  return ensureOverrideForm(
+    item,
+    activeFilters.value?.checkInDate ?? form.checkInDate,
+  );
+}
+
+async function submitRateOverride(item: RateInventoryItem) {
+  const overrideForm = overrideFormFor(item);
+  overrideForm.error = "";
+  overrideForm.state = "idle";
+  if (!item.ratePlanId) {
+    overrideForm.error = "활성 RatePlan이 필요합니다.";
+    return;
+  }
+  if (!isISODate(overrideForm.date)) {
+    overrideForm.error = "날짜를 확인해 주세요.";
+    return;
+  }
+  if (
+    overrideForm.dailyRentOverride === null ||
+    !Number.isFinite(Number(overrideForm.dailyRentOverride)) ||
+    Number(overrideForm.dailyRentOverride) < 0
+  ) {
+    overrideForm.error = "0 이상의 1박 요금을 입력해 주세요.";
+    return;
+  }
+  if (!$rateInventoryAdapter) {
+    overrideForm.error = "요금·재고 데이터 연결을 초기화하지 못했습니다.";
+    return;
+  }
+  overrideForm.state = "saving";
+  try {
+    await $rateInventoryAdapter.upsertRateCalendarDay({
+      workspaceSlug: workspaceSlug.value,
+      ratePlanId: item.ratePlanId,
+      date: overrideForm.date,
+      dailyRentOverride: Number(overrideForm.dailyRentOverride),
+      name: overrideForm.name.trim() || null,
+      status: "ACTIVE",
+    });
+    overrideForm.state = "saved";
+    if (activeFilters.value) {
+      await loadInventory(activeFilters.value, false);
+    }
+  } catch (error) {
+    overrideForm.state = "idle";
+    overrideForm.error =
+      error instanceof Error && error.message
+        ? error.message
+        : "날짜별 요금을 저장하지 못했습니다.";
   }
 }
 
@@ -296,14 +377,14 @@ watch(workspaceSlug, () => {
         <h1>요금·재고</h1>
         <p>선택 기간의 서버 견적과 실제 Room 재고를 객실 타입별로 비교합니다.</p>
       </div>
-      <span class="read-only-badge"><LockKeyhole :size="14" aria-hidden="true" />조회 중심</span>
+      <span class="read-only-badge"><LockKeyhole :size="14" aria-hidden="true" />조회·예외 저장</span>
     </header>
 
     <aside class="scope-notice" aria-label="현재 지원 범위">
       <Info :size="18" aria-hidden="true" />
       <div>
-        <strong>서버가 계산한 값만 표시합니다.</strong>
-        <p>RatePlan 조회와 신규 생성은 객실 타입에서 진행합니다. 기존 플랜은 읽기 전용이며, 일자별 Calendar override와 수동 판매중지 Block은 관리 API가 없어 이 화면에서 조회·변경할 수 없습니다.</p>
+        <strong>서버 견적과 날짜 예외를 함께 관리합니다.</strong>
+        <p>RatePlan 조회와 신규 생성은 객실 타입에서 진행합니다. 이 화면에서는 선택 기간 재고를 확인하고, 활성 RatePlan의 일자별 Calendar override를 저장할 수 있습니다.</p>
       </div>
     </aside>
 
@@ -470,7 +551,35 @@ watch(workspaceSlug, () => {
                 <span v-else>RatePlan을 등록해야 서버 견적을 계산할 수 있습니다.</span>
               </div>
               <div class="card-actions">
-                <span title="Calendar override 관리 API 미지원"><LockKeyhole :size="13" aria-hidden="true" />날짜 예외 관리 미지원</span>
+                <details v-if="item.ratePlanId" class="override-editor">
+                  <summary>날짜 예외 저장<ChevronDown :size="13" aria-hidden="true" /></summary>
+                  <form @submit.prevent="submitRateOverride(item)">
+                    <label>
+                      <span>날짜</span>
+                      <input v-model="overrideFormFor(item).date" type="date" required />
+                    </label>
+                    <label>
+                      <span>1박 요금 override</span>
+                      <input
+                        v-model.number="overrideFormFor(item).dailyRentOverride"
+                        type="number"
+                        min="0"
+                        step="1000"
+                        required
+                      />
+                    </label>
+                    <label>
+                      <span>메모</span>
+                      <input v-model.trim="overrideFormFor(item).name" maxlength="80" placeholder="성수기, 프로모션" />
+                    </label>
+                    <p v-if="overrideFormFor(item).error" class="override-error">{{ overrideFormFor(item).error }}</p>
+                    <p v-else-if="overrideFormFor(item).state === 'saved'" class="override-success">저장했습니다.</p>
+                    <button type="submit" :disabled="overrideFormFor(item).state === 'saving'">
+                      {{ overrideFormFor(item).state === "saving" ? "저장 중" : "예외 저장" }}
+                    </button>
+                  </form>
+                </details>
+                <span v-else><LockKeyhole :size="13" aria-hidden="true" />활성 RatePlan 필요</span>
                 <NuxtLink :to="{ path: operatorRoutes.roomType(workspaceSlug, item.roomTypeId), query: { buildingId: activeFilters.buildingId } }">
                   RatePlan 조회·추가<ArrowRight :size="13" aria-hidden="true" />
                 </NuxtLink>
@@ -601,6 +710,20 @@ watch(workspaceSlug, () => {
 .card-actions > a { color: var(--admin-primary); background: var(--admin-canvas); }
 .card-actions > a:hover,
 .section-header > a:hover { border-color: var(--admin-primary); }
+.override-editor { position: relative; }
+.override-editor summary { display: inline-flex; min-height: 32px; align-items: center; gap: 5px; padding: 0 8px; border: 1px solid var(--admin-border); border-radius: var(--admin-radius-control); color: var(--admin-primary); background: var(--admin-canvas); font-size: 11px; font-weight: 750; cursor: pointer; list-style: none; }
+.override-editor summary::-webkit-details-marker { display: none; }
+.override-editor[open] summary { border-color: var(--admin-primary); background: var(--admin-surface-soft); }
+.override-editor[open] summary svg { transform: rotate(180deg); }
+.override-editor form { position: absolute; z-index: 5; right: 0; bottom: 38px; display: grid; width: min(320px, 82vw); gap: 9px; padding: 12px; border: 1px solid var(--admin-border); border-radius: var(--admin-radius-card); background: var(--admin-canvas); box-shadow: 0 16px 40px rgb(20 40 35 / 14%); }
+.override-editor label { display: grid; gap: 5px; color: var(--admin-muted); font-size: 10px; font-weight: 760; }
+.override-editor input { min-height: 34px; box-sizing: border-box; padding: 0 9px; border: 1px solid var(--admin-border); border-radius: var(--admin-radius-control); color: var(--admin-ink); background: #fff; font: inherit; font-size: 12px; }
+.override-editor button { min-height: 34px; border: 1px solid var(--admin-primary); border-radius: var(--admin-radius-control); color: #fff; background: var(--admin-primary); cursor: pointer; font: inherit; font-size: 11px; font-weight: 800; }
+.override-editor button:disabled { cursor: wait; opacity: .62; }
+.override-error,
+.override-success { margin: 0; font-size: 11px; line-height: 1.4; }
+.override-error { color: #a33d32; }
+.override-success { color: var(--admin-primary); }
 .results-empty { display: grid; min-height: 220px; place-items: center; align-content: center; gap: 8px; padding: 28px; border: 1px dashed var(--admin-border-strong); border-radius: var(--admin-radius-card); color: var(--admin-muted); background: var(--admin-canvas); text-align: center; }
 .results-empty strong { color: var(--admin-ink); font-size: 12px; }
 .results-empty p { max-width: 480px; margin: 0 0 5px; font-size: 12px; line-height: 1.6; }

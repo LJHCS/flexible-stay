@@ -27,6 +27,21 @@ export interface OperatorReservationAdapter {
     reservationId: string,
     reason: string,
   ): Promise<OperatorReservationSummary>;
+  cancelReservation(
+    workspaceSlug: string,
+    reservationId: string,
+    reason: string,
+  ): Promise<OperatorReservationSummary>;
+  checkInReservation(
+    workspaceSlug: string,
+    reservationId: string,
+    reason?: string,
+  ): Promise<OperatorReservationSummary>;
+  checkOutReservation(
+    workspaceSlug: string,
+    reservationId: string,
+    reason?: string,
+  ): Promise<OperatorReservationSummary>;
   expireHolds(
     workspaceSlug: string,
   ): Promise<ExpireOperatorReservationHoldsResult>;

@@ -31,7 +31,7 @@ const statusLabels = {
 } as const satisfies Record<OperatorReservationStatus, string>;
 
 type LoadState = "loading" | "ready" | "not-found" | "error";
-type MutationAction = "approve" | "reject";
+type MutationAction = "approve" | "reject" | "cancel" | "check-in" | "check-out";
 
 const reservation = ref<OperatorReservationSummary | null>(null);
 const loadState = ref<LoadState>("loading");
@@ -44,6 +44,9 @@ const approvalValidationError = ref("");
 const showRejectionForm = ref(false);
 const rejectionReason = ref("");
 const rejectionValidationError = ref("");
+const showCancellationForm = ref(false);
+const cancellationReason = ref("");
+const cancellationValidationError = ref("");
 let loadSequence = 0;
 
 const errorMessage = (error: unknown, fallback: string) =>
@@ -109,6 +112,9 @@ const openApproval = () => {
   showRejectionForm.value = false;
   rejectionReason.value = "";
   rejectionValidationError.value = "";
+  showCancellationForm.value = false;
+  cancellationReason.value = "";
+  cancellationValidationError.value = "";
   actionError.value = "";
 };
 
@@ -125,6 +131,9 @@ const openRejection = () => {
   showApprovalForm.value = false;
   approvalReason.value = "";
   approvalValidationError.value = "";
+  showCancellationForm.value = false;
+  cancellationReason.value = "";
+  cancellationValidationError.value = "";
   actionError.value = "";
 };
 
@@ -155,6 +164,87 @@ const rejectReservation = async () => {
     closeRejection();
   } catch (error) {
     actionError.value = errorMessage(error, "예약을 거절하지 못했습니다.");
+  } finally {
+    mutationAction.value = null;
+  }
+};
+
+const openCancellation = () => {
+  showCancellationForm.value = true;
+  cancellationReason.value = "";
+  cancellationValidationError.value = "";
+  showApprovalForm.value = false;
+  approvalReason.value = "";
+  approvalValidationError.value = "";
+  showRejectionForm.value = false;
+  rejectionReason.value = "";
+  rejectionValidationError.value = "";
+  actionError.value = "";
+};
+
+const closeCancellation = () => {
+  showCancellationForm.value = false;
+  cancellationReason.value = "";
+  cancellationValidationError.value = "";
+};
+
+const cancelReservation = async () => {
+  if (!$operatorAdapter || !reservation.value || mutationAction.value) return;
+  const reason = cancellationReason.value.trim();
+  if (!reason) {
+    cancellationValidationError.value = "취소 사유를 입력해 주세요.";
+    return;
+  }
+
+  mutationAction.value = "cancel";
+  actionError.value = "";
+  cancellationValidationError.value = "";
+
+  try {
+    reservation.value = await $operatorAdapter.cancelReservation(
+      workspaceSlug.value,
+      reservation.value.id,
+      reason,
+    );
+    closeCancellation();
+  } catch (error) {
+    actionError.value = errorMessage(error, "예약을 취소하지 못했습니다.");
+  } finally {
+    mutationAction.value = null;
+  }
+};
+
+const checkInReservation = async () => {
+  if (!$operatorAdapter || !reservation.value || mutationAction.value) return;
+  mutationAction.value = "check-in";
+  actionError.value = "";
+
+  try {
+    reservation.value = await $operatorAdapter.checkInReservation(
+      workspaceSlug.value,
+      reservation.value.id,
+      "operator check-in",
+    );
+  } catch (error) {
+    actionError.value = errorMessage(error, "체크인 처리에 실패했습니다.");
+  } finally {
+    mutationAction.value = null;
+  }
+};
+
+const checkOutReservation = async () => {
+  if (!$operatorAdapter || !reservation.value || mutationAction.value) return;
+  mutationAction.value = "check-out";
+  actionError.value = "";
+
+  try {
+    reservation.value = await $operatorAdapter.checkOutReservation(
+      workspaceSlug.value,
+      reservation.value.id,
+      "operator check-out",
+    );
+  } catch (error) {
+    actionError.value = errorMessage(error, "체크아웃 처리에 실패했습니다.");
   } finally {
     mutationAction.value = null;
   }
@@ -258,14 +348,22 @@ useHead(() => ({
 
     <template v-else-if="reservation">
       <section
-        v-if="reservation.status === 'REQUESTED' || reservation.status === 'CONFIRMED'"
+        v-if="['REQUESTED', 'CONFIRMED', 'CHECKED_IN'].includes(reservation.status)"
         class="decision-card"
         aria-labelledby="decision-heading"
       >
         <div>
           <p class="eyebrow">Action required</p>
-          <h2 id="decision-heading">예약 요청 처리</h2>
-          <p>{{ reservation.status === "REQUESTED" ? "이용 일정과 객실 정보를 확인한 뒤 승인하거나 사유를 남겨 거절하세요." : "확정된 예약은 사유를 남겨 거절할 수 있습니다." }}</p>
+          <h2 id="decision-heading">예약 상태 처리</h2>
+          <p>
+            {{
+              reservation.status === "REQUESTED"
+                ? "이용 일정과 객실 정보를 확인한 뒤 승인하거나 사유를 남겨 거절하세요."
+                : reservation.status === "CONFIRMED"
+                  ? "입주가 완료되면 체크인 처리하고, 운영 사유가 있으면 예약을 취소할 수 있습니다."
+                  : "퇴실이 완료되면 체크아웃 처리해 객실 점유를 마감하세요."
+            }}
+          </p>
         </div>
         <div class="decision-actions">
           <button
@@ -279,6 +377,35 @@ useHead(() => ({
             예약 승인
           </button>
           <button
+            v-if="reservation.status === 'CONFIRMED'"
+            class="check-button"
+            type="button"
+            :disabled="Boolean(mutationAction)"
+            @click="checkInReservation"
+          >
+            {{ mutationAction === "check-in" ? "체크인 처리 중" : "체크인 처리" }}
+          </button>
+          <button
+            v-if="reservation.status === 'CHECKED_IN'"
+            class="check-button"
+            type="button"
+            :disabled="Boolean(mutationAction)"
+            @click="checkOutReservation"
+          >
+            {{ mutationAction === "check-out" ? "체크아웃 처리 중" : "체크아웃 처리" }}
+          </button>
+          <button
+            v-if="reservation.status === 'CONFIRMED'"
+            class="cancel-button"
+            type="button"
+            :disabled="Boolean(mutationAction)"
+            :aria-expanded="showCancellationForm"
+            @click="openCancellation"
+          >
+            예약 취소
+          </button>
+          <button
+            v-if="reservation.status === 'REQUESTED'"
             class="reject-button"
             type="button"
             :disabled="Boolean(mutationAction)"
@@ -324,6 +451,45 @@ useHead(() => ({
               @click="closeApproval"
             >
               취소
+            </button>
+          </div>
+        </form>
+
+        <form
+          v-if="showCancellationForm"
+          class="cancellation-form"
+          @submit.prevent="cancelReservation"
+        >
+          <label for="reservation-cancellation-reason">취소 사유</label>
+          <textarea
+            id="reservation-cancellation-reason"
+            v-model="cancellationReason"
+            rows="4"
+            maxlength="500"
+            :disabled="Boolean(mutationAction)"
+            aria-describedby="reservation-cancellation-help"
+            @input="cancellationValidationError = ''"
+          />
+          <span id="reservation-cancellation-help" class="field-help">
+            정산과 고객 안내에 남길 취소 사유를 입력해 주세요.
+          </span>
+          <span
+            v-if="cancellationValidationError"
+            class="field-error"
+            role="alert"
+          >
+            {{ cancellationValidationError }}
+          </span>
+          <div class="cancellation-actions">
+            <button type="submit" :disabled="Boolean(mutationAction)">
+              {{ mutationAction === "cancel" ? "취소 처리 중" : "취소 확정" }}
+            </button>
+            <button
+              type="button"
+              :disabled="Boolean(mutationAction)"
+              @click="closeCancellation"
+            >
+              닫기
             </button>
           </div>
         </form>
@@ -441,7 +607,7 @@ useHead(() => ({
           <div><dt>외부 예약 ID</dt><dd><code>{{ reservation.externalReservationId ?? "—" }}</code></dd></div>
         </dl>
         <p class="data-boundary">
-          일정 변경·객실 이동·취소·체크인·체크아웃은 현재 백엔드에 전용 API가 없어 조회 전용입니다.
+          일정 변경과 객실 이동은 아직 전용 API가 없어 조회 전용입니다. 취소·체크인·체크아웃은 이 화면에서 처리합니다.
         </p>
       </section>
     </template>
@@ -665,14 +831,16 @@ dd code {
 
 .decision-actions,
 .approval-actions,
-.rejection-actions {
+.rejection-actions,
+.cancellation-actions {
   display: flex;
   gap: 8px;
 }
 
 .decision-actions button,
 .approval-actions button,
-.rejection-actions button {
+.rejection-actions button,
+.cancellation-actions button {
   min-height: 38px;
   padding: 0 13px;
   border: 1px solid var(--admin-primary);
@@ -684,28 +852,39 @@ dd code {
 }
 
 .approve-button,
+.check-button,
 .approval-actions button:first-child,
 .rejection-actions button:first-child {
   background: var(--admin-primary);
   color: #fff;
 }
 
+.cancel-button,
+.cancellation-actions button:first-child {
+  border-color: #b4574b;
+  background: #b4574b;
+  color: #fff;
+}
+
 .reject-button,
 .approval-actions button:last-child,
-.rejection-actions button:last-child {
+.rejection-actions button:last-child,
+.cancellation-actions button:last-child {
   background: #fff;
   color: var(--admin-primary);
 }
 
 .decision-actions button:disabled,
 .approval-actions button:disabled,
-.rejection-actions button:disabled {
+.rejection-actions button:disabled,
+.cancellation-actions button:disabled {
   cursor: progress;
   opacity: 0.6;
 }
 
 .approval-form,
-.rejection-form {
+.rejection-form,
+.cancellation-form {
   display: grid;
   grid-column: 1 / -1;
   gap: 7px;
@@ -714,14 +893,16 @@ dd code {
 }
 
 .approval-form label,
-.rejection-form label {
+.rejection-form label,
+.cancellation-form label {
   color: var(--admin-ink);
   font-size: 10px;
   font-weight: 800;
 }
 
 .approval-form textarea,
-.rejection-form textarea {
+.rejection-form textarea,
+.cancellation-form textarea {
   width: 100%;
   box-sizing: border-box;
   resize: vertical;
@@ -735,7 +916,8 @@ dd code {
 }
 
 .approval-form textarea:focus-visible,
-.rejection-form textarea:focus-visible {
+.rejection-form textarea:focus-visible,
+.cancellation-form textarea:focus-visible {
   outline: 2px solid var(--admin-primary);
   outline-offset: 2px;
 }
@@ -813,13 +995,15 @@ dd code {
 
   .decision-actions,
   .approval-actions,
-  .rejection-actions {
+  .rejection-actions,
+  .cancellation-actions {
     flex-direction: column;
   }
 
   .decision-actions button,
   .approval-actions button,
-  .rejection-actions button {
+  .rejection-actions button,
+  .cancellation-actions button {
     width: 100%;
   }
 

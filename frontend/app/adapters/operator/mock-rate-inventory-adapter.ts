@@ -6,8 +6,10 @@ import type { OperatorRatePlan, OperatorRoom } from "./property-adapter";
 import type {
   GetRateInventoryOptions,
   OperatorRateInventoryAdapter,
+  RateInventoryCalendarDay,
   RateInventoryQuote,
   RateInventoryRatePlan,
+  UpsertRateCalendarDayInput,
 } from "./rate-inventory-adapter";
 import {
   rateInventoryNights,
@@ -17,6 +19,22 @@ import {
 
 const BOOKABLE_ROOM_STATUSES = new Set(["AVAILABLE", "ACTIVE", "PUBLISHED"]);
 const ACTIVE_RATE_PLAN_STATUSES = new Set(["ACTIVE", "PUBLISHED"]);
+const calendarDayOverrides = new Map<string, RateInventoryCalendarDay>();
+
+function calendarDayKey(ratePlanId: string, date: string) {
+  return `${ratePlanId}:${date}`;
+}
+
+function stayDates(options: GetRateInventoryOptions) {
+  const dates: string[] = [];
+  const cursor = new Date(`${options.checkInDate}T00:00:00Z`);
+  const end = new Date(`${options.checkOutDate}T00:00:00Z`);
+  while (cursor < end) {
+    dates.push(cursor.toISOString().slice(0, 10));
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return dates;
+}
 
 function applicableRatePlan(
   ratePlan: OperatorRatePlan,
@@ -71,7 +89,10 @@ function quoteFor(
   options: GetRateInventoryOptions,
 ): RateInventoryQuote {
   const nights = rateInventoryNights(options.checkInDate, options.checkOutDate);
-  const rentAmount = ratePlan.baseDailyRent * nights;
+  const rentAmount = stayDates(options).reduce((sum, date) => {
+    const override = calendarDayOverrides.get(calendarDayKey(ratePlan.id, date));
+    return sum + (override?.dailyRentOverride ?? ratePlan.baseDailyRent);
+  }, 0);
   const accommodationTotalAmount = rentAmount + ratePlan.defaultCleaningFee;
   return {
     nights,
@@ -161,6 +182,26 @@ export class MockRateInventoryAdapter implements OperatorRateInventoryAdapter {
         };
       }),
     };
+  }
+
+  async upsertRateCalendarDay(
+    input: UpsertRateCalendarDayInput,
+  ): Promise<RateInventoryCalendarDay> {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
+      throw new Error("date must be a valid YYYY-MM-DD date.");
+    }
+    const key = calendarDayKey(input.ratePlanId, input.date);
+    const existing = calendarDayOverrides.get(key);
+    const calendarDay: RateInventoryCalendarDay = {
+      id: existing?.id ?? `calendar-day-${Date.now()}`,
+      ratePlanId: input.ratePlanId,
+      date: input.date,
+      dailyRentOverride: input.dailyRentOverride,
+      name: input.name ?? null,
+      status: input.status ?? "ACTIVE",
+    };
+    calendarDayOverrides.set(key, calendarDay);
+    return { ...calendarDay };
   }
 }
 

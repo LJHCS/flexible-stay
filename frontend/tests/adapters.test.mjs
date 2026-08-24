@@ -11,8 +11,11 @@ test("data access is isolated behind portal adapter contracts", () => {
   const required = [
     "app/adapters/consumer/stay-adapter.ts",
     "app/adapters/consumer/booking-adapter.ts",
+    "app/adapters/consumer/account-adapter.ts",
     "app/adapters/consumer/api-consumer-adapter.ts",
+    "app/adapters/consumer/api-account-adapter.ts",
     "app/adapters/consumer/mock-consumer-adapter.ts",
+    "app/adapters/consumer/mock-account-adapter.ts",
     "app/adapters/operator/reservation-adapter.ts",
     "app/adapters/operator/property-adapter.ts",
     "app/adapters/operator/dashboard-adapter.ts",
@@ -23,7 +26,14 @@ test("data access is isolated behind portal adapter contracts", () => {
     "app/adapters/operator/mock-room-operations-adapter.ts",
     "app/adapters/operator/api-operator-adapter.ts",
     "app/adapters/operator/mock-operator-adapter.ts",
+    "app/adapters/operator/listing-adapter.ts",
+    "app/adapters/operator/api-listing-adapter.ts",
+    "app/adapters/operator/mock-listing-adapter.ts",
+    "app/adapters/operator/workspace-adapter.ts",
+    "app/adapters/operator/api-workspace-adapter.ts",
+    "app/adapters/operator/mock-workspace-adapter.ts",
     "app/adapters/ops/review-adapter.ts",
+    "app/adapters/ops/api-ops-adapter.ts",
     "app/adapters/ops/mock-ops-adapter.ts",
     "app/plugins/02.data-adapters.client.ts",
   ];
@@ -35,12 +45,19 @@ test("data access is isolated behind portal adapter contracts", () => {
 
 test("mock adapters satisfy the operations required by their contracts", () => {
   const consumer = source("app/adapters/consumer/mock-consumer-adapter.ts");
+  const consumerAccount = source("app/adapters/consumer/mock-account-adapter.ts");
   const operator = source("app/adapters/operator/mock-operator-adapter.ts");
+  const rateInventory = source("app/adapters/operator/mock-rate-inventory-adapter.ts");
+  const roomOperations = source("app/adapters/operator/mock-room-operations-adapter.ts");
+  const workspace = source("app/adapters/operator/mock-workspace-adapter.ts");
   const dashboard = source("app/adapters/operator/mock-dashboard-adapter.ts");
   const ops = source("app/adapters/ops/mock-ops-adapter.ts");
 
   for (const method of ["listStays", "getBuilding", "getStay", "createBooking"]) {
     assert.match(consumer, new RegExp(`async ${method}\\(`));
+  }
+  for (const method of ["listBookings", "getBooking", "cancelBooking"]) {
+    assert.match(consumerAccount, new RegExp(`async ${method}\\(`));
   }
   for (const method of [
     "listProperties",
@@ -60,8 +77,26 @@ test("mock adapters satisfy the operations required by their contracts", () => {
     "getReservation",
     "createReservation",
     "approveReservation",
+    "rejectReservation",
+    "cancelReservation",
+    "checkInReservation",
+    "checkOutReservation",
   ]) {
     assert.match(operator, new RegExp(`async ${method}\\(`));
+  }
+  assert.match(rateInventory, /async upsertRateCalendarDay\(/);
+  assert.match(roomOperations, /async createBlock\(/);
+  assert.match(roomOperations, /async cancelBlock\(/);
+  for (const method of [
+    "getProfile",
+    "updateProfile",
+    "listMembers",
+    "inviteMember",
+    "getNotificationPreferences",
+    "updateNotificationPreferences",
+    "getBilling",
+  ]) {
+    assert.match(workspace, new RegExp(`async ${method}\\(`));
   }
   assert.match(dashboard, /async getOverview\(/);
   assert.match(ops, /listListingReviews/);
@@ -144,6 +179,7 @@ test("operator API requests use bearer auth, refresh once, and resolve workspace
   assert.match(plugin, /membership\.workspace\.id/);
   assert.match(plugin, /memberships\.length\s*===\s*0\s*&&\s*organizationId/);
   assert.match(plugin, /dashboardAdapter:/);
+  assert.match(plugin, /workspaceAdapter:/);
 });
 
 test("dashboard API uses the organization overview endpoint and optional filters", () => {

@@ -1,4 +1,5 @@
 import type { BookingAdapter } from "./booking-adapter";
+import type { AuthTokenProvider } from "~/adapters/operator/api-operator-adapter";
 import {
   buildReservationRequestBody,
   normalizeAvailabilityItem,
@@ -32,6 +33,7 @@ export class ApiConsumerAdapter implements StayAdapter, BookingAdapter {
   constructor(
     private readonly apiBaseUrl: string,
     private readonly organizationId: string,
+    private readonly authTokenProvider?: AuthTokenProvider,
   ) {}
 
   async listStays(criteria: StaySearchCriteria = {}): Promise<readonly Stay[]> {
@@ -104,6 +106,10 @@ export class ApiConsumerAdapter implements StayAdapter, BookingAdapter {
       `${this.apiBaseUrl}/public/reservation-requests`,
       {
         method: "POST",
+        credentials: "include",
+        headers: this.authTokenProvider?.getAccessToken()
+          ? { Authorization: `Bearer ${this.authTokenProvider.getAccessToken()}` }
+          : undefined,
         body: buildReservationRequestBody(this.organizationId, draft),
       },
     );

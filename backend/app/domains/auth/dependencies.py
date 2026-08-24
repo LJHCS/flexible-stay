@@ -82,6 +82,24 @@ def get_current_principal(
 CurrentPrincipal = Annotated[AuthenticatedPrincipal, Depends(get_current_principal)]
 
 
+def get_optional_current_principal(
+    credentials: Annotated[
+        HTTPAuthorizationCredentials | None,
+        Depends(bearer_scheme),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> AuthenticatedPrincipal | None:
+    if credentials is None:
+        return None
+    return get_current_principal(credentials, db)
+
+
+OptionalPrincipal = Annotated[
+    AuthenticatedPrincipal | None,
+    Depends(get_optional_current_principal),
+]
+
+
 def get_current_user(principal: CurrentPrincipal) -> User:
     return principal.user
 

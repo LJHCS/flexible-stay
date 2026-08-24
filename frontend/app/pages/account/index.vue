@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import UiBadge from "~/components/ui/UiBadge.vue";
 import UiEmptyState from "~/components/ui/UiEmptyState.vue";
+import UiErrorState from "~/components/ui/UiErrorState.vue";
+import type { ConsumerAccountAdapter } from "~/adapters/consumer/account-adapter";
 import AccountNavigation from "~/features/consumer/account/components/AccountNavigation.vue";
 import { consumerBookingStatusMeta } from "~/features/consumer/account/constants";
-import { consumerBookingsMock } from "~/features/consumer/account/mocks/account.mock";
+import type { ConsumerBooking } from "~/features/consumer/account/types";
 import { consumerRoutes } from "~/routes/consumer-routes";
 import { formatKrw } from "~/utils/format-currency";
 import { formatKoreanDate } from "~/utils/format-date";
@@ -15,24 +17,44 @@ const identity = useIdentity();
 const config = useRuntimeConfig();
 const isMockMode = String(config.public.dataMode ?? "mock") !== "api";
 const isMockIdentity = String(config.public.authMode ?? "mock") !== "api";
+const { $consumerAccountAdapter } = useNuxtApp() as unknown as {
+  $consumerAccountAdapter: ConsumerAccountAdapter;
+};
 const isClientReady = ref(false);
+const bookings = ref<ConsumerBooking[]>([]);
+const isLoadingBookings = ref(true);
+const bookingLoadError = ref("");
 const displayName = computed(() =>
   isClientReady.value ? identity.user.value?.name ?? "게스트" : "게스트",
 );
 const accountStatus = computed(() =>
   isClientReady.value && identity.user.value ? "로그인됨" : "확인 중",
 );
-const bookings = computed(() =>
-  isMockMode ? consumerBookingsMock : [],
-);
 const nextBooking = computed(() =>
   bookings.value.find((booking) =>
-    ["confirmed", "staying"].includes(booking.status),
+    ["requested", "confirmed", "staying"].includes(booking.status),
   ),
 );
 
-onMounted(() => {
+const loadBookings = async () => {
+  isLoadingBookings.value = true;
+  bookingLoadError.value = "";
+  try {
+    bookings.value = [...(await $consumerAccountAdapter.listBookings())];
+  } catch (error) {
+    bookingLoadError.value =
+      error instanceof Error
+        ? error.message
+        : "예약 내역을 불러오지 못했습니다.";
+    bookings.value = [];
+  } finally {
+    isLoadingBookings.value = false;
+  }
+};
+
+onMounted(async () => {
   isClientReady.value = true;
+  await loadBookings();
 });
 </script>
 
@@ -47,20 +69,20 @@ onMounted(() => {
           <p>다가오는 일정과 계정 정보를 확인하세요.</p>
         </div>
         <UiBadge :tone="isMockMode ? 'warning' : 'info'" size="small">
-          {{ isMockMode ? "Mock 예약 데이터" : "예약 조회 API 미지원" }}
+          {{ isMockMode ? "Mock 예약 데이터" : "예약 API 연결" }}
         </UiBadge>
       </header>
 
       <section class="summary-grid" aria-label="계정 요약">
         <article>
           <span>전체 예약</span>
-          <strong>{{ isMockMode ? bookings.length : "—" }}</strong>
-          <small>{{ isMockMode ? "건" : "조회 API 없음" }}</small>
+          <strong>{{ isLoadingBookings ? "..." : bookings.length }}</strong>
+          <small>건</small>
         </article>
         <article>
           <span>다가오는 예약</span>
-          <strong>{{ isMockMode ? (nextBooking ? 1 : 0) : "—" }}</strong>
-          <small>{{ isMockMode ? "건" : "조회 API 없음" }}</small>
+          <strong>{{ isLoadingBookings ? "..." : (nextBooking ? 1 : 0) }}</strong>
+          <small>건</small>
         </article>
         <article>
           <span>계정 상태</span>
@@ -69,7 +91,7 @@ onMounted(() => {
         </article>
       </section>
 
-      <section v-if="isMockMode && nextBooking" class="next-booking">
+      <section v-if="nextBooking" class="next-booking">
         <div class="section-title">
           <div><p class="eyebrow">Next booking</p><h2>다가오는 예약</h2></div>
           <NuxtLink :to="consumerRoutes.bookings">전체 예약 보기</NuxtLink>
@@ -90,10 +112,22 @@ onMounted(() => {
         </article>
       </section>
 
+      <UiErrorState
+        v-else-if="bookingLoadError"
+        title="예약 내역을 불러오지 못했습니다."
+        :description="bookingLoadError"
+        retryable
+        @retry="loadBookings"
+      />
       <UiEmptyState
-        v-else-if="!isMockMode"
-        title="예약 내역 조회를 아직 지원하지 않아요."
-        description="현재 백엔드에는 소비자 계정용 예약 목록 조회 API가 없습니다. 이 화면은 Mock 예약으로 대체하지 않습니다."
+        v-else-if="isLoadingBookings"
+        title="예약 내역을 불러오는 중입니다."
+        description="계정에 연결된 예약을 확인하고 있습니다."
+      />
+      <UiEmptyState
+        v-else
+        title="아직 예약 내역이 없습니다."
+        description="예약 가능한 공간을 찾아보고 원하는 기간을 요청해 보세요."
       >
         <template #action>
           <NuxtLink :to="consumerRoutes.stays" class="empty-action">

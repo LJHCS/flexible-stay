@@ -6,14 +6,20 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.domains.auth.dependencies import (
+    CurrentPrincipal,
+    OptionalPrincipal,
     WorkspaceAccessDep,
     WorkspaceOperationAccessDep,
+    forbidden,
 )
 from app.domains.booking.repository import BookingRepository
 from app.domains.booking.schemas import (
     ApproveReservationRequest,
     AvailabilityResponse,
+    ConsumerReservationCancelRequest,
+    ConsumerReservationRead,
     RejectReservationRequest,
+    ReservationActionRequest,
     ReservationRead,
     ReservationRequestCreate,
     ReservationRequestRead,
@@ -73,8 +79,63 @@ def search_availability(
 def create_reservation_request(
     payload: ReservationRequestCreate,
     reservation_service: ReservationServiceDep,
+    principal: OptionalPrincipal = None,
 ):
-    return reservation_service.create_request(payload)
+    consumer_user_id = (
+        principal.user.id
+        if principal is not None and principal.portal == "consumer"
+        else None
+    )
+    return reservation_service.create_request(payload, consumer_user_id)
+
+
+@router.get(
+    "/consumer/bookings",
+    response_model=list[ConsumerReservationRead],
+)
+def list_consumer_bookings(
+    reservation_service: ReservationServiceDep,
+    principal: CurrentPrincipal,
+) -> list[ConsumerReservationRead]:
+    if principal.portal != "consumer":
+        raise forbidden("A consumer session is required")
+    return reservation_service.list_consumer_reservations(principal.user.id)
+
+
+@router.get(
+    "/consumer/bookings/{reservation_id}",
+    response_model=ConsumerReservationRead,
+)
+def get_consumer_booking(
+    reservation_id: str,
+    reservation_service: ReservationServiceDep,
+    principal: CurrentPrincipal,
+) -> ConsumerReservationRead:
+    if principal.portal != "consumer":
+        raise forbidden("A consumer session is required")
+    return reservation_service.get_consumer_reservation(
+        principal.user.id,
+        reservation_id,
+    )
+
+
+@router.post(
+    "/consumer/bookings/{reservation_id}/cancel",
+    response_model=ConsumerReservationRead,
+)
+def cancel_consumer_booking(
+    reservation_id: str,
+    payload: ConsumerReservationCancelRequest,
+    reservation_service: ReservationServiceDep,
+    principal: CurrentPrincipal,
+) -> ConsumerReservationRead:
+    if principal.portal != "consumer":
+        raise forbidden("A consumer session is required")
+    return reservation_service.cancel_consumer_reservation(
+        principal.user.id,
+        reservation_id,
+        payload.reason,
+    )
 
 
 @router.get(
@@ -133,6 +194,60 @@ def reject_reservation(
     workspace_access: WorkspaceOperationAccessDep,
 ):
     return reservation_service.reject(
+        organization_id=workspace_access.organization_id,
+        reservation_id=reservation_id,
+        actor_user_id=workspace_access.user.id,
+        reason=payload.reason,
+    )
+
+
+@router.post(
+    "/admin/organizations/{organization_id}/reservations/{reservation_id}/cancel",
+    response_model=ReservationRead,
+)
+def cancel_reservation(
+    reservation_id: str,
+    payload: ReservationActionRequest,
+    reservation_service: ReservationServiceDep,
+    workspace_access: WorkspaceOperationAccessDep,
+):
+    return reservation_service.cancel_by_operator(
+        organization_id=workspace_access.organization_id,
+        reservation_id=reservation_id,
+        actor_user_id=workspace_access.user.id,
+        reason=payload.reason,
+    )
+
+
+@router.post(
+    "/admin/organizations/{organization_id}/reservations/{reservation_id}/check-in",
+    response_model=ReservationRead,
+)
+def check_in_reservation(
+    reservation_id: str,
+    payload: ReservationActionRequest,
+    reservation_service: ReservationServiceDep,
+    workspace_access: WorkspaceOperationAccessDep,
+):
+    return reservation_service.check_in(
+        organization_id=workspace_access.organization_id,
+        reservation_id=reservation_id,
+        actor_user_id=workspace_access.user.id,
+        reason=payload.reason,
+    )
+
+
+@router.post(
+    "/admin/organizations/{organization_id}/reservations/{reservation_id}/check-out",
+    response_model=ReservationRead,
+)
+def check_out_reservation(
+    reservation_id: str,
+    payload: ReservationActionRequest,
+    reservation_service: ReservationServiceDep,
+    workspace_access: WorkspaceOperationAccessDep,
+):
+    return reservation_service.check_out(
         organization_id=workspace_access.organization_id,
         reservation_id=reservation_id,
         actor_user_id=workspace_access.user.id,

@@ -1,12 +1,23 @@
 <script setup lang="ts">
-import {
-  mockWorkspaceInvoices,
-  mockWorkspaceSubscription,
-} from "../mocks/billing.mock";
-import type { InvoiceStatus, SubscriptionStatus } from "../types";
+import { useOperatorWorkspaceRoute } from "../../composables/useOperatorWorkspaceRoute";
+import type { OperatorWorkspaceAdapter } from "~/adapters/operator/workspace-adapter";
+import type {
+  InvoiceStatus,
+  SubscriptionStatus,
+  WorkspaceInvoice,
+  WorkspaceSubscription,
+} from "../types";
 
 const config = useRuntimeConfig();
+const { workspaceSlug } = useOperatorWorkspaceRoute();
+const { $workspaceAdapter } = useNuxtApp() as unknown as {
+  $workspaceAdapter?: OperatorWorkspaceAdapter;
+};
 const isApiMode = computed(() => String(config.public.dataMode) === "api");
+const subscription = ref<WorkspaceSubscription | null>(null);
+const invoices = ref<WorkspaceInvoice[]>([]);
+const isLoading = ref(false);
+const loadError = ref("");
 
 const subscriptionStatusLabels: Record<SubscriptionStatus, string> = {
   TRIAL: "무료 체험",
@@ -20,6 +31,35 @@ const invoiceStatusLabels: Record<InvoiceStatus, string> = {
 };
 const formatCurrency = (value: number) =>
   `${new Intl.NumberFormat("ko-KR").format(value)}원`;
+
+const loadBilling = async () => {
+  if (!$workspaceAdapter) {
+    loadError.value = "구독 데이터 연결을 초기화하지 못했습니다.";
+    return;
+  }
+  isLoading.value = true;
+  loadError.value = "";
+  try {
+    const snapshot = await $workspaceAdapter.getBilling(workspaceSlug.value);
+    subscription.value = snapshot.subscription;
+    invoices.value = [...snapshot.invoices];
+  } catch (error) {
+    loadError.value =
+      error instanceof Error ? error.message : "서비스 구독 정보를 불러오지 못했습니다.";
+    subscription.value = null;
+    invoices.value = [];
+  } finally {
+    isLoading.value = false;
+  }
+};
+
+onMounted(() => {
+  void loadBilling();
+});
+
+watch(workspaceSlug, () => {
+  void loadBilling();
+});
 </script>
 
 <template>
@@ -33,30 +73,28 @@ const formatCurrency = (value: number) =>
       <button type="button" disabled>결제 수단 관리</button>
     </header>
 
-    <section v-if="isApiMode" class="unsupported-card" role="status">
-      <span class="unsupported-icon" aria-hidden="true">!</span>
+    <section v-if="subscription" class="plan-card">
       <div>
-        <h2>서비스 구독 조회 API가 아직 없습니다.</h2>
-        <p>API 모드에서는 가상의 구독 요금과 청구서를 표시하지 않습니다. PMS의 예약 금액·매출·수납 데이터도 이 화면에 섞지 않습니다.</p>
-      </div>
-    </section>
-
-    <template v-else>
-    <section class="plan-card">
-      <div>
-        <span class="status">{{ subscriptionStatusLabels[mockWorkspaceSubscription.status] }}</span>
+        <span class="status">{{ subscriptionStatusLabels[subscription.status] }}</span>
         <p class="eyebrow">Current plan</p>
-        <h2>{{ mockWorkspaceSubscription.planName }}</h2>
-        <p>객실 {{ mockWorkspaceSubscription.includedRooms }}개까지 운영할 수 있습니다.</p>
+        <h2>{{ subscription.planName }}</h2>
+        <p>객실 {{ subscription.includedRooms }}개까지 운영할 수 있습니다.</p>
       </div>
       <div class="price">
-        <strong>{{ formatCurrency(mockWorkspaceSubscription.monthlyPrice) }}</strong>
+        <strong>{{ formatCurrency(subscription.monthlyPrice) }}</strong>
         <span>/ 월</span>
       </div>
       <dl>
-        <div><dt>사용 객실</dt><dd>{{ mockWorkspaceSubscription.activeRooms }} / {{ mockWorkspaceSubscription.includedRooms }}개</dd></div>
-        <div><dt>다음 결제 예정일</dt><dd>{{ mockWorkspaceSubscription.renewsAt }}</dd></div>
+        <div><dt>사용 객실</dt><dd>{{ subscription.activeRooms }} / {{ subscription.includedRooms }}개</dd></div>
+        <div><dt>다음 결제 예정일</dt><dd>{{ subscription.renewsAt }}</dd></div>
       </dl>
+    </section>
+    <section v-else class="unsupported-card" role="status">
+      <span class="unsupported-icon" aria-hidden="true">!</span>
+      <div>
+        <h2>{{ isLoading ? "서비스 구독 정보를 불러오는 중입니다." : "서비스 구독 정보를 표시할 수 없습니다." }}</h2>
+        <p>{{ loadError || "잠시 후 다시 시도해 주세요." }}</p>
+      </div>
     </section>
 
     <section class="invoice-card">
@@ -67,20 +105,22 @@ const formatCurrency = (value: number) =>
         <table>
           <thead><tr><th>청구서</th><th>발행일</th><th>금액</th><th>상태</th><th><span class="sr-only">다운로드</span></th></tr></thead>
           <tbody>
-            <tr v-for="invoice in mockWorkspaceInvoices" :key="invoice.id">
+            <tr v-for="invoice in invoices" :key="invoice.id">
               <td>{{ invoice.id }}</td>
               <td>{{ invoice.issuedAt }}</td>
               <td><strong>{{ formatCurrency(invoice.amount) }}</strong></td>
               <td><span class="invoice-status" :class="invoice.status.toLowerCase()">{{ invoiceStatusLabels[invoice.status] }}</span></td>
               <td><button type="button" disabled>PDF</button></td>
             </tr>
+            <tr v-if="!isLoading && invoices.length === 0">
+              <td colspan="5">표시할 청구 내역이 없습니다.</td>
+            </tr>
           </tbody>
         </table>
       </div>
     </section>
-    </template>
 
-    <aside class="notice" :class="{ api: isApiMode }"><strong>{{ isApiMode ? "API 미지원" : "프론트엔드 Mock 화면" }}</strong><span>{{ isApiMode ? "서비스 구독 조회·변경·결제수단 API가 준비되면 연결합니다." : "실제 구독 변경, 카드 등록, 청구서 다운로드는 결제 API 연결 후 활성화됩니다." }}</span></aside>
+    <aside class="notice" :class="{ api: isApiMode }"><strong>{{ isApiMode ? "API 연결" : "프론트엔드 Mock 화면" }}</strong><span>{{ isApiMode ? "서비스 구독 조회는 서버 요약을 사용합니다. 구독 변경과 결제수단 관리는 결제 연동 후 활성화됩니다." : "실제 구독 변경, 카드 등록, 청구서 다운로드는 결제 API 연결 후 활성화됩니다." }}</span></aside>
   </div>
 </template>
 

@@ -70,6 +70,7 @@ class ReservationRequestCreate(BaseModel):
 class ReservationRead(BaseModel):
     id: str
     organization_id: str
+    consumer_user_id: str | None
     room_id: str
     guest_id: str
     rate_plan_id: str
@@ -77,6 +78,7 @@ class ReservationRead(BaseModel):
     source: str
     external_reservation_id: str | None
     idempotency_key: str | None
+    guest_count: int
     checked_in_at: datetime | None
     checked_out_at: datetime | None
     status: str
@@ -112,3 +114,33 @@ class ApproveReservationRequest(BaseModel):
 
 class RejectReservationRequest(BaseModel):
     reason: str = "Rejected by operator"
+
+
+class ReservationActionRequest(BaseModel):
+    reason: str | None = None
+
+
+class ConsumerReservationRead(BaseModel):
+    id: str
+    public_token: str
+    building_id: str
+    building_name: str
+    room_type_id: str
+    room_type_name: str
+    district: str
+    check_in_date: date
+    check_out_date: date
+    guests: int
+    total_charge_amount: Decimal
+    accommodation_total_amount: Decimal
+    deposit_amount: Decimal
+    currency: str
+    status: str
+    image: str | None = None
+    booked_at: datetime
+    cancelled_at: datetime | None
+    cancellation_reason: str | None
+
+
+class ConsumerReservationCancelRequest(BaseModel):
+    reason: str = "Cancelled by consumer"

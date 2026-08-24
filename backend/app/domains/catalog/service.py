@@ -1,12 +1,15 @@
+from datetime import date
+
 from fastapi import HTTPException, status
 
-from app.db.models import Building, RatePlan, Room, RoomType
+from app.db.models import Building, RateCalendarDay, RatePlan, Room, RoomType
 from app.domains.catalog.repository import CatalogRepository
 from app.domains.catalog.schemas import (
     BuildingCreate,
     BuildingUpdate,
     InitialCatalogCreate,
     InitialCatalogRead,
+    RateCalendarDayUpsert,
     RatePlanCreate,
     RatePlanRead,
     RoomCreate,
@@ -105,6 +108,30 @@ class CatalogService:
         self.repository.commit()
         self.repository.refresh(rate_plan)
         return rate_plan
+
+    def upsert_rate_calendar_day(
+        self,
+        organization_id: str,
+        rate_plan_id: str,
+        target_date: date,
+        payload: RateCalendarDayUpsert,
+    ) -> RateCalendarDay:
+        rate_plan = self.repository.get_rate_plan(organization_id, rate_plan_id)
+        if not rate_plan:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Rate plan not found")
+
+        calendar_day = self.repository.get_rate_calendar_day(rate_plan.id, target_date)
+        if calendar_day:
+            self._apply_updates(calendar_day, payload.model_dump())
+        else:
+            calendar_day = self.repository.add_rate_calendar_day(
+                rate_plan.id,
+                target_date,
+                payload,
+            )
+        self.repository.commit()
+        self.repository.refresh(calendar_day)
+        return calendar_day
 
     def create_room(
         self,

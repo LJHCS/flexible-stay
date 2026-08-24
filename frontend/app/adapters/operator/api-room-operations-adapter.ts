@@ -7,9 +7,12 @@ import type {
   RoomReservationSummary,
 } from "~/features/operator/rooms/types";
 import type {
+  CancelRoomScheduleBlockInput,
+  CreateRoomScheduleBlockInput,
   GetRoomOperationsOptions,
   OperatorRoomOperationsAdapter,
   RoomOperationsSnapshot,
+  RoomScheduleBlockMutationResult,
 } from "./room-operations-adapter";
 import type {
   AuthTokenProvider,
@@ -55,7 +58,9 @@ type RoomOperationsApiResponse = {
 };
 
 type RoomOperationsRequestOptions = {
-  query: Record<string, string | undefined>;
+  method?: "GET" | "POST";
+  body?: Record<string, unknown>;
+  query?: Record<string, string | undefined>;
 };
 
 const ACTIVE_BLOCK_STATUSES = new Set(["ACTIVE", "HELD", "CONFIRMED"]);
@@ -214,6 +219,21 @@ function normalizeBlock(
     reservationId: block.reservation_id,
     kind,
     isActive: activeBlock(block),
+  };
+}
+
+function normalizeMutationBlock(
+  block: RoomOperationsApiBlock,
+): RoomScheduleBlockMutationResult {
+  return {
+    id: block.id,
+    blockType: block.block_type,
+    status: block.status,
+    startAt: block.start_at,
+    endAt: block.end_at,
+    expiresAt: block.expires_at,
+    reason: block.reason,
+    reservationId: block.reservation_id,
   };
 }
 
@@ -477,5 +497,43 @@ export class ApiRoomOperationsAdapter implements OperatorRoomOperationsAdapter {
       },
     );
     return normalizeRoomOperations(response, options.selectedDate);
+  }
+
+  async createBlock(
+    workspaceSlug: string,
+    input: CreateRoomScheduleBlockInput,
+  ): Promise<RoomScheduleBlockMutationResult> {
+    const organizationId = this.resolveOrganizationId(workspaceSlug);
+    const response = await this.request<RoomOperationsApiBlock>(
+      `/admin/organizations/${organizationId}/room-operations/blocks`,
+      {
+        method: "POST",
+        body: {
+          room_id: input.roomId,
+          start_date: input.startDate,
+          end_date: input.endDate,
+          block_type: input.blockType,
+          reason: input.reason ?? null,
+        },
+      },
+    );
+    return normalizeMutationBlock(response);
+  }
+
+  async cancelBlock(
+    workspaceSlug: string,
+    input: CancelRoomScheduleBlockInput,
+  ): Promise<RoomScheduleBlockMutationResult> {
+    const organizationId = this.resolveOrganizationId(workspaceSlug);
+    const response = await this.request<RoomOperationsApiBlock>(
+      `/admin/organizations/${organizationId}/room-operations/blocks/${encodeURIComponent(input.blockId)}/cancel`,
+      {
+        method: "POST",
+        body: {
+          reason: input.reason ?? "Cancelled by operator",
+        },
+      },
+    );
+    return normalizeMutationBlock(response);
   }
 }

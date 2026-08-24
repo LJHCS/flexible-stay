@@ -7,12 +7,17 @@ export type ListingReviewStatus =
 
 export interface OperatorListing {
   id: string;
+  reviewId?: string;
+  organizationId?: string;
+  buildingId?: string;
+  roomTypeId?: string;
   buildingName: string;
   roomTypeName: string;
   completeness: number;
   status: ListingReviewStatus;
   updatedAt: string;
   reviewNote?: string;
+  checks?: ListingSubmissionChecklistItem[];
 }
 
 export interface ListingSubmissionChecklistItem {

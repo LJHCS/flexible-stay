@@ -11,7 +11,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.db.base import Base
 from app.db.base import utcnow
-from app.db.models import Reservation, RoomScheduleBlock
+from app.db.models import ListingReview, Reservation, RoomScheduleBlock
 from app.db.session import get_db
 from app.domains.auth.dependencies import require_workspace_access
 from app.main import app
@@ -47,8 +47,33 @@ client = TestClient(app)
 
 
 def setup_function() -> None:
+    client.cookies.clear()
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
+
+
+def csrf_token() -> str:
+    response = client.get("/api/v1/auth/csrf")
+    assert response.status_code == 200
+    return response.json()["csrfToken"]
+
+
+def signup_consumer(email: str = "guest@example.com") -> str:
+    token = csrf_token()
+    response = client.post(
+        "/api/v1/auth/signup",
+        json={
+            "name": "Guest User",
+            "email": email,
+            "password": "valid-password-123",
+            "portal": "consumer",
+            "termsAccepted": True,
+            "privacyAccepted": True,
+        },
+        headers={"X-CSRF-Token": token},
+    )
+    assert response.status_code == 201
+    return response.json()["accessToken"]
 
 
 def create_catalog() -> tuple[str, str, str]:
@@ -101,7 +126,31 @@ def create_catalog() -> tuple[str, str, str]:
         },
     )
     assert room_response.status_code == 201
+    approve_listing(organization_id, building_id, room_type_id)
     return organization_id, building_id, room_type_id
+
+
+def approve_listing(organization_id: str, building_id: str, room_type_id: str) -> None:
+    db = TestingSessionLocal()
+    try:
+        db.add(
+            ListingReview(
+                organization_id=organization_id,
+                building_id=building_id,
+                room_type_id=room_type_id,
+                status="APPROVED",
+                risk_level="LOW",
+                checks=[
+                    {"id": "basics", "label": "기본 정보", "passed": True},
+                    {"id": "pricing", "label": "가격과 정책", "passed": True},
+                    {"id": "rooms", "label": "판매 가능 객실", "passed": True},
+                    {"id": "content", "label": "공개 콘텐츠", "passed": True},
+                ],
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
 
 
 def test_admin_can_create_initial_catalog_with_room_numbers() -> None:
@@ -142,6 +191,11 @@ def test_admin_can_create_initial_catalog_with_room_numbers() -> None:
     assert catalog["room_types"][0]["name"] == "Studio A"
     assert catalog["room_count"] == 2
     assert {room["room_number"] for room in catalog["rooms"]} == {"401", "402"}
+    approve_listing(
+        organization_id,
+        catalog["building"]["id"],
+        catalog["room_types"][0]["id"],
+    )
 
     availability_response = client.get(
         "/api/v1/public/availability",
@@ -155,6 +209,71 @@ def test_admin_can_create_initial_catalog_with_room_numbers() -> None:
     )
     assert availability_response.status_code == 200
     assert availability_response.json()["results"][0]["available_room_count"] == 2
+
+
+def test_public_availability_and_booking_require_approved_listing() -> None:
+    organization_id = str(uuid4())
+    building_response = client.post(
+        f"/api/v1/admin/organizations/{organization_id}/buildings",
+        json={
+            "name": "Hidden Building",
+            "address": "Seoul",
+            "timezone": "Asia/Seoul",
+            "status": "ACTIVE",
+        },
+    )
+    assert building_response.status_code == 201
+    building_id = building_response.json()["id"]
+    room_type_response = client.post(
+        f"/api/v1/admin/organizations/{organization_id}/buildings/{building_id}/room-types",
+        json={
+            "name": "Hidden Studio",
+            "capacity": 2,
+            "rate_plan": {
+                "name": "Default",
+                "base_daily_rent": "100000",
+                "status": "ACTIVE",
+            },
+        },
+    )
+    assert room_type_response.status_code == 201
+    room_type_id = room_type_response.json()["id"]
+    room_response = client.post(
+        f"/api/v1/admin/organizations/{organization_id}/buildings/{building_id}/rooms",
+        json={
+            "room_type_id": room_type_id,
+            "room_number": "501",
+            "status": "AVAILABLE",
+            "is_published": True,
+        },
+    )
+    assert room_response.status_code == 201
+
+    availability_response = client.get(
+        "/api/v1/public/availability",
+        params={
+            "organization_id": organization_id,
+            "room_type_id": room_type_id,
+            "check_in_date": "2026-09-01",
+            "check_out_date": "2026-09-10",
+            "guests": 1,
+        },
+    )
+    assert availability_response.status_code == 200
+    assert availability_response.json()["results"] == []
+
+    request_response = client.post(
+        "/api/v1/public/reservation-requests",
+        json={
+            "organization_id": organization_id,
+            "room_type_id": room_type_id,
+            "check_in_date": "2026-09-01",
+            "check_out_date": "2026-09-10",
+            "guests": 1,
+            "guest": {"name": "Guest One"},
+        },
+    )
+    assert request_response.status_code == 404
 
 
 def test_initial_catalog_rejects_duplicate_room_numbers() -> None:
@@ -239,6 +358,86 @@ def test_guest_can_request_available_room_and_operator_can_approve() -> None:
     )
     assert approve_response.status_code == 200
     assert approve_response.json()["status"] == "CONFIRMED"
+
+
+def test_operator_can_check_in_check_out_and_cancel_reservations() -> None:
+    organization_id, _building_id, room_type_id = create_catalog()
+
+    request_response = client.post(
+        "/api/v1/public/reservation-requests",
+        json={
+            "organization_id": organization_id,
+            "room_type_id": room_type_id,
+            "check_in_date": "2026-09-01",
+            "check_out_date": "2026-09-10",
+            "guests": 1,
+            "guest": {"name": "Guest One"},
+        },
+    )
+    assert request_response.status_code == 201
+    reservation_id = request_response.json()["id"]
+
+    approve_response = client.post(
+        f"/api/v1/admin/organizations/{organization_id}/reservations/{reservation_id}/approve",
+        json={"reason": "ready"},
+    )
+    assert approve_response.status_code == 200
+    assert approve_response.json()["status"] == "CONFIRMED"
+
+    check_in_response = client.post(
+        f"/api/v1/admin/organizations/{organization_id}/reservations/{reservation_id}/check-in",
+        json={"reason": "arrived"},
+    )
+    assert check_in_response.status_code == 200
+    assert check_in_response.json()["status"] == "CHECKED_IN"
+    assert check_in_response.json()["checked_in_at"] is not None
+
+    check_out_response = client.post(
+        f"/api/v1/admin/organizations/{organization_id}/reservations/{reservation_id}/check-out",
+        json={"reason": "departed"},
+    )
+    assert check_out_response.status_code == 200
+    assert check_out_response.json()["status"] == "CHECKED_OUT"
+    assert check_out_response.json()["checked_out_at"] is not None
+
+    with TestingSessionLocal() as db:
+        reservation = db.scalar(select(Reservation).where(Reservation.id == reservation_id))
+        assert reservation is not None
+        block = db.scalar(
+            select(RoomScheduleBlock).where(
+                RoomScheduleBlock.id == reservation.room_schedule_block_id
+            )
+        )
+        assert block is not None
+        assert block.status == "COMPLETED"
+
+    late_cancel = client.post(
+        f"/api/v1/admin/organizations/{organization_id}/reservations/{reservation_id}/cancel",
+        json={"reason": "too late"},
+    )
+    assert late_cancel.status_code == 409
+
+    cancelable_response = client.post(
+        "/api/v1/public/reservation-requests",
+        json={
+            "organization_id": organization_id,
+            "room_type_id": room_type_id,
+            "check_in_date": "2026-09-12",
+            "check_out_date": "2026-09-14",
+            "guests": 1,
+            "guest": {"name": "Guest Two"},
+        },
+    )
+    assert cancelable_response.status_code == 201
+    cancelable_id = cancelable_response.json()["id"]
+
+    cancel_response = client.post(
+        f"/api/v1/admin/organizations/{organization_id}/reservations/{cancelable_id}/cancel",
+        json={"reason": "operator cancelled"},
+    )
+    assert cancel_response.status_code == 200
+    assert cancel_response.json()["status"] == "CANCELLED"
+    assert cancel_response.json()["cancellation_reason"] == "operator cancelled"
 
 
 def test_guest_cannot_request_overlapping_hold() -> None:
@@ -420,3 +619,61 @@ def test_exception_queue_includes_pending_reservation() -> None:
     assert exceptions_response.status_code == 200
     types = {item["exception_type"] for item in exceptions_response.json()}
     assert "RESERVATION_APPROVAL_PENDING" in types
+
+
+def test_consumer_can_list_view_and_cancel_own_booking() -> None:
+    access_token = signup_consumer()
+    organization_id, _building_id, room_type_id = create_catalog()
+    headers = {"Authorization": f"Bearer {access_token}"}
+
+    request_response = client.post(
+        "/api/v1/public/reservation-requests",
+        headers=headers,
+        json={
+            "organization_id": organization_id,
+            "room_type_id": room_type_id,
+            "check_in_date": "2026-09-01",
+            "check_out_date": "2026-09-10",
+            "guests": 2,
+            "guest": {
+                "name": "Guest User",
+                "email": "guest@example.com",
+                "phone": "010-0000-0000",
+            },
+        },
+    )
+    assert request_response.status_code == 201
+    reservation_id = request_response.json()["id"]
+
+    assert client.get("/api/v1/consumer/bookings").status_code == 401
+
+    list_response = client.get("/api/v1/consumer/bookings", headers=headers)
+    assert list_response.status_code == 200
+    bookings = list_response.json()
+    assert len(bookings) == 1
+    assert bookings[0]["id"] == reservation_id
+    assert bookings[0]["guests"] == 2
+    assert bookings[0]["status"] == "REQUESTED"
+
+    detail_response = client.get(
+        f"/api/v1/consumer/bookings/{reservation_id}",
+        headers=headers,
+    )
+    assert detail_response.status_code == 200
+    assert detail_response.json()["room_type_name"] == "Studio A"
+
+    cancel_response = client.post(
+        f"/api/v1/consumer/bookings/{reservation_id}/cancel",
+        headers=headers,
+        json={"reason": "plans changed"},
+    )
+    assert cancel_response.status_code == 200
+    assert cancel_response.json()["status"] == "CANCELLED"
+    assert cancel_response.json()["cancellation_reason"] == "plans changed"
+
+    second_cancel = client.post(
+        f"/api/v1/consumer/bookings/{reservation_id}/cancel",
+        headers=headers,
+        json={"reason": "again"},
+    )
+    assert second_cancel.status_code == 409

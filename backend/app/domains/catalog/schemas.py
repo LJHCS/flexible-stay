@@ -137,6 +137,23 @@ class RatePlanRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class RateCalendarDayUpsert(BaseModel):
+    daily_rent_override: Decimal | None = Field(default=None, ge=0)
+    name: str | None = None
+    status: str = "ACTIVE"
+
+
+class RateCalendarDayRead(BaseModel):
+    id: str
+    rate_plan_id: str
+    date: date
+    daily_rent_override: Decimal | None
+    name: str | None
+    status: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class RoomTypeDetailRead(RoomTypeRead):
     rate_plans: list[RatePlanRead] = Field(default_factory=list)
 

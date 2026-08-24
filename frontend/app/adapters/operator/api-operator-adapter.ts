@@ -583,6 +583,45 @@ export class ApiOperatorAdapter
     return this.reloadReservation(workspaceSlug, reservation.id);
   }
 
+  async cancelReservation(
+    workspaceSlug: string,
+    reservationId: string,
+    reason: string,
+  ): Promise<OperatorReservationSummary> {
+    const organizationId = this.resolveOrganizationId(workspaceSlug);
+    const reservation = await this.request<ReservationApiResponse>(
+      `/admin/organizations/${organizationId}/reservations/${encodeURIComponent(reservationId)}/cancel`,
+      { method: "POST", body: { reason } },
+    );
+    return this.reloadReservation(workspaceSlug, reservation.id);
+  }
+
+  async checkInReservation(
+    workspaceSlug: string,
+    reservationId: string,
+    reason?: string,
+  ): Promise<OperatorReservationSummary> {
+    const organizationId = this.resolveOrganizationId(workspaceSlug);
+    const reservation = await this.request<ReservationApiResponse>(
+      `/admin/organizations/${organizationId}/reservations/${encodeURIComponent(reservationId)}/check-in`,
+      { method: "POST", body: { reason: reason ?? null } },
+    );
+    return this.reloadReservation(workspaceSlug, reservation.id);
+  }
+
+  async checkOutReservation(
+    workspaceSlug: string,
+    reservationId: string,
+    reason?: string,
+  ): Promise<OperatorReservationSummary> {
+    const organizationId = this.resolveOrganizationId(workspaceSlug);
+    const reservation = await this.request<ReservationApiResponse>(
+      `/admin/organizations/${organizationId}/reservations/${encodeURIComponent(reservationId)}/check-out`,
+      { method: "POST", body: { reason: reason ?? null } },
+    );
+    return this.reloadReservation(workspaceSlug, reservation.id);
+  }
+
   async expireHolds(workspaceSlug: string) {
     const organizationId = this.resolveOrganizationId(workspaceSlug);
     const response = await this.request<{ expired_count: number }>(

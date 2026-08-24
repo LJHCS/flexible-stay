@@ -1,9 +1,11 @@
 import type {
   GetRateInventoryOptions,
   OperatorRateInventoryAdapter,
+  RateInventoryCalendarDay,
   RateInventoryQuote,
   RateInventoryRatePlan,
   RateInventorySnapshot,
+  UpsertRateCalendarDayInput,
 } from "./rate-inventory-adapter";
 import {
   unavailableReason,
@@ -15,6 +17,8 @@ import type {
 } from "./api-operator-adapter";
 
 type RateInventoryRequestOptions = {
+  method?: "GET" | "POST" | "PUT";
+  body?: Record<string, unknown>;
   query?: Record<string, string | number | boolean | undefined>;
 };
 
@@ -36,6 +40,15 @@ type RatePlanApiResponse = {
   status: string;
   valid_from: string | null;
   valid_to: string | null;
+};
+
+type RateCalendarDayApiResponse = {
+  id: string;
+  rate_plan_id: string;
+  date: string;
+  daily_rent_override: string | number | null;
+  name: string | null;
+  status: string;
 };
 
 type RoomTypeApiResponse = {
@@ -154,6 +167,22 @@ function toRatePlan(ratePlan: RatePlanApiResponse): RateInventoryRatePlan {
     status: ratePlan.status,
     validFrom: ratePlan.valid_from,
     validTo: ratePlan.valid_to,
+  };
+}
+
+function toRateCalendarDay(
+  calendarDay: RateCalendarDayApiResponse,
+): RateInventoryCalendarDay {
+  return {
+    id: calendarDay.id,
+    ratePlanId: calendarDay.rate_plan_id,
+    date: calendarDay.date,
+    dailyRentOverride:
+      calendarDay.daily_rent_override === null
+        ? null
+        : numberValue(calendarDay.daily_rent_override, "daily_rent_override"),
+    name: calendarDay.name,
+    status: calendarDay.status,
   };
 }
 
@@ -424,5 +453,23 @@ export class ApiRateInventoryAdapter implements OperatorRateInventoryAdapter {
       availability,
       options,
     });
+  }
+
+  async upsertRateCalendarDay(
+    input: UpsertRateCalendarDayInput,
+  ): Promise<RateInventoryCalendarDay> {
+    const organizationId = this.resolveOrganizationId(input.workspaceSlug);
+    const response = await this.request<RateCalendarDayApiResponse>(
+      `/admin/organizations/${organizationId}/rate-plans/${encodeURIComponent(input.ratePlanId)}/calendar-days/${encodeURIComponent(input.date)}`,
+      {
+        method: "PUT",
+        body: {
+          daily_rent_override: input.dailyRentOverride,
+          name: input.name ?? null,
+          status: input.status ?? "ACTIVE",
+        },
+      },
+    );
+    return toRateCalendarDay(response);
   }
 }

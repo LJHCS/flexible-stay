@@ -105,6 +105,11 @@ class Workspace(Base, TimestampMixin):
     name: Mapped[str] = mapped_column(String(200))
     kind: Mapped[str] = mapped_column(String(40), default="BUSINESS")
     status: Mapped[str] = mapped_column(String(40), default="ACTIVE", index=True)
+    business_number: Mapped[str | None] = mapped_column(String(80))
+    contact_name: Mapped[str | None] = mapped_column(String(200))
+    contact_phone: Mapped[str | None] = mapped_column(String(80))
+    contact_email: Mapped[str | None] = mapped_column(String(320))
+    notification_preferences: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
 
     memberships: Mapped[list[WorkspaceMembership]] = relationship(
         back_populates="workspace",
@@ -382,6 +387,41 @@ class RoomUtilityRule(Base, TimestampMixin):
     room_type: Mapped[RoomType] = relationship(back_populates="utility_rules")
 
 
+class ListingReview(Base, TimestampMixin):
+    __tablename__ = "listing_review"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('PENDING', 'IN_REVIEW', 'APPROVED', 'CHANGES_REQUESTED')",
+            name="ck_listing_review_status",
+        ),
+        CheckConstraint(
+            "risk_level IN ('LOW', 'MEDIUM', 'HIGH')",
+            name="ck_listing_review_risk_level",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), index=True)
+    building_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey("building.id"),
+        index=True,
+    )
+    room_type_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey("room_types.id"),
+        index=True,
+    )
+    status: Mapped[str] = mapped_column(String(40), default="PENDING", index=True)
+    risk_level: Mapped[str] = mapped_column(String(20), default="LOW")
+    submitted_by_user_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), index=True)
+    reviewed_by_user_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), index=True)
+    reviewer_note: Mapped[str | None] = mapped_column(Text)
+    checks: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class RoomScheduleBlock(Base, TimestampMixin):
     __tablename__ = "room_schedule_block"
 
@@ -419,6 +459,7 @@ class Reservation(Base, TimestampMixin):
 
     id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
     organization_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), index=True)
+    consumer_user_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), index=True)
     room_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("room.id"), index=True)
     guest_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("guest.id"), index=True)
     rate_plan_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("rate_plan.id"))
@@ -430,6 +471,7 @@ class Reservation(Base, TimestampMixin):
     source: Mapped[str] = mapped_column(String(80), default="FLEXIBLE_STAY_MARKETPLACE")
     external_reservation_id: Mapped[str | None] = mapped_column(String(200))
     idempotency_key: Mapped[str | None] = mapped_column(String(160), index=True)
+    guest_count: Mapped[int] = mapped_column(Integer, default=1)
     checked_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     checked_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     status: Mapped[str] = mapped_column(String(40), default="REQUESTED")

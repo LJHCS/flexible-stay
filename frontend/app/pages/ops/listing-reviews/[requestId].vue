@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { mockOpsAdapter } from "~/adapters/ops/mock-ops-adapter";
+import type { ReviewAdapter } from "~/adapters/ops/review-adapter";
 import type {
   ListingReviewDecision,
   ListingReviewStatus,
@@ -10,8 +10,11 @@ definePageMeta({ layout: "ops", middleware: ["ops-auth"] });
 
 const route = useRoute();
 const requestId = String(route.params.requestId);
+const { $opsAdapter } = useNuxtApp() as unknown as {
+  $opsAdapter: ReviewAdapter;
+};
 const { data: review } = await useAsyncData(`ops-listing-review-${requestId}`, () =>
-  mockOpsAdapter.getListingReview(requestId),
+  $opsAdapter.getListingReview(requestId),
 );
 useHead({ title: computed(() => `${review.value?.listingName ?? "숙소 심사"} | Flexible Stay Ops`) });
 
@@ -35,7 +38,7 @@ const decide = async (status: ListingReviewDecision["status"]) => {
   isSaving.value = true;
   feedback.value = "";
   try {
-    review.value = await mockOpsAdapter.decideListingReview(requestId, {
+    review.value = await $opsAdapter.decideListingReview(requestId, {
       status,
       note: note.value.trim() || "공개 기준 검토를 완료했습니다.",
     });

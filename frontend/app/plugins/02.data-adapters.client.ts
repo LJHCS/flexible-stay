@@ -1,5 +1,8 @@
 import { ApiConsumerAdapter } from "~/adapters/consumer/api-consumer-adapter";
+import { ApiConsumerAccountAdapter } from "~/adapters/consumer/api-account-adapter";
 import { mockConsumerAdapter } from "~/adapters/consumer/mock-consumer-adapter";
+import { mockConsumerAccountAdapter } from "~/adapters/consumer/mock-account-adapter";
+import { ApiListingAdapter } from "~/adapters/operator/api-listing-adapter";
 import {
   ApiOperatorAdapter,
   type AuthTokenProvider,
@@ -8,11 +11,15 @@ import { ApiDashboardAdapter } from "~/adapters/operator/api-dashboard-adapter";
 import { ApiExceptionAdapter } from "~/adapters/operator/api-exception-adapter";
 import { ApiRateInventoryAdapter } from "~/adapters/operator/api-rate-inventory-adapter";
 import { ApiRoomOperationsAdapter } from "~/adapters/operator/api-room-operations-adapter";
+import { ApiWorkspaceAdapter } from "~/adapters/operator/api-workspace-adapter";
 import { mockDashboardAdapter } from "~/adapters/operator/mock-dashboard-adapter";
 import { mockExceptionAdapter } from "~/adapters/operator/mock-exception-adapter";
+import { mockListingAdapter } from "~/adapters/operator/mock-listing-adapter";
 import { mockOperatorAdapter } from "~/adapters/operator/mock-operator-adapter";
 import { mockRateInventoryAdapter } from "~/adapters/operator/mock-rate-inventory-adapter";
 import { mockRoomOperationsAdapter } from "~/adapters/operator/mock-room-operations-adapter";
+import { mockWorkspaceAdapter } from "~/adapters/operator/mock-workspace-adapter";
+import { ApiOpsAdapter } from "~/adapters/ops/api-ops-adapter";
 import { mockOpsAdapter } from "~/adapters/ops/mock-ops-adapter";
 import type { IdentityAdapter, IdentityViewState } from "~/types/identity";
 
@@ -63,8 +70,12 @@ export default defineNuxtPlugin((nuxtApp) => {
     provide: {
       consumerAdapter:
         dataMode === "api"
-          ? new ApiConsumerAdapter(apiBaseUrl, organizationId)
+          ? new ApiConsumerAdapter(apiBaseUrl, organizationId, authTokenProvider)
           : mockConsumerAdapter,
+      consumerAccountAdapter:
+        dataMode === "api"
+          ? new ApiConsumerAccountAdapter(apiBaseUrl, authTokenProvider)
+          : mockConsumerAccountAdapter,
       operatorAdapter:
         dataMode === "api"
           ? new ApiOperatorAdapter(
@@ -110,7 +121,28 @@ export default defineNuxtPlugin((nuxtApp) => {
               resolveOrganizationId,
             )
           : mockRoomOperationsAdapter,
-      opsAdapter: mockOpsAdapter,
+      listingAdapter:
+        dataMode === "api"
+          ? new ApiListingAdapter(
+              apiBaseUrl,
+              organizationId,
+              authTokenProvider,
+              resolveOrganizationId,
+            )
+          : mockListingAdapter,
+      workspaceAdapter:
+        dataMode === "api"
+          ? new ApiWorkspaceAdapter(
+              apiBaseUrl,
+              organizationId,
+              authTokenProvider,
+              resolveOrganizationId,
+            )
+          : mockWorkspaceAdapter,
+      opsAdapter:
+        dataMode === "api"
+          ? new ApiOpsAdapter(apiBaseUrl, authTokenProvider)
+          : mockOpsAdapter,
     },
   };
 });

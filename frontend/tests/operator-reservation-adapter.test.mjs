@@ -115,14 +115,20 @@ test("operator creation result fields remain visible through the list-backed det
   }
 });
 
-test("approve and reject reload the extended list representation", () => {
+test("reservation mutations reload the extended list representation", () => {
   const contract = source("app/adapters/operator/reservation-adapter.ts");
   const api = source("app/adapters/operator/api-operator-adapter.ts");
 
   assert.match(contract, /approveReservation\([\s\S]*?reason\?: string/);
   assert.match(contract, /rejectReservation\([\s\S]*?reason: string/);
+  assert.match(contract, /cancelReservation\([\s\S]*?reason: string/);
+  assert.match(contract, /checkInReservation\([\s\S]*?reason\?: string/);
+  assert.match(contract, /checkOutReservation\([\s\S]*?reason\?: string/);
   assert.match(api, /\/approve`[\s\S]*?body: \{ reason: reason \?\? null \}/);
   assert.match(api, /\/reject`[\s\S]*?body: \{ reason \}/);
+  assert.match(api, /\/cancel`[\s\S]*?body: \{ reason \}/);
+  assert.match(api, /\/check-in`[\s\S]*?body: \{ reason: reason \?\? null \}/);
+  assert.match(api, /\/check-out`[\s\S]*?body: \{ reason: reason \?\? null \}/);
   assert.match(
     api,
     /approveReservation\([\s\S]*?return this\.reloadReservation\(workspaceSlug, reservation\.id\)/,
@@ -130,6 +136,18 @@ test("approve and reject reload the extended list representation", () => {
   assert.match(
     api,
     /rejectReservation\([\s\S]*?return this\.reloadReservation\(workspaceSlug, reservation\.id\)/,
+  );
+  assert.match(
+    api,
+    /cancelReservation\([\s\S]*?return this\.reloadReservation\(workspaceSlug, reservation\.id\)/,
+  );
+  assert.match(
+    api,
+    /checkInReservation\([\s\S]*?return this\.reloadReservation\(workspaceSlug, reservation\.id\)/,
+  );
+  assert.match(
+    api,
+    /checkOutReservation\([\s\S]*?return this\.reloadReservation\(workspaceSlug, reservation\.id\)/,
   );
   assert.match(api, /this\.getReservation\(workspaceSlug, reservationId\)/);
 });
@@ -200,7 +218,10 @@ test("operator reservation screens use only the available API-backed contract", 
   assert.doesNotMatch(listView, /legacyReservations|reservation-operations\.mock/);
 
   assert.match(detailView, /\$operatorAdapter\.getReservation/);
+  assert.match(detailView, /\$operatorAdapter\.cancelReservation/);
+  assert.match(detailView, /\$operatorAdapter\.checkInReservation/);
+  assert.match(detailView, /\$operatorAdapter\.checkOutReservation/);
   assert.match(detailView, /고객 연락처와 이메일을 제공하지 않아/);
-  assert.match(detailView, /일정 변경·객실 이동·취소·체크인·체크아웃/);
+  assert.match(detailView, /취소·체크인·체크아웃은 이 화면에서 처리합니다/);
   assert.doesNotMatch(detailView, /roomOperationsRooms|guest@example\.com|010-0000/);
 });

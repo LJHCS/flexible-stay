@@ -1,4 +1,5 @@
 export type ConsumerBookingStatus =
+  | "requested"
   | "confirmed"
   | "staying"
   | "completed"
@@ -14,6 +15,13 @@ export type ConsumerBooking = {
   checkOut: string;
   guests: number;
   totalPrice: number;
+  accommodationTotal?: number;
+  depositAmount?: number;
+  currency?: string;
   status: ConsumerBookingStatus;
+  rawStatus?: string;
   image: string;
+  bookedAt?: string;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
 };

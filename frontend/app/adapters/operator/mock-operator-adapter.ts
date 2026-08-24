@@ -566,6 +566,58 @@ export class MockOperatorAdapter
     return reservation;
   }
 
+  async cancelReservation(
+    workspaceSlug: string,
+    reservationId: string,
+    reason: string,
+  ) {
+    const reservation = reservations.find(
+      (item) => item.workspaceSlug === workspaceSlug && item.id === reservationId,
+    );
+    if (!reservation) throw new Error("Reservation not found");
+    if (reservation.status !== "REQUESTED" && reservation.status !== "CONFIRMED") {
+      throw new Error(`Reservation status is ${reservation.status}`);
+    }
+    reservation.status = "CANCELLED";
+    reservation.cancelledAt = new Date().toISOString();
+    reservation.cancellationReason = reason;
+    return reservation;
+  }
+
+  async checkInReservation(
+    workspaceSlug: string,
+    reservationId: string,
+    _reason?: string,
+  ) {
+    const reservation = reservations.find(
+      (item) => item.workspaceSlug === workspaceSlug && item.id === reservationId,
+    );
+    if (!reservation) throw new Error("Reservation not found");
+    if (reservation.status !== "CONFIRMED") {
+      throw new Error(`Reservation status is ${reservation.status}`);
+    }
+    reservation.status = "CHECKED_IN";
+    reservation.checkedInAt = new Date().toISOString();
+    return reservation;
+  }
+
+  async checkOutReservation(
+    workspaceSlug: string,
+    reservationId: string,
+    _reason?: string,
+  ) {
+    const reservation = reservations.find(
+      (item) => item.workspaceSlug === workspaceSlug && item.id === reservationId,
+    );
+    if (!reservation) throw new Error("Reservation not found");
+    if (reservation.status !== "CHECKED_IN") {
+      throw new Error(`Reservation status is ${reservation.status}`);
+    }
+    reservation.status = "CHECKED_OUT";
+    reservation.checkedOutAt = new Date().toISOString();
+    return reservation;
+  }
+
   async expireHolds(workspaceSlug: string) {
     const expirationThreshold = Date.now() - 2 * 60 * 60 * 1000;
     let expiredCount = 0;

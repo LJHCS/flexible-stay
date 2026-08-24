@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import aliased
 from sqlalchemy.orm import Session
 
 from app.db.base import utcnow
@@ -12,6 +13,7 @@ from app.db.models import (
     ExceptionTask,
     Guest,
     RateCalendarDay,
+    ListingReview,
     RatePlan,
     RatePlanStayRule,
     Reservation,
@@ -39,10 +41,36 @@ class BookingRepository:
         building_id: str | None = None,
         room_type_id: str | None = None,
     ) -> list[tuple[RoomType, Building]]:
+        latest_review = aliased(ListingReview)
+        latest_subquery = (
+            select(func.max(latest_review.submitted_at))
+            .where(
+                latest_review.organization_id == organization_id,
+                latest_review.room_type_id == RoomType.id,
+            )
+            .correlate(RoomType)
+            .scalar_subquery()
+        )
+        approved_review_exists = (
+            select(ListingReview.id)
+            .where(
+                ListingReview.organization_id == organization_id,
+                ListingReview.room_type_id == RoomType.id,
+                ListingReview.status == "APPROVED",
+                ListingReview.submitted_at == latest_subquery,
+            )
+            .exists()
+        )
+
         stmt = (
             select(RoomType, Building)
             .join(Building, Building.id == RoomType.building_id)
-            .where(Building.organization_id == organization_id, RoomType.capacity >= guests)
+            .where(
+                Building.organization_id == organization_id,
+                Building.status == "ACTIVE",
+                RoomType.capacity >= guests,
+                approved_review_exists,
+            )
             .order_by(Building.name.asc(), RoomType.name.asc())
         )
         if building_id:
@@ -64,6 +92,34 @@ class BookingRepository:
         if not row:
             return None
         return row[0], row[1]
+
+    def room_type_is_publicly_approved(
+        self,
+        organization_id: str,
+        room_type_id: str,
+    ) -> bool:
+        latest_review = aliased(ListingReview)
+        latest_subquery = (
+            select(func.max(latest_review.submitted_at))
+            .where(
+                latest_review.organization_id == organization_id,
+                latest_review.room_type_id == room_type_id,
+            )
+            .scalar_subquery()
+        )
+        return (
+            self.db.scalar(
+                select(ListingReview.id)
+                .where(
+                    ListingReview.organization_id == organization_id,
+                    ListingReview.room_type_id == room_type_id,
+                    ListingReview.status == "APPROVED",
+                    ListingReview.submitted_at == latest_subquery,
+                )
+                .limit(1)
+            )
+            is not None
+        )
 
     def get_room(self, room_id: str) -> Room | None:
         return self.db.get(Room, room_id)
@@ -248,6 +304,44 @@ class BookingRepository:
         if reservation_status:
             stmt = stmt.where(Reservation.status == reservation_status)
         return list(self.db.execute(stmt).all())
+
+    def list_consumer_reservation_rows(
+        self,
+        consumer_user_id: str,
+    ) -> list[tuple[Reservation, Guest, Room, RoomType, RoomScheduleBlock, Building]]:
+        return list(
+            self.db.execute(
+                select(Reservation, Guest, Room, RoomType, RoomScheduleBlock, Building)
+                .join(Guest, Guest.id == Reservation.guest_id)
+                .join(Room, Room.id == Reservation.room_id)
+                .join(RoomType, RoomType.id == Room.room_type_id)
+                .join(Building, Building.id == RoomType.building_id)
+                .join(RoomScheduleBlock, RoomScheduleBlock.id == Reservation.room_schedule_block_id)
+                .where(Reservation.consumer_user_id == consumer_user_id)
+                .order_by(Reservation.booked_at.desc())
+            ).all()
+        )
+
+    def get_consumer_reservation_row(
+        self,
+        consumer_user_id: str,
+        reservation_id: str,
+    ) -> tuple[Reservation, Guest, Room, RoomType, RoomScheduleBlock, Building] | None:
+        row = self.db.execute(
+            select(Reservation, Guest, Room, RoomType, RoomScheduleBlock, Building)
+            .join(Guest, Guest.id == Reservation.guest_id)
+            .join(Room, Room.id == Reservation.room_id)
+            .join(RoomType, RoomType.id == Room.room_type_id)
+            .join(Building, Building.id == RoomType.building_id)
+            .join(RoomScheduleBlock, RoomScheduleBlock.id == Reservation.room_schedule_block_id)
+            .where(
+                Reservation.consumer_user_id == consumer_user_id,
+                Reservation.id == reservation_id,
+            )
+        ).one_or_none()
+        if row is None:
+            return None
+        return row[0], row[1], row[2], row[3], row[4], row[5]
 
     def find_revenue(
         self,

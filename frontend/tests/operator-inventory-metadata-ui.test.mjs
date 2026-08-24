@@ -32,6 +32,10 @@ test("room detail drawer renders retained backend block metadata and reservation
   assert.match(drawer, /calendarItem\.blockType/);
   assert.match(drawer, /calendarItem\.expiresAt/);
   assert.match(drawer, /blockItems/);
+  assert.match(drawer, /\$roomOperationsAdapter\.createBlock/);
+  assert.match(drawer, /\$roomOperationsAdapter\.cancelBlock/);
+  assert.match(drawer, /수동 판매 제한/);
+  assert.match(drawer, /블록 해제/);
   assert.match(
     drawer,
     /operatorRoutes\.reservation\(workspaceSlug, block\.reservationId\)/,

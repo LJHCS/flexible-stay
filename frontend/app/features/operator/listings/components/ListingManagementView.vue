@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import type { OperatorListingAdapter } from "~/adapters/operator/listing-adapter";
 import { useOperatorWorkspaceRoute } from "../../composables/useOperatorWorkspaceRoute";
-import { mockOperatorListings } from "../mocks/listings.mock";
-import type { ListingReviewStatus } from "../types";
+import type { ListingReviewStatus, OperatorListing } from "../types";
 import { operatorRoutes } from "~/routes/operator-routes";
 
 const { workspaceSlug } = useOperatorWorkspaceRoute();
+const { $listingAdapter } = useNuxtApp() as unknown as {
+  $listingAdapter?: OperatorListingAdapter;
+};
 
 const statusMeta: Record<
   ListingReviewStatus,
@@ -17,12 +20,43 @@ const statusMeta: Record<
   CHANGES_REQUESTED: { label: "보완 필요", tone: "warning" },
 };
 
+const listings = ref<OperatorListing[]>([]);
+const isLoading = ref(true);
+const loadError = ref("");
+let loadSequence = 0;
+
+const loadListings = async () => {
+  const sequence = ++loadSequence;
+  isLoading.value = true;
+  loadError.value = "";
+  try {
+    if (!$listingAdapter) throw new Error("공개 관리 API 연결이 초기화되지 않았습니다.");
+    const loaded = await $listingAdapter.listListings(workspaceSlug.value);
+    if (sequence !== loadSequence) return;
+    listings.value = [...loaded];
+  } catch (error) {
+    if (sequence !== loadSequence) return;
+    listings.value = [];
+    loadError.value =
+      error instanceof Error
+        ? error.message
+        : "숙소 등록 상태를 불러오지 못했습니다.";
+  } finally {
+    if (sequence === loadSequence) isLoading.value = false;
+  }
+};
+
 const approvedCount = computed(
-  () => mockOperatorListings.filter(({ status }) => status === "APPROVED").length,
+  () => listings.value.filter(({ status }) => status === "APPROVED").length,
 );
 const reviewingCount = computed(
-  () => mockOperatorListings.filter(({ status }) => status === "IN_REVIEW").length,
+  () => listings.value.filter(({ status }) => status === "IN_REVIEW").length,
 );
+
+onMounted(() => void loadListings());
+watch(workspaceSlug, () => {
+  if (import.meta.client) void loadListings();
+});
 </script>
 
 <template>
@@ -41,7 +75,7 @@ const reviewingCount = computed(
     <section class="summary-grid" aria-label="숙소 등록 현황">
       <article>
         <span>전체 등록 항목</span>
-        <strong>{{ mockOperatorListings.length }}</strong>
+        <strong>{{ listings.length }}</strong>
       </article>
       <article>
         <span>승인 완료</span>
@@ -61,8 +95,15 @@ const reviewingCount = computed(
         </div>
       </div>
 
+      <div v-if="isLoading" class="listing-state" aria-live="polite">
+        숙소 등록 상태를 불러오고 있습니다.
+      </div>
+      <div v-else-if="loadError" class="listing-state error" role="alert">
+        <span>{{ loadError }}</span>
+        <button type="button" @click="loadListings">다시 시도</button>
+      </div>
       <div class="table-scroll">
-        <table>
+        <table v-if="!isLoading && !loadError">
           <thead>
             <tr>
               <th>객실 타입</th>
@@ -73,7 +114,7 @@ const reviewingCount = computed(
             </tr>
           </thead>
           <tbody>
-            <tr v-for="listing in mockOperatorListings" :key="listing.id">
+            <tr v-for="listing in listings" :key="listing.id">
               <td>
                 <strong>{{ listing.roomTypeName }}</strong>
                 <span>{{ listing.buildingName }}</span>
@@ -93,12 +134,15 @@ const reviewingCount = computed(
               <td>{{ listing.updatedAt }}</td>
               <td>
                 <NuxtLink
-                  :to="operatorRoutes.roomType(workspaceSlug, listing.id)"
+                  :to="{ path: operatorRoutes.roomType(workspaceSlug, listing.roomTypeId ?? listing.id), query: listing.buildingId ? { buildingId: listing.buildingId } : {} }"
                   class="table-link"
                 >
                   정보 편집
                 </NuxtLink>
               </td>
+            </tr>
+            <tr v-if="listings.length === 0">
+              <td colspan="5" class="empty-row">등록된 객실 타입이 없습니다.</td>
             </tr>
           </tbody>
         </table>
@@ -121,6 +165,9 @@ h1 { margin: 0; font-size: clamp(28px, 3.4vw, 40px); letter-spacing: -.05em; }
 .listing-table { overflow: hidden; border: 1px solid #dde5e2; border-radius: 16px; background: #fff; }
 .section-head { padding: 20px 22px; border-bottom: 1px solid #e8eeec; }
 .section-head h2 { margin: 0; font-size: 17px; }
+.listing-state { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 22px; color: #71807b; font-size: 12px; }
+.listing-state.error { color: #9b463a; background: #fff8f6; }
+.listing-state button { min-height: 34px; padding: 0 12px; border: 1px solid #d7e0dd; border-radius: 9px; background: #fff; color: #176b5b; cursor: pointer; font: inherit; font-size: 11px; font-weight: 800; }
 .table-scroll { overflow-x: auto; }
 table { width: 100%; min-width: 740px; border-collapse: collapse; }
 th, td { padding: 15px 18px; border-bottom: 1px solid #edf1ef; text-align: left; font-size: 11px; }
@@ -138,6 +185,7 @@ td > small { display: block; margin-top: 5px; color: #7c8985; }
 .status.warning { background: #fff1df; color: #995c27; }
 .status.ready { background: #f1edff; color: #604aa0; }
 .table-link { color: #176b5b; font-weight: 800; text-decoration: none; }
+.empty-row { color: #71807b; text-align: center; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
 @media (max-width: 700px) { .page-head { align-items: flex-start; } .summary-grid { grid-template-columns: 1fr; } }
 </style>

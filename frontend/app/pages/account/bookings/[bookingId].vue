@@ -2,9 +2,10 @@
 import UiBadge from "~/components/ui/UiBadge.vue";
 import UiEmptyState from "~/components/ui/UiEmptyState.vue";
 import UiErrorState from "~/components/ui/UiErrorState.vue";
+import type { ConsumerAccountAdapter } from "~/adapters/consumer/account-adapter";
 import AccountNavigation from "~/features/consumer/account/components/AccountNavigation.vue";
 import { consumerBookingStatusMeta } from "~/features/consumer/account/constants";
-import { consumerBookingsMock } from "~/features/consumer/account/mocks/account.mock";
+import type { ConsumerBooking } from "~/features/consumer/account/types";
 import { consumerRoutes } from "~/routes/consumer-routes";
 import { formatKrw } from "~/utils/format-currency";
 import { formatKoreanDate } from "~/utils/format-date";
@@ -15,12 +16,60 @@ useHead({ title: "예약 상세 | Flexible Stay" });
 const route = useRoute();
 const config = useRuntimeConfig();
 const isMockMode = String(config.public.dataMode ?? "mock") !== "api";
+const { $consumerAccountAdapter } = useNuxtApp() as unknown as {
+  $consumerAccountAdapter: ConsumerAccountAdapter;
+};
 const bookingId = computed(() => String(route.params.bookingId));
-const booking = computed(() =>
-  isMockMode
-    ? consumerBookingsMock.find((item) => item.id === bookingId.value)
-    : undefined,
+const booking = ref<ConsumerBooking | null>(null);
+const isLoading = ref(true);
+const loadError = ref("");
+const cancelReason = ref("사용자 요청으로 취소");
+const cancelError = ref("");
+const isCancelling = ref(false);
+const canCancel = computed(() =>
+  booking.value
+    ? ["requested", "confirmed"].includes(booking.value.status)
+    : false,
 );
+
+const loadBooking = async () => {
+  isLoading.value = true;
+  loadError.value = "";
+  cancelError.value = "";
+  try {
+    booking.value = await $consumerAccountAdapter.getBooking(bookingId.value);
+  } catch (error) {
+    loadError.value =
+      error instanceof Error
+        ? error.message
+        : "예약 상세를 불러오지 못했습니다.";
+    booking.value = null;
+  } finally {
+    isLoading.value = false;
+  }
+};
+
+const cancelBooking = async () => {
+  if (!booking.value || !canCancel.value) return;
+  isCancelling.value = true;
+  cancelError.value = "";
+  try {
+    booking.value = await $consumerAccountAdapter.cancelBooking(
+      booking.value.id,
+      cancelReason.value.trim() || "사용자 요청으로 취소",
+    );
+  } catch (error) {
+    cancelError.value =
+      error instanceof Error ? error.message : "예약을 취소하지 못했습니다.";
+  } finally {
+    isCancelling.value = false;
+  }
+};
+
+onMounted(loadBooking);
+watch(bookingId, () => {
+  void loadBooking();
+});
 </script>
 
 <template>
@@ -28,17 +77,18 @@ const booking = computed(() =>
     <AccountNavigation />
     <main class="booking-detail">
       <NuxtLink :to="consumerRoutes.bookings" class="back-link">← 내 예약으로 돌아가기</NuxtLink>
+      <UiErrorState
+        v-if="loadError"
+        title="예약 상세를 불러오지 못했습니다."
+        :description="loadError"
+        retryable
+        @retry="loadBooking"
+      />
       <UiEmptyState
-        v-if="!isMockMode"
-        title="예약 상세 조회를 아직 지원하지 않아요."
-        description="현재 백엔드에는 소비자 계정용 예약 상세 조회 endpoint가 없습니다. 이 주소와 일치하는 Mock 예약을 대신 표시하지 않습니다."
-      >
-        <template #action>
-          <NuxtLink :to="consumerRoutes.bookings" class="error-link">
-            내 예약 안내 보기
-          </NuxtLink>
-        </template>
-      </UiEmptyState>
+        v-else-if="isLoading"
+        title="예약 상세를 불러오는 중입니다."
+        description="계정에 연결된 예약 정보를 확인하고 있습니다."
+      />
       <template v-else-if="booking">
         <header>
           <div>
@@ -47,7 +97,8 @@ const booking = computed(() =>
             <span>예약번호 {{ booking.publicToken }}</span>
           </div>
           <div class="booking-badges">
-            <UiBadge tone="warning" size="small">Mock 예약</UiBadge>
+            <UiBadge v-if="isMockMode" tone="warning" size="small">Mock 예약</UiBadge>
+            <UiBadge v-else tone="info" size="small">예약 API 연결</UiBadge>
             <UiBadge :tone="consumerBookingStatusMeta[booking.status].tone">{{ consumerBookingStatusMeta[booking.status].label }}</UiBadge>
           </div>
         </header>
@@ -63,10 +114,23 @@ const booking = computed(() =>
             <div><dt>총 이용 금액</dt><dd>{{ formatKrw(booking.totalPrice) }}</dd></div>
           </dl>
         </section>
-        <section class="demo-notice">
-          <strong>Mock 시연 예약</strong>
-          <p>이 예약은 Mock 모드에서만 보이는 데모 데이터입니다. 예약 변경·취소 API 요청은 전송되지 않습니다.</p>
-          <button type="button" disabled>예약 취소 요청</button>
+        <section class="action-panel">
+          <strong>{{ canCancel ? "예약 취소" : "예약 상태" }}</strong>
+          <p v-if="canCancel">취소 사유를 남기면 예약 상태가 취소로 변경됩니다.</p>
+          <p v-else-if="booking.cancelledAt">
+            취소 사유: {{ booking.cancellationReason || "사유 없음" }}
+          </p>
+          <p v-else>현재 상태에서는 소비자 화면에서 취소할 수 없습니다.</p>
+          <form v-if="canCancel" class="cancel-form" @submit.prevent="cancelBooking">
+            <label>
+              <span>취소 사유</span>
+              <textarea v-model="cancelReason" rows="3" />
+            </label>
+            <p v-if="cancelError" class="form-error">{{ cancelError }}</p>
+            <button type="submit" :disabled="isCancelling">
+              {{ isCancelling ? "취소 처리 중" : "예약 취소" }}
+            </button>
+          </form>
         </section>
       </template>
       <UiErrorState v-else title="예약을 찾을 수 없습니다." description="예약 주소를 다시 확인하거나 내 예약 목록으로 돌아가 주세요.">
@@ -85,12 +149,19 @@ header h1 { margin: 0; color: var(--ink); font-size: clamp(28px, 4vw, 40px); let
 header span { display: block; margin-top: 7px; color: var(--muted); font-size: 12px; }
 .booking-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
 .hero { width: 100%; height: min(360px, 45vw); min-height: 230px; border-radius: var(--radius-lg); object-fit: cover; }
-.details, .demo-notice { padding: 24px; border: 1px solid var(--border-soft); border-radius: var(--radius-md); background: var(--canvas); }
+.details, .action-panel { padding: 24px; border: 1px solid var(--border-soft); border-radius: var(--radius-md); background: var(--canvas); }
 .details h2 { margin: 0 0 18px; color: var(--ink); font-size: 19px; }
 dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 30px; margin: 0; }
 dl div { display: flex; justify-content: space-between; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--border-soft); }
 dt { color: var(--muted); font-size: 12px; } dd { margin: 0; color: var(--body); font-size: 13px; font-weight: 700; text-align: right; }
-.demo-notice strong { color: var(--ink); }.demo-notice p { margin: 6px 0 15px; color: var(--muted); font-size: 12px; line-height: 1.6; }.demo-notice button { padding: 9px 12px; border: 0; border-radius: var(--radius-sm); color: var(--muted); background: var(--surface); }
+.action-panel strong { color: var(--ink); }
+.action-panel > p { margin: 6px 0 15px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.cancel-form { display: grid; max-width: 520px; gap: 10px; }
+.cancel-form label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 700; }
+.cancel-form textarea { width: 100%; resize: vertical; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px; color: var(--body); background: var(--surface); font: inherit; font-size: 13px; }
+.cancel-form button { width: fit-content; padding: 9px 12px; border: 0; border-radius: var(--radius-sm); color: #fff; background: var(--danger); cursor: pointer; font: inherit; font-size: 12px; font-weight: 750; }
+.cancel-form button:disabled { cursor: wait; opacity: .62; }
+.form-error { margin: 0; color: var(--danger); font-size: 12px; }
 .error-link { display: inline-flex; margin-top: 8px; padding: 9px 13px; border-radius: var(--radius-sm); color: #fff; background: var(--brand); font-size: 12px; font-weight: 750; }
 @media (max-width: 760px) { .account-page { grid-template-columns: 1fr; } dl { grid-template-columns: 1fr; } }
 </style>

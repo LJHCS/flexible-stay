@@ -51,16 +51,23 @@ test("the rate-plan builder rejects overlapping active periods", () => {
   assert.match(builder, /기존 요금제는 읽기 전용/);
 });
 
-test("rate inventory is workspace-scoped and keeps unsupported mutations read-only", () => {
+test("rate inventory is workspace-scoped and saves calendar overrides", () => {
   const routes = source("app/routes/operator-routes.ts");
   const sidebar = source("app/components/operator/OperatorSidebar.vue");
   const view = source(
     "app/features/operator/rate-inventory/components/RateInventoryView.vue",
   );
+  const contract = source("app/adapters/operator/rate-inventory-adapter.ts");
+  const api = source("app/adapters/operator/api-rate-inventory-adapter.ts");
+  const mock = source("app/adapters/operator/mock-rate-inventory-adapter.ts");
 
   assert.match(routes, /rateInventory:[\s\S]*\/rate-inventory/);
   assert.match(sidebar, /operatorRoutes\.rateInventory/);
-  assert.match(view, /Calendar override[\s\S]*수동 판매중지 Block/);
-  assert.match(view, /기존 플랜[\s\S]*읽기 전용/);
+  assert.match(view, /\$rateInventoryAdapter\.upsertRateCalendarDay\(/);
+  assert.match(view, /날짜 예외 저장/);
+  assert.match(contract, /upsertRateCalendarDay\(/);
+  assert.match(api, /\/rate-plans\/\$\{encodeURIComponent\(input\.ratePlanId\)\}\/calendar-days/);
+  assert.match(mock, /calendarDayOverrides/);
+  assert.match(view, /RatePlan 조회와 신규 생성은 객실 타입에서 진행합니다/);
   assert.match(view, /RatePlan 조회·추가/);
 });

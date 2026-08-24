@@ -1,8 +1,9 @@
 from datetime import datetime
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
+from app.db.base import utcnow
 from app.db.models import (
     Building,
     Guest,
@@ -11,6 +12,9 @@ from app.db.models import (
     RoomScheduleBlock,
     RoomType,
 )
+
+
+ACTIVE_BLOCK_STATUSES = ("ACTIVE", "HELD", "CONFIRMED")
 
 
 class RoomOperationsRepository:
@@ -112,3 +116,82 @@ class RoomOperationsRepository:
             (row[0], row[1], row[2])
             for row in self.db.execute(statement).all()
         ]
+
+    def get_room_row(
+        self,
+        organization_id: str,
+        room_id: str,
+    ) -> tuple[Room, RoomType, Building] | None:
+        row = self.db.execute(
+            select(Room, RoomType, Building)
+            .join(Building, Building.id == Room.building_id)
+            .join(
+                RoomType,
+                and_(
+                    RoomType.id == Room.room_type_id,
+                    RoomType.building_id == Building.id,
+                ),
+            )
+            .where(
+                Building.organization_id == organization_id,
+                Room.id == room_id,
+            )
+        ).one_or_none()
+        if row is None:
+            return None
+        return row[0], row[1], row[2]
+
+    def get_block_row(
+        self,
+        organization_id: str,
+        block_id: str,
+    ) -> tuple[RoomScheduleBlock, Reservation | None] | None:
+        row = self.db.execute(
+            select(RoomScheduleBlock, Reservation)
+            .outerjoin(
+                Reservation,
+                and_(
+                    Reservation.room_schedule_block_id == RoomScheduleBlock.id,
+                    Reservation.organization_id == organization_id,
+                ),
+            )
+            .where(
+                RoomScheduleBlock.id == block_id,
+                RoomScheduleBlock.organization_id == organization_id,
+            )
+        ).one_or_none()
+        if row is None:
+            return None
+        return row[0], row[1]
+
+    def has_overlapping_active_block(
+        self,
+        organization_id: str,
+        room_id: str,
+        start_at: datetime,
+        end_at: datetime,
+        exclude_block_id: str | None = None,
+    ) -> bool:
+        statement = select(RoomScheduleBlock.id).where(
+            RoomScheduleBlock.organization_id == organization_id,
+            RoomScheduleBlock.room_id == room_id,
+            RoomScheduleBlock.start_at < end_at,
+            RoomScheduleBlock.end_at > start_at,
+            RoomScheduleBlock.status.in_(ACTIVE_BLOCK_STATUSES),
+            or_(
+                RoomScheduleBlock.expires_at.is_(None),
+                RoomScheduleBlock.expires_at > utcnow(),
+            ),
+        )
+        if exclude_block_id:
+            statement = statement.where(RoomScheduleBlock.id != exclude_block_id)
+        return self.db.scalar(statement.limit(1)) is not None
+
+    def add(self, entity: object) -> None:
+        self.db.add(entity)
+
+    def commit(self) -> None:
+        self.db.commit()
+
+    def refresh(self, entity: object) -> None:
+        self.db.refresh(entity)

@@ -7,23 +7,29 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const source = (path) => readFileSync(join(root, path), "utf8");
 
-test("API account pages never fall back to Mock reservations", () => {
+test("account pages load reservations through the account adapter", () => {
   const account = source("app/pages/account/index.vue");
   const bookings = source("app/pages/account/bookings/index.vue");
   const detail = source("app/pages/account/bookings/[bookingId].vue");
+  const plugin = source("app/plugins/02.data-adapters.client.ts");
+  const adapter = source("app/adapters/consumer/api-account-adapter.ts");
 
   for (const page of [account, bookings, detail]) {
     assert.match(page, /config\.public\.dataMode/);
     assert.match(page, /isMockMode/);
-    assert.match(page, /Mock/);
+    assert.match(page, /\$consumerAccountAdapter/);
+    assert.doesNotMatch(page, /consumerBookingsMock/);
+    assert.doesNotMatch(page, /예약 조회 API 미지원/);
   }
 
-  assert.match(account, /isMockMode \? consumerBookingsMock : \[\]/);
-  assert.match(bookings, /!isMockMode[\s\S]*?\? \[\]/);
-  assert.match(detail, /isMockMode[\s\S]*?consumerBookingsMock\.find/);
-  assert.match(account, /소비자 계정용 예약 목록 조회 API가 없습니다/);
-  assert.match(bookings, /API 모드에서는 데모 예약을 대신 표시하지 않습니다/);
-  assert.match(detail, /Mock 예약을 대신 표시하지 않습니다/);
+  assert.match(plugin, /consumerAccountAdapter:/);
+  assert.match(plugin, /new ApiConsumerAccountAdapter\(apiBaseUrl, authTokenProvider\)/);
+  assert.match(adapter, /"\/consumer\/bookings"/);
+  assert.match(adapter, /\/consumer\/bookings\/\$\{encodeURIComponent\(bookingId\)\}/);
+  assert.match(adapter, /\/consumer\/bookings\/\$\{encodeURIComponent\(bookingId\)\}\/cancel/);
+  assert.match(adapter, /Authorization:\s*`Bearer \$\{accessToken\}`/);
+  assert.match(detail, /\$consumerAccountAdapter\.cancelBooking\(/);
+  assert.match(bookings, /value: "requested"/);
 });
 
 test("consumer profile only shows identity fields and has no fake persistence", () => {

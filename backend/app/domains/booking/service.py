@@ -26,6 +26,7 @@ from app.domains.booking.schemas import (
     AvailabilityItem,
     AvailabilityResponse,
     AvailabilityRoom,
+    ConsumerReservationRead,
     MoneyBreakdown,
     ReservationRequestCreate,
     ReservationRequestRead,
@@ -35,6 +36,9 @@ REQUEST_STATUS = "REQUESTED"
 CONFIRMED_STATUS = "CONFIRMED"
 REJECTED_STATUS = "REJECTED"
 EXPIRED_STATUS = "EXPIRED"
+CANCELLED_STATUS = "CANCELLED"
+CHECKED_IN_STATUS = "CHECKED_IN"
+CHECKED_OUT_STATUS = "CHECKED_OUT"
 HOLD_BLOCK_TYPE = "RESERVATION_HOLD"
 CONFIRMED_BLOCK_TYPE = "RESERVATION_CONFIRMED"
 SCHEDULE_CONFLICT_EXCEPTION = "SCHEDULE_CONFLICT"
@@ -313,7 +317,11 @@ class ReservationService:
         self.pricing_service = pricing_service
         self.availability_service = availability_service
 
-    def create_request(self, payload: ReservationRequestCreate) -> Reservation:
+    def create_request(
+        self,
+        payload: ReservationRequestCreate,
+        consumer_user_id: str | None = None,
+    ) -> Reservation:
         if payload.idempotency_key:
             existing = self.repository.find_reservation_by_idempotency_key(
                 payload.organization_id,
@@ -327,6 +335,14 @@ class ReservationService:
             payload.organization_id,
             payload.room_type_id,
         )
+        if not self.repository.room_type_is_publicly_approved(
+            payload.organization_id,
+            payload.room_type_id,
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Room type is not publicly bookable",
+            )
         if room_type.capacity < payload.guests:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -392,6 +408,7 @@ class ReservationService:
 
         reservation = Reservation(
             organization_id=payload.organization_id,
+            consumer_user_id=consumer_user_id,
             room_id=room.id,
             guest_id=guest.id,
             rate_plan_id=rate_plan.id,
@@ -399,6 +416,7 @@ class ReservationService:
             source=payload.source,
             external_reservation_id=payload.external_reservation_id,
             idempotency_key=payload.idempotency_key,
+            guest_count=payload.guests,
             status=REQUEST_STATUS,
             rent_amount=quote.rent_amount,
             discount_amount=quote.discount_amount,
@@ -463,6 +481,64 @@ class ReservationService:
                 )
             )
         return items
+
+    def list_consumer_reservations(
+        self,
+        consumer_user_id: str,
+    ) -> list[ConsumerReservationRead]:
+        return [
+            self._consumer_reservation_read(row)
+            for row in self.repository.list_consumer_reservation_rows(consumer_user_id)
+        ]
+
+    def get_consumer_reservation(
+        self,
+        consumer_user_id: str,
+        reservation_id: str,
+    ) -> ConsumerReservationRead:
+        row = self.repository.get_consumer_reservation_row(
+            consumer_user_id,
+            reservation_id,
+        )
+        if row is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reservation not found")
+        return self._consumer_reservation_read(row)
+
+    def cancel_consumer_reservation(
+        self,
+        consumer_user_id: str,
+        reservation_id: str,
+        reason: str,
+    ) -> ConsumerReservationRead:
+        row = self.repository.get_consumer_reservation_row(
+            consumer_user_id,
+            reservation_id,
+        )
+        if row is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reservation not found")
+        reservation, _guest, _room, _room_type, block, _building = row
+        if reservation.status not in {REQUEST_STATUS, CONFIRMED_STATUS}:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Reservation status is {reservation.status}",
+            )
+        reservation.status = "CANCELLED"
+        reservation.cancelled_at = utcnow()
+        reservation.cancellation_reason = reason
+        block.status = "CANCELLED"
+        block.reason = reason
+        self.repository.add(
+            self._activity_log(
+                organization_id=reservation.organization_id,
+                actor_user_id=consumer_user_id,
+                reservation_id=reservation.id,
+                action="CONSUMER_CANCELLED",
+                after_data={"status": "CANCELLED", "block_status": "CANCELLED"},
+                reason=reason,
+            )
+        )
+        self.repository.commit()
+        return self.get_consumer_reservation(consumer_user_id, reservation_id)
 
     def approve(
         self,
@@ -639,6 +715,107 @@ class ReservationService:
         self.repository.refresh(reservation)
         return reservation
 
+    def cancel_by_operator(
+        self,
+        organization_id: str,
+        reservation_id: str,
+        actor_user_id: str | None,
+        reason: str | None,
+    ) -> Reservation:
+        reservation = self._get_reservation(organization_id, reservation_id)
+        if reservation.status not in {REQUEST_STATUS, CONFIRMED_STATUS}:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Reservation status is {reservation.status}",
+            )
+        cancellation_reason = reason or "Cancelled by operator"
+        reservation.status = CANCELLED_STATUS
+        reservation.cancelled_at = utcnow()
+        reservation.cancellation_reason = cancellation_reason
+        if reservation.schedule_block:
+            reservation.schedule_block.status = CANCELLED_STATUS
+            reservation.schedule_block.reason = cancellation_reason
+
+        self.repository.add(
+            self._activity_log(
+                organization_id=organization_id,
+                actor_user_id=actor_user_id,
+                reservation_id=reservation.id,
+                action="CANCELLED",
+                after_data={"status": CANCELLED_STATUS, "block_status": CANCELLED_STATUS},
+                reason=cancellation_reason,
+            )
+        )
+        self.repository.commit()
+        self.repository.refresh(reservation)
+        return reservation
+
+    def check_in(
+        self,
+        organization_id: str,
+        reservation_id: str,
+        actor_user_id: str | None,
+        reason: str | None = None,
+    ) -> Reservation:
+        reservation = self._get_reservation(organization_id, reservation_id)
+        if reservation.status != CONFIRMED_STATUS:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Reservation status is {reservation.status}",
+            )
+        reservation.status = CHECKED_IN_STATUS
+        reservation.checked_in_at = utcnow()
+        if reservation.schedule_block:
+            reservation.schedule_block.status = "ACTIVE"
+            reservation.schedule_block.expires_at = None
+        self.repository.add(
+            self._activity_log(
+                organization_id=organization_id,
+                actor_user_id=actor_user_id,
+                reservation_id=reservation.id,
+                action="CHECKED_IN",
+                before_data={"status": CONFIRMED_STATUS},
+                after_data={"status": CHECKED_IN_STATUS},
+                reason=reason,
+            )
+        )
+        self.repository.commit()
+        self.repository.refresh(reservation)
+        return reservation
+
+    def check_out(
+        self,
+        organization_id: str,
+        reservation_id: str,
+        actor_user_id: str | None,
+        reason: str | None = None,
+    ) -> Reservation:
+        reservation = self._get_reservation(organization_id, reservation_id)
+        if reservation.status != CHECKED_IN_STATUS:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Reservation status is {reservation.status}",
+            )
+        reservation.status = CHECKED_OUT_STATUS
+        reservation.checked_out_at = utcnow()
+        if reservation.schedule_block:
+            reservation.schedule_block.status = "COMPLETED"
+            reservation.schedule_block.reason = reason or reservation.schedule_block.reason
+        self.repository.add(
+            self._activity_log(
+                organization_id=organization_id,
+                actor_user_id=actor_user_id,
+                reservation_id=reservation.id,
+                action="CHECKED_OUT",
+                before_data={"status": CHECKED_IN_STATUS},
+                after_data={"status": CHECKED_OUT_STATUS, "block_status": "COMPLETED"},
+                reason=reason,
+            )
+        )
+        self.repository.commit()
+        self.repository.refresh(reservation)
+        return reservation
+
     def expire_stale_holds(self, organization_id: str | None = None) -> int:
         now = utcnow()
         expired_count = 0
@@ -729,6 +906,7 @@ class ReservationService:
         return {
             "id": reservation.id,
             "organization_id": reservation.organization_id,
+            "consumer_user_id": reservation.consumer_user_id,
             "room_id": reservation.room_id,
             "guest_id": reservation.guest_id,
             "rate_plan_id": reservation.rate_plan_id,
@@ -736,6 +914,7 @@ class ReservationService:
             "source": reservation.source,
             "external_reservation_id": reservation.external_reservation_id,
             "idempotency_key": reservation.idempotency_key,
+            "guest_count": reservation.guest_count,
             "checked_in_at": reservation.checked_in_at,
             "checked_out_at": reservation.checked_out_at,
             "status": reservation.status,
@@ -754,6 +933,35 @@ class ReservationService:
             "cancelled_at": reservation.cancelled_at,
             "cancellation_reason": reservation.cancellation_reason,
         }
+
+    def _consumer_reservation_read(
+        self,
+        row: tuple[Reservation, Guest, Room, RoomType, RoomScheduleBlock, Building],
+    ) -> ConsumerReservationRead:
+        reservation, _guest, _room, room_type, block, building = row
+        period = StayPeriod.from_block(block, building.timezone)
+        image = building.overview_image
+        return ConsumerReservationRead(
+            id=reservation.id,
+            public_token=reservation.id,
+            building_id=building.id,
+            building_name=building.name,
+            room_type_id=room_type.id,
+            room_type_name=room_type.name,
+            district=building.neighborhood or building.address,
+            check_in_date=period.check_in_date,
+            check_out_date=period.check_out_date,
+            guests=reservation.guest_count,
+            total_charge_amount=reservation.total_charge_amount,
+            accommodation_total_amount=reservation.accommodation_total_amount,
+            deposit_amount=reservation.deposit_amount,
+            currency=reservation.currency,
+            status=reservation.status,
+            image=image,
+            booked_at=reservation.booked_at,
+            cancelled_at=reservation.cancelled_at,
+            cancellation_reason=reservation.cancellation_reason,
+        )
 
 
 def get_timezone(timezone_name: str) -> ZoneInfo:

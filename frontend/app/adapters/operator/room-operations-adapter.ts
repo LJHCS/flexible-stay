@@ -17,11 +17,43 @@ export type RoomOperationsSnapshot = {
   calendarItems: readonly RoomCalendarItem[];
 };
 
+export type CreateRoomScheduleBlockInput = {
+  roomId: string;
+  startDate: string;
+  endDate: string;
+  blockType: "OWNER_BLOCK" | "MAINTENANCE";
+  reason?: string | null;
+};
+
+export type CancelRoomScheduleBlockInput = {
+  blockId: string;
+  reason?: string | null;
+};
+
+export type RoomScheduleBlockMutationResult = {
+  id: string;
+  blockType: string;
+  status: string;
+  startAt: string;
+  endAt: string;
+  expiresAt: string | null;
+  reason: string | null;
+  reservationId: string | null;
+};
+
 export interface OperatorRoomOperationsAdapter {
   getOperations(
     workspaceSlug: string,
     options: GetRoomOperationsOptions,
   ): Promise<RoomOperationsSnapshot>;
+  createBlock(
+    workspaceSlug: string,
+    input: CreateRoomScheduleBlockInput,
+  ): Promise<RoomScheduleBlockMutationResult>;
+  cancelBlock(
+    workspaceSlug: string,
+    input: CancelRoomScheduleBlockInput,
+  ): Promise<RoomScheduleBlockMutationResult>;
 }
 
 export const roomOperationsStatusOptions: readonly RoomStatusOption[] = [

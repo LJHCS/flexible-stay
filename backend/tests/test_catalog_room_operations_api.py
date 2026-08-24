@@ -15,6 +15,7 @@ from app.db.base import Base
 from app.db.models import (
     Building,
     Guest,
+    RateCalendarDay,
     RatePlan,
     Reservation,
     Room,
@@ -253,6 +254,71 @@ def test_catalog_get_patch_rate_plans_and_read_vs_management_rbac() -> None:
     assert client.patch(room_path, json={"status": "BLOCKED"}).status_code == 403
 
 
+def test_rate_calendar_day_upsert_is_tenant_scoped_and_requires_management() -> None:
+    organization_id = str(uuid4())
+    other_organization_id = str(uuid4())
+    with TestingSessionLocal.begin() as db:
+        _building, _room_type, rate_plan, _rooms = add_property(
+            db,
+            organization_id,
+            name="Rate House",
+        )
+        _other_building, _other_type, other_rate, _other_rooms = add_property(
+            db,
+            other_organization_id,
+            name="Other Rate House",
+        )
+        rate_plan_id = rate_plan.id
+        other_rate_plan_id = other_rate.id
+
+    path = (
+        f"/api/v1/admin/organizations/{organization_id}/rate-plans/"
+        f"{rate_plan_id}/calendar-days/2026-09-01"
+    )
+    response = client.put(
+        path,
+        json={
+            "daily_rent_override": "125000",
+            "name": "High season",
+            "status": "ACTIVE",
+        },
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["rate_plan_id"] == rate_plan_id
+    assert body["date"] == "2026-09-01"
+    assert body["daily_rent_override"] == "125000.00"
+
+    second_response = client.put(
+        path,
+        json={
+            "daily_rent_override": "99000",
+            "name": "Adjusted",
+            "status": "ACTIVE",
+        },
+    )
+    assert second_response.status_code == 200
+    assert second_response.json()["id"] == body["id"]
+    assert second_response.json()["daily_rent_override"] == "99000.00"
+
+    with TestingSessionLocal() as db:
+        rows = list(db.scalars(select(RateCalendarDay)))
+        assert len(rows) == 1
+        assert str(rows[0].daily_rent_override) == "99000.00"
+
+    assert client.put(
+        f"/api/v1/admin/organizations/{organization_id}/rate-plans/"
+        f"{other_rate_plan_id}/calendar-days/2026-09-01",
+        json={"daily_rent_override": "110000"},
+    ).status_code == 404
+
+    workspace_access_state["role"] = "VIEWER"
+    assert client.put(
+        path,
+        json={"daily_rent_override": "88000"},
+    ).status_code == 403
+
+
 def test_catalog_enforces_tenant_and_room_type_building_invariants() -> None:
     organization_id = str(uuid4())
     other_organization_id = str(uuid4())
@@ -474,6 +540,88 @@ def test_room_operations_is_tenant_scoped_uses_strict_overlap_and_keeps_empty_ro
     empty_room = next(item for item in body["rooms"] if item["id"] == empty_room_id)
     assert empty_room["reservations"] == []
     assert empty_room["blocks"] == []
+
+
+def test_room_operations_can_create_and_cancel_manual_blocks() -> None:
+    organization_id = str(uuid4())
+    with TestingSessionLocal.begin() as db:
+        building, _room_type, _rate_plan, rooms = add_property(
+            db,
+            organization_id,
+            name="Block House",
+            timezone_name="Asia/Seoul",
+        )
+        room_id = rooms[0].id
+        building_id = building.id
+
+    create_response = client.post(
+        f"/api/v1/admin/organizations/{organization_id}/room-operations/blocks",
+        json={
+            "room_id": room_id,
+            "start_date": "2026-08-08",
+            "end_date": "2026-08-10",
+            "block_type": "OWNER_BLOCK",
+            "reason": "Owner use",
+        },
+    )
+    assert create_response.status_code == 201
+    block = create_response.json()
+    assert block["block_type"] == "OWNER_BLOCK"
+    assert block["status"] == "ACTIVE"
+    assert block["reservation_id"] is None
+
+    overlap_response = client.post(
+        f"/api/v1/admin/organizations/{organization_id}/room-operations/blocks",
+        json={
+            "room_id": room_id,
+            "start_date": "2026-08-09",
+            "end_date": "2026-08-11",
+            "block_type": "OWNER_BLOCK",
+        },
+    )
+    assert overlap_response.status_code == 409
+
+    list_response = client.get(
+        f"/api/v1/admin/organizations/{organization_id}/room-operations",
+        params={
+            "building_id": building_id,
+            "from_date": "2026-08-08",
+            "to_date": "2026-08-11",
+        },
+    )
+    assert list_response.status_code == 200
+    room_body = list_response.json()["rooms"][0]
+    assert [item["id"] for item in room_body["blocks"]] == [block["id"]]
+
+    cancel_response = client.post(
+        f"/api/v1/admin/organizations/{organization_id}/room-operations/blocks/{block['id']}/cancel",
+        json={"reason": "Inventory reopened"},
+    )
+    assert cancel_response.status_code == 200
+    assert cancel_response.json()["status"] == "CANCELLED"
+    assert cancel_response.json()["reason"] == "Inventory reopened"
+
+    replacement_response = client.post(
+        f"/api/v1/admin/organizations/{organization_id}/room-operations/blocks",
+        json={
+            "room_id": room_id,
+            "start_date": "2026-08-09",
+            "end_date": "2026-08-11",
+            "block_type": "MAINTENANCE",
+            "reason": "Repair",
+        },
+    )
+    assert replacement_response.status_code == 201
+
+    workspace_access_state["role"] = "VIEWER"
+    assert client.post(
+        f"/api/v1/admin/organizations/{organization_id}/room-operations/blocks",
+        json={
+            "room_id": room_id,
+            "start_date": "2026-08-12",
+            "end_date": "2026-08-13",
+        },
+    ).status_code == 403
 
 
 def test_room_operations_applies_each_buildings_local_timezone_window() -> None:
