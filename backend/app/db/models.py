@@ -10,6 +10,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     String,
@@ -328,6 +329,13 @@ class RatePlanStayRule(Base, TimestampMixin):
 
 class RateCalendarDay(Base, TimestampMixin):
     __tablename__ = "rate_calendar_day"
+    __table_args__ = (
+        UniqueConstraint(
+            "rate_plan_id",
+            "date",
+            name="uq_rate_calendar_day_rate_plan_date",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
     rate_plan_id: Mapped[str] = mapped_column(
@@ -398,6 +406,13 @@ class ListingReview(Base, TimestampMixin):
             "risk_level IN ('LOW', 'MEDIUM', 'HIGH')",
             name="ck_listing_review_risk_level",
         ),
+        Index(
+            "ix_listing_review_org_room_type_status_submitted_at",
+            "organization_id",
+            "room_type_id",
+            "status",
+            "submitted_at",
+        ),
     )
 
     id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
@@ -424,6 +439,16 @@ class ListingReview(Base, TimestampMixin):
 
 class RoomScheduleBlock(Base, TimestampMixin):
     __tablename__ = "room_schedule_block"
+    __table_args__ = (
+        Index(
+            "ix_room_schedule_block_org_room_status_range",
+            "organization_id",
+            "room_id",
+            "status",
+            "start_at",
+            "end_at",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
     organization_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), index=True)
@@ -456,6 +481,19 @@ class Guest(Base, TimestampMixin):
 
 class Reservation(Base, TimestampMixin):
     __tablename__ = "reservation"
+    __table_args__ = (
+        Index(
+            "ix_reservation_org_status_booked_at",
+            "organization_id",
+            "status",
+            "booked_at",
+        ),
+        Index(
+            "ix_reservation_consumer_booked_at",
+            "consumer_user_id",
+            "booked_at",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
     organization_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), index=True)
