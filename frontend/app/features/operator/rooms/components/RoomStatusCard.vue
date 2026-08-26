@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { CalendarDays, ChevronRight, UserRound } from "@lucide/vue";
-import RoomStatusBadge from "./RoomStatusBadge.vue";
 import type { RoomOperationsRoom } from "../types";
 
 const props = defineProps<{
@@ -11,33 +9,28 @@ const emit = defineEmits<{
   select: [room: RoomOperationsRoom];
 }>();
 
-const reservation = computed(
-  () => props.room.currentReservation ?? props.room.nextReservation,
-);
-
-const reservationLabel = computed(() =>
-  props.room.currentReservation ? "현재 입주자" : "다음 예약",
-);
-
 const statusLabels = {
   available: "판매 가능",
   active_hold: "활성 HOLD",
   reserved: "예약 완료",
   move_in: "입주 예정",
   occupied: "재실 중",
-  move_out: "체크아웃 예정",
+  move_out: "퇴실 예정",
   maintenance: "수리 중",
   blocked: "판매 중지",
 } as const;
 
-const formatDateRange = (startDate: string, endDate: string) => {
-  const format = (value: string) => {
-    const date = new Date(`${value}T12:00:00`);
-    return `${date.getMonth() + 1}.${String(date.getDate()).padStart(2, "0")}`;
-  };
+const guestName = computed(() => {
+  if (props.room.currentReservation) {
+    return props.room.currentReservation.guestName;
+  }
 
-  return `${format(startDate)}–${format(endDate)}`;
-};
+  if (["active_hold", "reserved", "move_in"].includes(props.room.status)) {
+    return props.room.nextReservation?.guestName ?? "—";
+  }
+
+  return "—";
+});
 </script>
 
 <template>
@@ -45,211 +38,164 @@ const formatDateRange = (startDate: string, endDate: string) => {
     type="button"
     class="room-card"
     :data-status="room.status"
-    :aria-label="`${room.buildingName} ${room.roomNumber}호 ${room.roomTypeName}, ${statusLabels[room.status]}, ${room.nextAction}, 상세 보기`"
+    :aria-label="`${room.buildingName} ${room.roomNumber}호 ${room.roomTypeName}, ${statusLabels[room.status]}, ${guestName === '—' ? '이름 없음' : guestName}, 상세 보기`"
     @click="emit('select', room)"
   >
-    <span class="room-card__status-line" aria-hidden="true" />
-
-    <span class="room-card__header">
-      <span>
-        <strong>{{ room.roomNumber }}호</strong>
-        <small>{{ room.roomTypeName }}</small>
-      </span>
-      <RoomStatusBadge :status="room.status" compact />
+    <span class="room-card__status">
+      <strong>{{ statusLabels[room.status] }}</strong>
+      <span aria-hidden="true" />
     </span>
 
-    <span v-if="reservation" class="room-card__reservation">
-      <span>
-        <UserRound :size="14" aria-hidden="true" />
-        <small>{{ reservationLabel }}</small>
-        <strong>{{ reservation.guestName }}</strong>
+    <span class="room-card__body">
+      <strong class="room-card__number">{{ room.roomNumber }}호</strong>
+      <span class="room-card__type">{{ room.roomTypeName }}</span>
+      <span
+        class="room-card__guest"
+        :class="{ 'room-card__guest--empty': guestName === '—' }"
+      >
+        {{ guestName }}
       </span>
-      <span>
-        <CalendarDays :size="14" aria-hidden="true" />
-        <small>이용 기간</small>
-        <strong>
-          {{ formatDateRange(reservation.startDate, reservation.endDate) }}
-        </strong>
-      </span>
-    </span>
-    <span v-else class="room-card__empty">현재 연결된 예약이 없습니다.</span>
-
-    <span class="room-card__footer">
-      <span>
-        <small>다음 업무</small>
-        <strong>{{ room.nextAction }}</strong>
-      </span>
-      <ChevronRight :size="18" aria-hidden="true" />
     </span>
   </button>
 </template>
 
 <style scoped>
 .room-card {
+  --room-status-color: #77736c;
+
   position: relative;
   display: flex;
   min-width: 0;
-  min-height: 210px;
+  min-height: 148px;
   overflow: hidden;
   flex-direction: column;
-  padding: 17px 16px 15px 19px;
+  padding: 0;
   border: 1px solid var(--admin-border);
-  border-radius: var(--admin-radius-card);
+  border-top: 3px solid var(--room-status-color);
+  border-radius: 6px;
   color: var(--admin-charcoal);
   background: var(--admin-canvas);
   text-align: left;
   transition:
-    border-color 160ms ease,
-    box-shadow 160ms ease,
-    transform 160ms ease;
+    border-color 150ms ease,
+    background-color 150ms ease;
 }
 
 .room-card:hover {
-  border-color: var(--admin-border-strong);
-  box-shadow: 0 8px 22px rgb(55 53 47 / 8%);
-  transform: translateY(-1px);
+  border-right-color: var(--admin-border-strong);
+  border-bottom-color: var(--admin-border-strong);
+  border-left-color: var(--admin-border-strong);
+  background: var(--admin-surface-soft);
 }
 
 .room-card:focus-visible {
-  border-color: var(--admin-primary);
+  outline: 2px solid var(--admin-primary);
+  outline-offset: 2px;
 }
 
-.room-card__status-line {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 4px;
-  background: #b8b5af;
+.room-card[data-status="available"] {
+  --room-status-color: #3f9a7e;
 }
 
-.room-card[data-status="available"] .room-card__status-line {
-  background: #3f9a7e;
+.room-card[data-status="active_hold"] {
+  --room-status-color: #b9912e;
 }
 
-.room-card[data-status="active_hold"] .room-card__status-line {
-  background: #b9912e;
+.room-card[data-status="reserved"] {
+  --room-status-color: #6e8fae;
 }
 
-.room-card[data-status="reserved"] .room-card__status-line {
-  background: #6ea2c7;
+.room-card[data-status="move_in"] {
+  --room-status-color: #8068ad;
 }
 
-.room-card[data-status="move_in"] .room-card__status-line {
-  background: #8a74ba;
+.room-card[data-status="occupied"] {
+  --room-status-color: var(--admin-primary);
 }
 
-.room-card[data-status="occupied"] .room-card__status-line {
-  background: var(--admin-primary);
+.room-card[data-status="move_out"] {
+  --room-status-color: #c48812;
 }
 
-.room-card[data-status="move_out"] .room-card__status-line {
-  background: #c79b2c;
+.room-card[data-status="maintenance"] {
+  --room-status-color: #c56054;
 }
 
-.room-card[data-status="maintenance"] .room-card__status-line {
-  background: #c56054;
+.room-card[data-status="blocked"] {
+  --room-status-color: #b44940;
 }
 
-.room-card[data-status="blocked"] .room-card__status-line {
-  background: #77736c;
-}
-
-.room-card__header,
-.room-card__footer,
-.room-card__reservation > span {
+.room-card__status {
   display: flex;
+  min-height: 34px;
   align-items: center;
-}
-
-.room-card__header {
   justify-content: space-between;
-  gap: 12px;
-}
-
-.room-card__header > span:first-child {
-  min-width: 0;
-}
-
-.room-card__header strong,
-.room-card__header small {
-  display: block;
-}
-
-.room-card__header strong {
-  color: var(--admin-ink);
-  font-size: 18px;
-  font-weight: 680;
-  letter-spacing: -0.025em;
-}
-
-.room-card__header small {
-  margin-top: 2px;
-  color: var(--admin-muted);
-  font-size: 12px;
-}
-
-.room-card__reservation {
-  display: grid;
   gap: 8px;
-  margin-top: 19px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--admin-border);
+  color: var(--room-status-color);
 }
 
-.room-card__reservation > span {
-  min-width: 0;
-  gap: 7px;
-  color: var(--admin-muted);
-}
-
-.room-card__reservation small {
-  min-width: 54px;
+.room-card__status strong {
+  overflow: hidden;
   font-size: 11px;
-}
-
-.room-card__reservation strong {
-  overflow: hidden;
-  color: var(--admin-charcoal);
-  font-size: 12px;
-  font-weight: 650;
+  font-weight: 720;
+  letter-spacing: -0.01em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.room-card__empty {
+.room-card__status > span {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--room-status-color);
+}
+
+.room-card__body {
   display: flex;
-  min-height: 58px;
-  align-items: center;
-  margin-top: 14px;
-  color: var(--admin-muted);
-  font-size: 12px;
-}
-
-.room-card__footer {
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: auto;
-  padding-top: 13px;
-  border-top: 1px solid var(--admin-border);
-}
-
-.room-card__footer > span {
   min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  padding: 13px 13px 12px;
 }
 
-.room-card__footer small,
-.room-card__footer strong {
-  display: block;
-}
-
-.room-card__footer small {
-  color: var(--admin-muted);
-  font-size: 10px;
-}
-
-.room-card__footer strong {
-  margin-top: 2px;
+.room-card__number {
   overflow: hidden;
-  font-size: 12px;
-  font-weight: 650;
+  color: var(--admin-ink);
+  font-size: 21px;
+  font-weight: 720;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.room-card__type {
+  margin-top: 3px;
+  overflow: hidden;
+  color: var(--admin-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.room-card__guest {
+  margin-top: auto;
+  overflow: hidden;
+  padding-top: 12px;
+  color: var(--admin-charcoal);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.room-card__guest--empty {
+  color: var(--admin-muted);
+  font-weight: 500;
 }
 </style>

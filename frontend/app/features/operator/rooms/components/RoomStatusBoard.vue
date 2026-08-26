@@ -36,24 +36,11 @@ const floorGroups = computed(() => {
     groups.set(key, group);
   });
 
-  return [...groups.values()]
-    .sort((groupA, groupB) =>
+  return [...groups.values()].sort(
+    (groupA, groupB) =>
       groupA.buildingName.localeCompare(groupB.buildingName, "ko") ||
       groupB.floor.localeCompare(groupA.floor, "ko", { numeric: true }),
-    )
-    .map((group) => ({
-      ...group,
-      occupied: group.rooms.filter((room) =>
-        ["occupied", "move_in", "move_out"].includes(room.status),
-      ).length,
-      available: group.rooms.filter((room) => room.isSellable).length,
-      service: group.rooms.filter((room) =>
-        ["maintenance", "blocked"].includes(room.status),
-      ).length,
-      hold: group.rooms.filter((room) =>
-        ["active_hold", "reserved"].includes(room.status),
-      ).length,
-    }));
+  );
 });
 </script>
 
@@ -66,30 +53,10 @@ const floorGroups = computed(() => {
       :aria-labelledby="`floor-${group.buildingId}-${group.floor}`"
     >
       <header class="floor-header">
-        <div>
-          <h3 :id="`floor-${group.buildingId}-${group.floor}`">
-            {{ group.buildingName }} · {{ formatRoomFloor(group.floor) }}
-          </h3>
-          <span>객실 {{ group.rooms.length }}실</span>
-        </div>
-        <dl>
-          <div>
-            <dt>재실·입퇴실</dt>
-            <dd>{{ group.occupied }}</dd>
-          </div>
-          <div>
-            <dt>판매 가능</dt>
-            <dd>{{ group.available }}</dd>
-          </div>
-          <div>
-            <dt>현장 조치</dt>
-            <dd>{{ group.service }}</dd>
-          </div>
-          <div>
-            <dt>예약·홀드</dt>
-            <dd>{{ group.hold }}</dd>
-          </div>
-        </dl>
+        <h3 :id="`floor-${group.buildingId}-${group.floor}`">
+          {{ group.buildingName }} · {{ formatRoomFloor(group.floor) }}
+        </h3>
+        <span>{{ group.rooms.length }}개 객실</span>
       </header>
 
       <div class="room-grid">
@@ -119,74 +86,39 @@ const floorGroups = computed(() => {
 <style scoped>
 .room-board {
   display: grid;
-  gap: 22px;
+  gap: 28px;
 }
 
 .floor-section {
-  overflow: hidden;
-  border: 1px solid var(--admin-border);
-  border-radius: var(--admin-radius-card);
-  background: var(--admin-canvas);
+  display: grid;
+  min-width: 0;
+  gap: 10px;
 }
 
 .floor-header {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  padding: 15px 18px;
-  border-bottom: 1px solid var(--admin-border);
-  background: var(--admin-surface-soft);
-}
-
-.floor-header > div:first-child {
-  display: flex;
   align-items: baseline;
   gap: 9px;
+  padding: 0 2px;
 }
 
 .floor-header h3 {
   margin: 0;
   color: var(--admin-ink);
   font-size: 16px;
-  font-weight: 680;
-}
-
-.floor-header > div span {
-  color: var(--admin-muted);
-  font-size: 11px;
-}
-
-.floor-header dl {
-  display: flex;
-  gap: 18px;
-  margin: 0;
-}
-
-.floor-header dl > div {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-}
-
-.floor-header dt {
-  color: var(--admin-muted);
-  font-size: 11px;
-}
-
-.floor-header dd {
-  margin: 0;
-  color: var(--admin-charcoal);
-  font-size: 12px;
   font-weight: 700;
-  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.floor-header span {
+  color: var(--admin-muted);
+  font-size: 11px;
 }
 
 .room-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  padding: 14px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
 }
 
 .empty-state {
@@ -238,37 +170,31 @@ const floorGroups = computed(() => {
   font-weight: 650;
 }
 
-@media (max-width: 1280px) {
+@media (max-width: 1320px) {
+  .room-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1180px) {
+  .room-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 960px) {
   .room-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 1020px) {
+@media (max-width: 720px) {
   .room-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 640px) {
-  .floor-header {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  .floor-header dl {
-    width: 100%;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  .floor-header dl > div {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 1px;
-  }
-
+@media (max-width: 460px) {
   .room-grid {
     grid-template-columns: 1fr;
   }
