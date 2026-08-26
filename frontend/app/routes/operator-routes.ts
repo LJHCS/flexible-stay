@@ -30,6 +30,8 @@ export const operatorRoutes = {
     `${workspaceBase(slug)}/room-types/${segment(id)}`,
   rateInventory: (slug: string): string =>
     `${workspaceBase(slug)}/rate-inventory`,
+  operationPolicies: (slug: string): string =>
+    `${workspaceBase(slug)}/operations/policies`,
   listings: (slug: string): string => `${workspaceBase(slug)}/listings`,
   listingSubmit: (slug: string): string =>
     `${workspaceBase(slug)}/listings/submit`,

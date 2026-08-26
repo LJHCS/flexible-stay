@@ -105,7 +105,7 @@ test("exception queue links into available reservation and room detail screens",
   assert.match(view, /operatorRoutes\.building\(workspaceSlug\.value, task\.buildingId\)/);
   assert.match(routes, /exceptions: \(slug: string\).*\/exceptions/);
   assert.match(sidebar, /operatorRoutes\.exceptions\(slug\.value\)/);
-  assert.match(sidebar, /label: "운영 예외"/);
+  assert.match(sidebar, /label: "예외·할 일"/);
   assert.match(page, /ExceptionQueueView/);
 });
 
