@@ -25,7 +25,7 @@ definePageMeta({
   middleware: ["operator-auth", "workspace-context"],
 });
 
-useHead({ title: "새 객실 타입 | Flexible Stay" });
+useHead({ title: "새 판매 상품 | Flexible Stay" });
 
 const route = useRoute();
 const { workspaceSlug } = useOperatorWorkspaceRoute();
@@ -40,6 +40,12 @@ const loadError = ref("");
 const isSaving = ref(false);
 const formError = ref("");
 const submittedStayRuleCount = ref(0);
+const scopedBuildingId = computed(() =>
+  typeof route.query.buildingId === "string"
+    ? route.query.buildingId.trim()
+    : "",
+);
+const isBuildingScoped = computed(() => Boolean(scopedBuildingId.value));
 
 const form = reactive({
   name: "",
@@ -65,6 +71,19 @@ const form = reactive({
   validTo: "",
   stayRules: [] as OperatorStayRuleDraft[],
 });
+
+const selectedBuilding = computed(() =>
+  buildings.value.find((building) => building.id === form.buildingId) ?? null,
+);
+const roomTypeListRoute = computed(() => ({
+  path: operatorRoutes.roomTypes(workspaceSlug.value),
+  query: isBuildingScoped.value
+    ? {
+        buildingId: scopedBuildingId.value,
+        ...(route.query.setup === "1" ? { setup: "1" } : {}),
+      }
+    : undefined,
+}));
 
 const toErrorMessage = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
@@ -115,9 +134,9 @@ function stayRuleValidationError(rules: OperatorStayRuleDraft[]): string {
     if (
       !Number.isFinite(Number(rule.discountRate)) ||
       Number(rule.discountRate) < 0 ||
-      Number(rule.discountRate) > 1
+      Number(rule.discountRate) > 100
     ) {
-      return `${label}의 할인율은 0 이상 1 이하여야 합니다.`;
+      return `${label}의 할인율은 0% 이상 100% 이하여야 합니다.`;
     }
     const overrideFields: Array<[string, unknown]> = [
       ["보증금", rule.depositOverride],
@@ -140,9 +159,9 @@ function normalizeStayRules(rules: OperatorStayRuleDraft[]): OperatorStayRuleDra
     discountRate: Number(rule.discountRate),
     depositOverride: toNullableNumber(rule.depositOverride),
     cleaningFeeOverride: toNullableNumber(rule.cleaningFeeOverride),
-    checkInTimeOverride: rule.checkInTimeOverride || null,
-    checkOutTimeOverride: rule.checkOutTimeOverride || null,
-    status: rule.status,
+    checkInTimeOverride: null,
+    checkOutTimeOverride: null,
+    status: "ACTIVE",
   }));
 }
 
@@ -151,11 +170,23 @@ async function loadBuildings() {
   loadError.value = "";
   try {
     if (!$operatorAdapter) throw new Error("데이터 어댑터를 불러오지 못했습니다.");
-    buildings.value = [
+    const loadedBuildings = [
       ...(await $operatorAdapter.listProperties(workspaceSlug.value)),
     ];
-    if (!buildings.value.some((building) => building.id === form.buildingId)) {
-      form.buildingId = buildings.value[0]?.id ?? "";
+    if (isBuildingScoped.value) {
+      const matchedBuilding = loadedBuildings.find(
+        (building) => building.id === scopedBuildingId.value,
+      );
+      if (!matchedBuilding) {
+        throw new Error("선택한 지점을 찾을 수 없습니다.");
+      }
+      buildings.value = [matchedBuilding];
+      form.buildingId = matchedBuilding.id;
+    } else {
+      buildings.value = loadedBuildings;
+      if (!buildings.value.some((building) => building.id === form.buildingId)) {
+        form.buildingId = buildings.value[0]?.id ?? "";
+      }
     }
   } catch (error) {
     buildings.value = [];
@@ -243,17 +274,19 @@ async function submit() {
 }
 
 onMounted(loadBuildings);
-watch(workspaceSlug, loadBuildings);
+watch([workspaceSlug, scopedBuildingId], loadBuildings);
 </script>
 
 <template>
   <div class="new-type-page">
     <header class="page-head">
       <div>
-        <NuxtLink :to="operatorRoutes.roomTypes(workspaceSlug)">객실 타입 관리로 돌아가기</NuxtLink>
+        <NuxtLink :to="roomTypeListRoute">
+          {{ selectedBuilding ? `${selectedBuilding.name} 판매 상품으로 돌아가기` : "판매 상품 관리로 돌아가기" }}
+        </NuxtLink>
         <p class="eyebrow">New room type</p>
-        <h1>새 객실 타입</h1>
-        <p>객실별 값이 아닌 판매 단위의 공통 구조, 시설, 기준 일 요금을 등록합니다.</p>
+        <h1>새 판매 상품</h1>
+        <p>동일한 유형의 객실이 공유할 구조, 시설, 기준 일 요금을 등록합니다.</p>
       </div>
     </header>
 
@@ -279,12 +312,20 @@ watch(workspaceSlug, loadBuildings);
       <CheckCircle2 :size="22" aria-hidden="true" />
       <div>
         <strong>{{ createdRoomType.name }} 등록을 완료했습니다.</strong>
-        <p>객실 타입 공통 정보와 선택한 기준 일 요금이 저장되었습니다.</p>
+        <p>판매 상품 정보와 선택한 기준 일 요금이 저장되었습니다.</p>
         <p v-if="submittedStayRuleCount">
           체류 규칙 {{ submittedStayRuleCount }}개를 생성 요청에 포함했습니다. 현재 조회 API에는 stay_rules가 없어 저장값을 다시 표시하거나 검증할 수 없습니다.
         </p>
       </div>
-      <NuxtLink :to="{ path: operatorRoutes.roomType(workspaceSlug, createdRoomType.id), query: { buildingId: createdRoomType.buildingId } }">상세 보기</NuxtLink>
+      <div class="success-actions">
+        <NuxtLink
+          v-if="route.query.setup === '1'"
+          :to="{ path: operatorRoutes.building(workspaceSlug, createdRoomType.buildingId), query: { setup: '1' } }"
+        >
+          지점 설정 계속
+        </NuxtLink>
+        <NuxtLink :to="{ path: operatorRoutes.roomType(workspaceSlug, createdRoomType.id), query: { buildingId: createdRoomType.buildingId } }">상품 상세 보기</NuxtLink>
+      </div>
     </section>
 
     <form v-else class="type-form" @submit.prevent="submit">
@@ -292,7 +333,8 @@ watch(workspaceSlug, loadBuildings);
         <div class="section-title"><p class="eyebrow">Sales product</p><h2>판매 상품 기본 정보</h2><span>실제 객실 번호나 층별 override는 이 화면에서 다루지 않습니다.</span></div>
         <div class="fields">
           <label class="full"><span>객실 타입 이름</span><input v-model="form.name" required maxlength="100" placeholder="예: 스탠다드 스튜디오" /></label>
-          <label class="full"><span>소속 지점</span><select v-model="form.buildingId" required><option v-for="building in buildings" :key="building.id" :value="building.id">{{ building.name }} · {{ building.region || building.address }}</option></select></label>
+          <label v-if="isBuildingScoped" class="full"><span>소속 지점</span><input :value="selectedBuilding?.name" disabled /><small class="help">지점 상세에서 선택한 소속 지점으로 고정됩니다.</small></label>
+          <label v-else class="full"><span>소속 지점</span><select v-model="form.buildingId" required><option v-for="building in buildings" :key="building.id" :value="building.id">{{ building.name }} · {{ building.region || building.address }}</option></select></label>
           <label><span>최대 인원</span><input v-model.number="form.capacity" type="number" min="1" max="20" required /></label>
           <label><span>전용 면적 (㎡)</span><input v-model.number="form.area" type="number" min="0" step="0.1" /></label>
           <label><span>주차 안내</span><input v-model="form.parking" maxlength="240" placeholder="예: 사전 문의" /></label>
@@ -328,7 +370,7 @@ watch(workspaceSlug, loadBuildings);
       </section>
 
       <p v-if="formError" class="form-error" role="alert"><AlertCircle :size="16" aria-hidden="true" />{{ formError }}</p>
-      <footer class="actions"><NuxtLink :to="operatorRoutes.roomTypes(workspaceSlug)">취소</NuxtLink><button type="submit" :disabled="isSaving"><Save :size="15" aria-hidden="true" />{{ isSaving ? "등록 중" : "객실 타입 등록" }}</button></footer>
+      <footer class="actions"><NuxtLink :to="roomTypeListRoute">취소</NuxtLink><button type="submit" :disabled="isSaving"><Save :size="15" aria-hidden="true" />{{ isSaving ? "등록 중" : "판매 상품 등록" }}</button></footer>
     </form>
   </div>
 </template>
@@ -347,6 +389,7 @@ h1 { color: var(--admin-ink); font-size: 32px; font-weight: 720; }
 .success { display: flex; min-height: 110px; align-items: center; gap: 12px; padding: 20px; border: 1px solid var(--admin-border); border-radius: var(--admin-radius-card); color: var(--admin-primary); background: var(--admin-canvas); }
 .state-panel div,
 .success div { display: grid; flex: 1; gap: 4px; }
+.success .success-actions { display: flex; flex: 0 0 auto; gap: 7px; }
 .state-panel strong,
 .success strong { color: var(--admin-ink); }
 .state-panel span,
@@ -373,12 +416,14 @@ h1 { color: var(--admin-ink); font-size: 32px; font-weight: 720; }
 label { display: grid; min-width: 0; gap: 7px; }
 label.full { grid-column: 1 / -1; }
 label > span { color: var(--admin-charcoal); font-size: 11px; font-weight: 750; }
+.help { color: var(--admin-muted); font-size: 10px; font-weight: 500; }
 input,
 select,
 textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--admin-border); border-radius: var(--admin-radius-control); outline: 0; color: var(--admin-ink); background: #fff; font: inherit; font-size: 12px; }
 input,
 select { min-height: 42px; padding: 0 11px; }
 textarea { resize: vertical; padding: 11px; line-height: 1.55; }
+input:disabled { color: var(--admin-charcoal); background: var(--admin-surface-soft); cursor: not-allowed; }
 .json-fields textarea { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; }
 input:focus,
 select:focus,
@@ -396,6 +441,7 @@ textarea:focus { border-color: var(--admin-primary); box-shadow: 0 0 0 3px rgb(2
   label.full { grid-column: auto; }
   .state-panel,
   .success { align-items: flex-start; flex-direction: column; }
+  .success .success-actions { width: 100%; flex-direction: column; }
   .state-panel button,
   .success a,
   .actions a,

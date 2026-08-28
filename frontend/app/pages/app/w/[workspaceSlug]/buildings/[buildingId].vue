@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import {
   AlertCircle,
+  ArrowRight,
+  BedDouble,
   Building2,
   CheckCircle2,
+  CircleDollarSign,
+  ClipboardCheck,
   DoorOpen,
   LoaderCircle,
   Plus,
@@ -18,6 +22,7 @@ import type {
   OperatorRoom,
   OperatorRoomType,
 } from "~/adapters/operator/property-adapter";
+import RoomBulkCreator from "~/features/operator/buildings/components/RoomBulkCreator.vue";
 import { useOperatorWorkspaceRoute } from "~/features/operator/composables/useOperatorWorkspaceRoute";
 import { operatorRoutes } from "~/routes/operator-routes";
 
@@ -41,6 +46,7 @@ const loadError = ref("");
 const saveState = ref<"idle" | "saving" | "saved">("idle");
 const formError = ref("");
 const isRoomCreatorOpen = ref(false);
+const isBulkRoomCreatorOpen = ref(false);
 const isCreatingRoom = ref(false);
 const roomCreateError = ref("");
 
@@ -71,6 +77,53 @@ const form = reactive({
 const publishedRoomCount = computed(
   () => rooms.value.filter((room) => room.isPublished).length,
 );
+const hasActiveRatePlan = computed(() =>
+  roomTypes.value.some((roomType) =>
+    roomType.ratePlans.some((ratePlan) =>
+      ["ACTIVE", "PUBLISHED"].includes(ratePlan.status),
+    ),
+  ),
+);
+const propertyInformationComplete = computed(() =>
+  Boolean(
+    building.value?.name.trim() &&
+      building.value.address.trim() &&
+      building.value.timezone.trim(),
+  ),
+);
+const setupCompletedCount = computed(
+  () =>
+    [
+      propertyInformationComplete.value,
+      roomTypes.value.length > 0,
+      rooms.value.length > 0,
+      hasActiveRatePlan.value,
+    ].filter(Boolean).length,
+);
+const setupProgress = computed(() => setupCompletedCount.value * 25);
+const roomTypeSetupRoute = computed(() =>
+  roomTypes.value.length
+    ? {
+        path: operatorRoutes.roomTypes(workspaceSlug.value),
+        query: { buildingId: buildingId.value, setup: "1" },
+      }
+    : {
+        path: operatorRoutes.roomTypeNew(workspaceSlug.value),
+        query: { buildingId: buildingId.value, setup: "1" },
+      },
+);
+const ratePlanSetupRoute = computed(() => {
+  if (roomTypes.value.length === 1) {
+    return {
+      path: operatorRoutes.roomType(
+        workspaceSlug.value,
+        roomTypes.value[0]!.id,
+      ),
+      query: { buildingId: buildingId.value, setup: "1" },
+    };
+  }
+  return roomTypeSetupRoute.value;
+});
 
 const statusLabel = computed(
   () =>
@@ -234,13 +287,32 @@ function openRoomCreator() {
   roomDraft.status = "AVAILABLE";
   roomDraft.isPublished = selectedRoomTypeHasActiveRate.value;
   roomDraft.floorInformationJson = "";
+  isBulkRoomCreatorOpen.value = false;
   isRoomCreatorOpen.value = true;
+}
+
+function openBulkRoomCreator() {
+  isRoomCreatorOpen.value = false;
+  isBulkRoomCreatorOpen.value = true;
+}
+
+function addCreatedRooms(createdRooms: OperatorRoom[]) {
+  const createdIds = new Set(createdRooms.map((room) => room.id));
+  rooms.value = [
+    ...rooms.value.filter((room) => !createdIds.has(room.id)),
+    ...createdRooms,
+  ].sort((left, right) =>
+    left.roomNumber.localeCompare(right.roomNumber, "ko", { numeric: true }),
+  );
+  if (building.value) {
+    building.value = { ...building.value, roomCount: rooms.value.length };
+  }
 }
 
 async function createRoom() {
   roomCreateError.value = "";
   if (!roomDraft.roomTypeId || !roomDraft.roomNumber.trim()) {
-    roomCreateError.value = "객실 타입과 객실 번호를 입력해 주세요.";
+    roomCreateError.value = "판매 상품과 객실 번호를 입력해 주세요.";
     return;
   }
   if (roomDraft.isPublished && !selectedRoomTypeHasActiveRate.value) {
@@ -267,10 +339,7 @@ async function createRoom() {
         floorInformation,
       },
     });
-    rooms.value = [...rooms.value, created].sort((left, right) =>
-      left.roomNumber.localeCompare(right.roomNumber, "ko", { numeric: true }),
-    );
-    building.value = { ...building.value, roomCount: rooms.value.length };
+    addCreatedRooms([created]);
     isRoomCreatorOpen.value = false;
   } catch (error) {
     roomCreateError.value = toErrorMessage(error, "객실을 등록하지 못했습니다.");
@@ -323,32 +392,131 @@ useHead(() => ({
     </section>
 
     <template v-else-if="building">
+      <section class="setup-center" aria-labelledby="setup-center-title">
+        <div v-if="route.query.created === '1'" class="setup-created" role="status">
+          <CheckCircle2 :size="18" aria-hidden="true" />
+          <div>
+            <strong>{{ building.name }} 지점을 만들었습니다.</strong>
+            <span>새 지점이 선택되었습니다. 아래 순서대로 상세 설정을 이어가세요.</span>
+          </div>
+        </div>
+
+        <header class="setup-head">
+          <div>
+            <p class="eyebrow">Property setup</p>
+            <h2 id="setup-center-title">지점 설정 센터</h2>
+            <span>지점 정보부터 판매 가능한 객실과 요금까지 한곳에서 진행합니다.</span>
+          </div>
+          <div class="setup-progress-copy">
+            <strong>{{ setupCompletedCount }}/4 완료</strong>
+            <span>운영 준비 {{ setupProgress }}%</span>
+          </div>
+        </header>
+        <div
+          class="setup-progress-track"
+          role="progressbar"
+          aria-label="지점 운영 준비 진행률"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-valuenow="setupProgress"
+        >
+          <span :style="{ width: `${setupProgress}%` }" />
+        </div>
+
+        <div class="setup-task-grid">
+          <NuxtLink
+            :to="{ path: operatorRoutes.building(workspaceSlug, buildingId), hash: '#property-information' }"
+            class="setup-task"
+            :class="{ complete: propertyInformationComplete }"
+          >
+            <span class="setup-task-icon"><Building2 :size="18" aria-hidden="true" /></span>
+            <span><small>1단계</small><strong>지점 정보</strong><em>주소·소개·운영 정책</em></span>
+            <CheckCircle2 v-if="propertyInformationComplete" :size="17" aria-label="완료" />
+            <ArrowRight v-else :size="17" aria-hidden="true" />
+          </NuxtLink>
+          <NuxtLink
+            :to="roomTypeSetupRoute"
+            class="setup-task"
+            :class="{ complete: roomTypes.length > 0 }"
+          >
+            <span class="setup-task-icon"><BedDouble :size="18" aria-hidden="true" /></span>
+            <span><small>2단계</small><strong>판매 상품</strong><em>기본 정보·구조·가구·시설</em></span>
+            <CheckCircle2 v-if="roomTypes.length" :size="17" aria-label="완료" />
+            <ArrowRight v-else :size="17" aria-hidden="true" />
+          </NuxtLink>
+          <NuxtLink
+            :to="roomTypes.length ? { path: operatorRoutes.building(workspaceSlug, buildingId), hash: '#room-inventory' } : roomTypeSetupRoute"
+            class="setup-task"
+            :class="{ complete: rooms.length > 0 }"
+          >
+            <span class="setup-task-icon"><DoorOpen :size="18" aria-hidden="true" /></span>
+            <span><small>3단계</small><strong>실제 객실</strong><em>객실 번호·층·판매 상태</em></span>
+            <CheckCircle2 v-if="rooms.length" :size="17" aria-label="완료" />
+            <ArrowRight v-else :size="17" aria-hidden="true" />
+          </NuxtLink>
+          <NuxtLink
+            :to="ratePlanSetupRoute"
+            class="setup-task"
+            :class="{ complete: hasActiveRatePlan }"
+          >
+            <span class="setup-task-icon"><CircleDollarSign :size="18" aria-hidden="true" /></span>
+            <span><small>4단계</small><strong>요금·체류 조건</strong><em>기준 요금·체류 규칙</em></span>
+            <CheckCircle2 v-if="hasActiveRatePlan" :size="17" aria-label="완료" />
+            <ArrowRight v-else :size="17" aria-hidden="true" />
+          </NuxtLink>
+        </div>
+
+        <footer class="setup-review">
+          <div>
+            <ClipboardCheck :size="18" aria-hidden="true" />
+            <span><strong>판매 준비 검수</strong><small>운영 준비를 마친 뒤 공개 콘텐츠와 판매 조건을 확인합니다.</small></span>
+          </div>
+          <NuxtLink
+            :to="{ path: operatorRoutes.listings(workspaceSlug), query: { buildingId } }"
+            :class="{ disabled: setupCompletedCount < 4 }"
+            :aria-disabled="setupCompletedCount < 4"
+            @click="setupCompletedCount < 4 && $event.preventDefault()"
+          >
+            {{ setupCompletedCount < 4 ? "운영 준비 필요" : "판매 검수로 이동" }}
+          </NuxtLink>
+        </footer>
+      </section>
+
       <section class="summary-grid" aria-label="지점 운영 요약">
-        <article><Building2 :size="18" aria-hidden="true" /><span>객실 타입</span><strong>{{ roomTypes.length }}개</strong><NuxtLink :to="{ path: operatorRoutes.roomTypes(workspaceSlug), query: { buildingId } }">타입 관리</NuxtLink></article>
+        <article><Building2 :size="18" aria-hidden="true" /><span>판매 상품</span><strong>{{ roomTypes.length }}개</strong><NuxtLink :to="{ path: operatorRoutes.roomTypes(workspaceSlug), query: { buildingId } }">상품 관리</NuxtLink></article>
         <article><DoorOpen :size="18" aria-hidden="true" /><span>등록 객실</span><strong>{{ rooms.length }}개</strong><NuxtLink :to="{ path: operatorRoutes.rooms(workspaceSlug), query: { building_id: buildingId } }">객실 운영</NuxtLink></article>
         <article><CheckCircle2 :size="18" aria-hidden="true" /><span>고객 노출 객실</span><strong>{{ publishedRoomCount }}개</strong><small>공개 여부는 객실별로 관리합니다.</small></article>
       </section>
 
-      <section class="inventory-card">
+      <section id="room-inventory" class="inventory-card">
         <header>
           <div>
             <p class="eyebrow">Physical inventory</p>
             <h2>실제 객실 재고</h2>
             <span>호수·층·자산 상태·판매 설정만 객실에 귀속됩니다.</span>
           </div>
-          <button
-            v-if="roomTypes.length"
-            type="button"
-            class="secondary-action"
-            @click="openRoomCreator"
-          >
-            <Plus :size="15" aria-hidden="true" /> 객실 추가
-          </button>
+          <div v-if="roomTypes.length" class="inventory-header-actions">
+            <button type="button" class="secondary-action" @click="openBulkRoomCreator">
+              <Plus :size="15" aria-hidden="true" /> 객실 일괄 생성
+            </button>
+            <button type="button" class="secondary-action" @click="openRoomCreator">
+              <Plus :size="15" aria-hidden="true" /> 객실 1개 추가
+            </button>
+          </div>
         </header>
+
+        <RoomBulkCreator
+          v-if="isBulkRoomCreatorOpen && building"
+          :building-id="building.id"
+          :room-types="roomTypes"
+          :existing-rooms="rooms"
+          @close="isBulkRoomCreatorOpen = false"
+          @created="addCreatedRooms"
+        />
 
         <form v-if="isRoomCreatorOpen" class="room-create-form" @submit.prevent="createRoom">
           <label>
-            <span>객실 타입</span>
+            <span>판매 상품</span>
             <select v-model="roomDraft.roomTypeId" required>
               <option v-for="roomType in roomTypes" :key="roomType.id" :value="roomType.id">
                 {{ roomType.name }}
@@ -387,7 +555,7 @@ useHead(() => ({
 
         <div v-if="rooms.length" class="inventory-table-wrap">
           <table>
-            <thead><tr><th>객실</th><th>층</th><th>객실 타입</th><th>자산 상태</th><th>판매 설정</th><th><span class="sr-only">상세</span></th></tr></thead>
+            <thead><tr><th>객실</th><th>층</th><th>판매 상품</th><th>자산 상태</th><th>판매 설정</th><th><span class="sr-only">상세</span></th></tr></thead>
             <tbody>
               <tr v-for="room in rooms" :key="room.id">
                 <td><strong>{{ room.roomNumber }}호</strong></td>
@@ -402,15 +570,15 @@ useHead(() => ({
         </div>
         <div v-else class="inventory-empty">
           <strong>등록된 실제 객실이 없습니다.</strong>
-          <p v-if="roomTypes.length">객실 타입을 선택해 첫 물리 객실 재고를 등록해 주세요.</p>
-          <p v-else>먼저 이 지점에 객실 타입을 등록해 주세요.</p>
-          <NuxtLink v-if="!roomTypes.length" :to="{ path: operatorRoutes.roomTypeNew(workspaceSlug), query: { buildingId } }">객실 타입 등록</NuxtLink>
+          <p v-if="roomTypes.length">판매 상품을 선택해 첫 물리 객실 재고를 등록해 주세요.</p>
+          <p v-else>먼저 이 지점에 판매 상품을 등록해 주세요.</p>
+          <NuxtLink v-if="!roomTypes.length" :to="{ path: operatorRoutes.roomTypeNew(workspaceSlug), query: { buildingId } }">판매 상품 등록</NuxtLink>
         </div>
       </section>
 
       <form class="detail-form" @submit.prevent="saveBuilding">
-        <section class="form-card">
-          <header><div><p class="eyebrow">Common information</p><h2>지점 공통 정보</h2></div><span>판매 상품과 물리 객실 재고의 속성은 이곳에서 덮어쓰지 않습니다.</span></header>
+        <section id="property-information" class="form-card">
+          <header><div><p class="eyebrow">Property information</p><h2>지점 정보</h2></div><span>판매 상품과 물리 객실 재고의 속성은 이곳에서 덮어쓰지 않습니다.</span></header>
           <div class="field-grid">
             <label><span>지점명</span><input v-model="form.name" required maxlength="120" /></label>
             <label><span>운영 상태</span><select v-model="form.status"><option value="DRAFT">작성 중</option><option value="ACTIVE">운영 중</option><option value="PAUSED">운영 중지</option></select></label>
@@ -425,7 +593,7 @@ useHead(() => ({
 
         <section v-if="form.overviewImage" class="image-preview">
           <img :src="form.overviewImage" :alt="`${form.name} 대표 이미지 미리보기`" />
-          <div><strong>대표 이미지 미리보기</strong><span>저장 후 고객 공개 API에서 사용할 수 있는 건물 공통 이미지입니다.</span></div>
+          <div><strong>대표 이미지 미리보기</strong><span>저장 후 고객 공개 API에서 사용할 수 있는 지점 대표 이미지입니다.</span></div>
         </section>
 
         <details class="advanced-card">
@@ -441,7 +609,7 @@ useHead(() => ({
         <p v-if="formError" class="form-error" role="alert"><AlertCircle :size="16" aria-hidden="true" />{{ formError }}</p>
         <footer class="save-bar">
           <span v-if="saveState === 'saved'" role="status"><CheckCircle2 :size="15" aria-hidden="true" />저장했습니다.</span>
-          <span v-else>건물 공통 정보만 저장하며 실제 객실 정보는 변경하지 않습니다.</span>
+          <span v-else>지점 정보만 저장하며 판매 상품과 실제 객실은 변경하지 않습니다.</span>
           <button type="submit" :disabled="saveState === 'saving'"><Save :size="15" aria-hidden="true" />{{ saveState === "saving" ? "저장 중" : "변경사항 저장" }}</button>
         </footer>
       </form>
@@ -470,6 +638,36 @@ h1 { color: var(--admin-ink); font-size: 32px; font-weight: 720; }
 .status { padding: 7px 10px; border-radius: var(--admin-radius-status); color: var(--admin-primary); background: #e7f4ef; font-size: 10px; font-weight: 800; }
 .status[data-status="DRAFT"] { color: #765f28; background: #fff4d8; }
 .status[data-status="PAUSED"] { color: #8c443a; background: #fcecea; }
+.setup-center { display: grid; gap: 16px; padding: 20px; border: 1px solid var(--admin-border); border-radius: var(--admin-radius-card); background: linear-gradient(135deg, var(--admin-canvas), var(--admin-surface-soft)); }
+.setup-created { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid #b9d7cb; border-radius: var(--admin-radius-control); color: var(--admin-primary); background: #eef7f3; }
+.setup-created div { display: grid; gap: 3px; }
+.setup-created strong { color: var(--admin-ink); font-size: 12px; }
+.setup-created span { color: #526f67; font-size: 10px; }
+.setup-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; }
+.setup-head h2 { color: var(--admin-ink); font-size: 20px; }
+.setup-head > div:first-child > span { display: block; margin-top: 6px; color: var(--admin-muted); font-size: 11px; }
+.setup-progress-copy { display: grid; flex: 0 0 auto; gap: 3px; text-align: right; }
+.setup-progress-copy strong { color: var(--admin-primary); font-size: 13px; }
+.setup-progress-copy span { color: var(--admin-muted); font-size: 10px; }
+.setup-progress-track { height: 7px; overflow: hidden; border-radius: 9999px; background: #dfe7e4; }
+.setup-progress-track span { display: block; height: 100%; border-radius: inherit; background: var(--admin-primary); transition: width 180ms ease; }
+.setup-task-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; }
+.setup-task { display: grid; min-width: 0; min-height: 98px; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: start; gap: 9px; padding: 13px; border: 1px solid var(--admin-border); border-radius: var(--admin-radius-control); color: var(--admin-muted); background: var(--admin-canvas); text-decoration: none; }
+.setup-task:hover { border-color: var(--admin-border-strong); box-shadow: 0 7px 18px rgb(30 55 85 / 6%); }
+.setup-task.complete { border-color: #c8ddd6; background: #f8fcfa; }
+.setup-task-icon { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 9px; color: var(--admin-primary); background: var(--admin-surface-soft); }
+.setup-task > span:nth-child(2) { display: grid; min-width: 0; gap: 4px; }
+.setup-task small { color: var(--admin-primary); font-size: 9px; font-weight: 800; }
+.setup-task strong { overflow: hidden; color: var(--admin-ink); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.setup-task em { overflow: hidden; color: var(--admin-muted); font-size: 9px; font-style: normal; line-height: 1.45; text-overflow: ellipsis; }
+.setup-task > svg { margin-top: 7px; color: var(--admin-primary); }
+.setup-review { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-top: 14px; border-top: 1px solid var(--admin-border); }
+.setup-review > div { display: flex; align-items: center; gap: 10px; color: var(--admin-primary); }
+.setup-review > div > span { display: grid; gap: 3px; }
+.setup-review strong { color: var(--admin-ink); font-size: 11px; }
+.setup-review small { color: var(--admin-muted); font-size: 9px; }
+.setup-review > a { display: inline-flex; min-height: 38px; align-items: center; justify-content: center; padding: 0 13px; border-radius: var(--admin-radius-control); color: #fff; background: var(--admin-primary); font-size: 10px; font-weight: 750; text-decoration: none; }
+.setup-review > a.disabled { color: var(--admin-muted); background: #e6eae9; cursor: not-allowed; }
 .state-panel { display: flex; min-height: 120px; align-items: center; gap: 12px; padding: 20px; border: 1px solid var(--admin-border); border-radius: var(--admin-radius-card); color: var(--admin-primary); background: var(--admin-canvas); }
 .state-panel div { display: grid; flex: 1; gap: 4px; }
 .state-panel strong { color: var(--admin-ink); }
@@ -488,10 +686,11 @@ h1 { color: var(--admin-ink); font-size: 32px; font-weight: 720; }
 .summary-grid strong { color: var(--admin-ink); font-size: 19px; }
 .summary-grid a { grid-column: 1 / -1; color: var(--admin-primary); font-size: 10px; font-weight: 750; }
 .summary-grid small { grid-column: 1 / -1; }
-.inventory-card { display: grid; gap: 16px; padding: 20px; border: 1px solid var(--admin-border); border-radius: var(--admin-radius-card); background: var(--admin-canvas); }
+.inventory-card { display: grid; gap: 16px; padding: 20px; scroll-margin-top: 18px; border: 1px solid var(--admin-border); border-radius: var(--admin-radius-card); background: var(--admin-canvas); }
 .inventory-card > header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
 .inventory-card h2 { color: var(--admin-ink); font-size: 18px; }
 .inventory-card header span { display: block; margin-top: 5px; color: var(--admin-muted); font-size: 10px; }
+.inventory-header-actions { display: flex; gap: 7px; }
 .secondary-action,
 .room-create-actions button { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; gap: 7px; padding: 0 13px; border: 1px solid var(--admin-border); border-radius: var(--admin-radius-control); color: var(--admin-charcoal); background: var(--admin-canvas); font: inherit; font-size: 11px; font-weight: 750; cursor: pointer; }
 .room-create-form { display: grid; grid-template-columns: 1.3fr .7fr .7fr auto; align-items: end; gap: 10px; padding: 14px; border-radius: var(--admin-radius-control); background: var(--admin-surface-soft); }
@@ -523,7 +722,7 @@ h1 { color: var(--admin-ink); font-size: 32px; font-weight: 720; }
 .advanced-card,
 .image-preview,
 .save-bar { border: 1px solid var(--admin-border); border-radius: var(--admin-radius-card); background: var(--admin-canvas); }
-.form-card { padding: 20px; }
+.form-card { padding: 20px; scroll-margin-top: 18px; }
 .form-card > header { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; margin-bottom: 20px; }
 .form-card h2 { color: var(--admin-ink); font-size: 18px; }
 .form-card > header > span { color: var(--admin-muted); font-size: 10px; }
@@ -561,10 +760,20 @@ textarea:focus { border-color: var(--admin-primary); box-shadow: 0 0 0 3px rgb(2
 .empty-state strong { color: var(--admin-ink); }
 .empty-state p { color: var(--admin-muted); font-size: 11px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 1100px) {
+  .setup-task-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 760px) {
   .page-head,
+  .setup-head,
+  .setup-review,
   .form-card > header,
   .save-bar { align-items: flex-start; flex-direction: column; }
+  .inventory-card > header,
+  .inventory-header-actions { width: 100%; align-items: stretch; flex-direction: column; }
+  .setup-progress-copy { text-align: left; }
+  .setup-task-grid { grid-template-columns: 1fr; }
+  .setup-review > a { width: 100%; box-sizing: border-box; }
   .summary-grid,
   .room-create-form,
   .field-grid,

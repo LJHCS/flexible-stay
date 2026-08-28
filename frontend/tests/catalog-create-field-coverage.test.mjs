@@ -47,6 +47,55 @@ test("all rate plan creation surfaces expose stay rules and the read limitation"
   assert.match(builder, /조회 API에는 stay_rules가 없어 저장값을 다시 표시하거나 검증할 수 없습니다/);
 });
 
+test("stay rule discount rate uses the backend percentage unit", () => {
+  const editor = source(
+    "app/features/operator/room-types/components/StayRuleEditor.vue",
+  );
+  const validationViews = [
+    source("app/pages/app/w/[workspaceSlug]/room-types/new.vue"),
+    source("app/features/operator/room-types/components/RoomTypeBuilder.vue"),
+    source(
+      "app/features/operator/buildings/components/InitialInventorySetupView.vue",
+    ),
+  ];
+
+  assert.match(editor, /할인율 \(%\)/);
+  assert.match(editor, /max="100"/);
+  assert.match(editor, /placeholder="예: 10"/);
+  assert.doesNotMatch(editor, /max="1"/);
+  for (const view of validationViews) {
+    assert.match(view, /Number\(rule\.discountRate\) > 100/);
+    assert.match(view, /할인율은 0% 이상 100% 이하여야 합니다/);
+  }
+});
+
+test("stay rules offer night and month units without operational overrides", () => {
+  const editor = source(
+    "app/features/operator/room-types/components/StayRuleEditor.vue",
+  );
+  const validationViews = [
+    source("app/pages/app/w/[workspaceSlug]/room-types/new.vue"),
+    source("app/features/operator/room-types/components/RoomTypeBuilder.vue"),
+    source(
+      "app/features/operator/buildings/components/InitialInventorySetupView.vue",
+    ),
+  ];
+
+  assert.match(editor, /박 단위/);
+  assert.match(editor, /개월 단위/);
+  assert.match(editor, /monthPresets = \[1, 3, 6, 12\]/);
+  assert.match(editor, /value \* 30/);
+  assert.match(editor, /박으로 계산되어 저장됩니다/);
+  assert.doesNotMatch(editor, /체크인 override/);
+  assert.doesNotMatch(editor, /체크아웃 override/);
+  assert.doesNotMatch(editor, /<span>상태<\/span>/);
+  for (const view of validationViews) {
+    assert.match(view, /checkInTimeOverride: null/);
+    assert.match(view, /checkOutTimeOverride: null/);
+    assert.match(view, /status: "ACTIVE"/);
+  }
+});
+
 test("building-only and initial setup send every field accepted by their schemas", () => {
   const setup = source(
     "app/features/operator/buildings/components/InitialInventorySetupView.vue",

@@ -15,6 +15,7 @@ import {
   Settings,
   TriangleAlert,
 } from "@lucide/vue";
+import type { OperatorPropertyAdapter } from "~/adapters/operator/property-adapter";
 import type { Component } from "vue";
 import { operatorRoutes } from "~/routes/operator-routes";
 
@@ -37,8 +38,16 @@ const route = useRoute();
 const identity = useIdentity();
 const operatorWorkspace = useOperatorWorkspace();
 const settingsOpen = useState<boolean>("operator-settings-open", () => false);
-const { properties, selectedPropertyId, selectedProperty, selectProperty } =
-  useOperatorPropertyScope();
+const {
+  properties,
+  selectedPropertyId,
+  selectedProperty,
+  replaceProperties,
+  selectProperty,
+} = useOperatorPropertyScope();
+const { $operatorAdapter } = useNuxtApp() as unknown as {
+  $operatorAdapter?: OperatorPropertyAdapter;
+};
 const slug = computed(() => operatorWorkspace.activeSlug.value ?? "jinsung-stay");
 
 const propertyMenuOpen = ref(false);
@@ -46,6 +55,19 @@ const accountMenuOpen = ref(false);
 const managementOpen = ref(false);
 const propertyMenuRoot = ref<HTMLElement | null>(null);
 const accountMenuRoot = ref<HTMLElement | null>(null);
+let propertyRequestSequence = 0;
+
+async function loadPropertyScopes() {
+  const sequence = ++propertyRequestSequence;
+  if (!$operatorAdapter) return;
+  try {
+    const loaded = await $operatorAdapter.listProperties(slug.value);
+    if (sequence !== propertyRequestSequence) return;
+    replaceProperties(loaded);
+  } catch {
+    // 각 관리 화면이 자체 오류 상태를 제공하므로 사이드바는 기존 선택을 유지합니다.
+  }
+}
 
 const navigationItems = computed<NavigationItem[]>(() => [
   {
@@ -101,7 +123,7 @@ const managementItems = computed<ManagementItem[]>(() => [
     icon: DoorOpen,
   },
   {
-    label: "지점·객실 유형",
+    label: "지점·판매 상품",
     to: operatorRoutes.buildings(slug.value),
     icon: Building2,
   },
@@ -167,8 +189,17 @@ const signOut = async () => {
   await navigateTo(operatorRoutes.login);
 };
 
-onMounted(() => document.addEventListener("click", closeMenusOnOutsideClick));
-onBeforeUnmount(() => document.removeEventListener("click", closeMenusOnOutsideClick));
+onMounted(() => {
+  document.addEventListener("click", closeMenusOnOutsideClick);
+  void loadPropertyScopes();
+});
+onBeforeUnmount(() => {
+  propertyRequestSequence += 1;
+  document.removeEventListener("click", closeMenusOnOutsideClick);
+});
+watch(slug, () => {
+  void loadPropertyScopes();
+});
 
 watchEffect(() => {
   if (isManagementRoute.value) managementOpen.value = true;
@@ -216,7 +247,10 @@ watchEffect(() => {
             <Check v-if="selectedPropertyId === property.id" :size="16" aria-hidden="true" />
           </button>
           <div class="property-menu-actions">
-            <NuxtLink :to="operatorRoutes.buildingNew(slug)" @click="propertyMenuOpen = false">
+            <NuxtLink
+              :to="{ path: operatorRoutes.buildingNew(slug), query: { source: 'additional' } }"
+              @click="propertyMenuOpen = false"
+            >
               <Plus :size="15" aria-hidden="true" />
               새 지점 만들기
             </NuxtLink>

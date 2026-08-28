@@ -3,6 +3,37 @@ import { Plus, Trash2 } from "@lucide/vue";
 import type { OperatorStayRuleDraft } from "~/adapters/operator/property-adapter";
 
 const rules = defineModel<OperatorStayRuleDraft[]>({ required: true });
+const monthPresets = [1, 3, 6, 12] as const;
+
+type DurationUnit = "NIGHT" | "MONTH";
+
+const durationUnit = (rule: OperatorStayRuleDraft): DurationUnit =>
+  rule.durationUnit ?? "NIGHT";
+
+function syncDuration(rule: OperatorStayRuleDraft) {
+  const value = Number(rule.durationValue);
+  rule.minStayDays =
+    Number.isInteger(value) && value > 0
+      ? durationUnit(rule) === "MONTH"
+        ? value * 30
+        : value
+      : 0;
+}
+
+function setDurationUnit(rule: OperatorStayRuleDraft, unit: DurationUnit) {
+  if (durationUnit(rule) === unit) return;
+  const currentNights = Math.max(1, Number(rule.minStayDays) || 1);
+  rule.durationUnit = unit;
+  rule.durationValue =
+    unit === "MONTH" ? Math.ceil(currentNights / 30) : currentNights;
+  syncDuration(rule);
+}
+
+function setMonthPreset(rule: OperatorStayRuleDraft, months: number) {
+  rule.durationUnit = "MONTH";
+  rule.durationValue = months;
+  syncDuration(rule);
+}
 
 function addRule() {
   rules.value = [
@@ -10,6 +41,8 @@ function addRule() {
     {
       name: `체류 규칙 ${rules.value.length + 1}`,
       minStayDays: 1,
+      durationUnit: "NIGHT",
+      durationValue: 1,
       discountRate: 0,
       depositOverride: null,
       cleaningFeeOverride: null,
@@ -30,7 +63,7 @@ function removeRule(index: number) {
     <header>
       <div>
         <strong>체류 규칙</strong>
-        <p>최소 숙박일과 해당 조건의 할인·보증금·청소비·입퇴실 시간을 설정합니다.</p>
+        <p>최소 숙박 기간과 해당 조건의 할인·보증금·청소비를 설정합니다.</p>
       </div>
       <button type="button" @click="addRule">
         <Plus :size="14" aria-hidden="true" /> 규칙 추가
@@ -55,13 +88,56 @@ function removeRule(index: number) {
         </header>
         <div class="rule-fields">
           <label class="full"><span>규칙 이름</span><input v-model="rule.name" required maxlength="120" /></label>
-          <label><span>최소 숙박일</span><input v-model.number="rule.minStayDays" type="number" min="1" step="1" required /></label>
-          <label><span>할인율 (0~1)</span><input v-model.number="rule.discountRate" type="number" min="0" max="1" step="0.01" required /></label>
+          <div class="duration-field">
+            <label :for="`stay-duration-${index}`">최소 숙박 기간</label>
+            <div class="unit-selector" role="group" aria-label="숙박 기간 단위">
+              <button
+                type="button"
+                :class="{ active: durationUnit(rule) === 'NIGHT' }"
+                :aria-pressed="durationUnit(rule) === 'NIGHT'"
+                @click="setDurationUnit(rule, 'NIGHT')"
+              >박 단위</button>
+              <button
+                type="button"
+                :class="{ active: durationUnit(rule) === 'MONTH' }"
+                :aria-pressed="durationUnit(rule) === 'MONTH'"
+                @click="setDurationUnit(rule, 'MONTH')"
+              >개월 단위</button>
+            </div>
+            <div class="duration-input">
+              <input
+                :id="`stay-duration-${index}`"
+                v-model.number="rule.durationValue"
+                type="number"
+                min="1"
+                step="1"
+                required
+                @input="syncDuration(rule)"
+              />
+              <span>{{ durationUnit(rule) === "MONTH" ? "개월" : "박" }}</span>
+            </div>
+            <div v-if="durationUnit(rule) === 'MONTH'" class="month-presets" aria-label="개월 빠른 선택">
+              <button
+                v-for="months in monthPresets"
+                :key="months"
+                type="button"
+                :class="{ active: rule.durationValue === months }"
+                @click="setMonthPreset(rule, months)"
+              >{{ months }}개월</button>
+            </div>
+            <small v-if="durationUnit(rule) === 'MONTH'" class="duration-help">
+              현재 백엔드 기준으로 {{ rule.minStayDays }}박으로 계산되어 저장됩니다.
+            </small>
+          </div>
+          <label>
+            <span>할인율 (%)</span>
+            <div class="percent-input">
+              <input v-model.number="rule.discountRate" type="number" min="0" max="100" step="0.1" placeholder="예: 10" required />
+              <span aria-hidden="true">%</span>
+            </div>
+          </label>
           <label><span>보증금 override</span><input v-model.number="rule.depositOverride" type="number" min="0" step="10000" placeholder="기본값 사용" /></label>
           <label><span>청소비 override</span><input v-model.number="rule.cleaningFeeOverride" type="number" min="0" step="10000" placeholder="기본값 사용" /></label>
-          <label><span>체크인 override</span><input v-model="rule.checkInTimeOverride" type="time" /></label>
-          <label><span>체크아웃 override</span><input v-model="rule.checkOutTimeOverride" type="time" /></label>
-          <label><span>상태</span><select v-model="rule.status"><option value="ACTIVE">운영 중</option><option value="DRAFT">작성 중</option><option value="PAUSED">중지</option></select></label>
         </div>
       </article>
     </div>
@@ -83,9 +159,24 @@ function removeRule(index: number) {
 .rule-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .rule-fields label { display: grid; min-width: 0; gap: 6px; }
 .rule-fields label.full { grid-column: 1 / -1; }
-.rule-fields label span { color: var(--admin-charcoal); font-size: 10px; font-weight: 700; }
+.rule-fields label > span { color: var(--admin-charcoal); font-size: 10px; font-weight: 700; }
+.duration-field { display: grid; min-width: 0; gap: 6px; }
+.duration-field > label { color: var(--admin-charcoal); font-size: 10px; font-weight: 700; }
+.unit-selector { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.stay-rule-editor .unit-selector button { min-height: 34px; color: var(--admin-charcoal); background: #fff; }
+.stay-rule-editor .unit-selector button.active { border-color: var(--admin-primary); color: #fff; background: var(--admin-primary); }
 .rule-fields input,
 .rule-fields select { width: 100%; min-height: 38px; box-sizing: border-box; padding: 0 9px; border: 1px solid var(--admin-border); border-radius: var(--admin-radius-control); color: var(--admin-ink); background: #fff; font: inherit; font-size: 11px; }
+.duration-input,
+.percent-input { position: relative; }
+.duration-input input { padding-right: 42px; }
+.duration-input span,
+.percent-input span { position: absolute; top: 50%; right: 10px; color: var(--admin-muted); font-size: 10px; transform: translateY(-50%); pointer-events: none; }
+.percent-input input { padding-right: 30px; }
+.month-presets { display: flex; flex-wrap: wrap; gap: 5px; }
+.stay-rule-editor .month-presets button { min-height: 28px; padding: 0 8px; color: var(--admin-muted); background: #fff; }
+.stay-rule-editor .month-presets button.active { border-color: var(--admin-primary); color: var(--admin-primary); background: #eef7f3; }
+.duration-help { color: var(--admin-muted); font-size: 9px; line-height: 1.45; }
 .empty-rules { margin: 0 !important; padding: 9px; border: 1px dashed var(--admin-border-strong); border-radius: var(--admin-radius-control); text-align: center; }
 @media (max-width: 620px) { .stay-rule-editor > header { align-items: stretch; flex-direction: column; } .stay-rule-editor > header button { width: 100%; } .rule-fields { grid-template-columns: 1fr; } .rule-fields label.full { grid-column: auto; } }
 </style>

@@ -131,6 +131,8 @@ export type OperatorRatePlan = {
 export type OperatorStayRuleDraft = {
   name: string;
   minStayDays: number;
+  durationUnit?: "NIGHT" | "MONTH";
+  durationValue?: number;
   discountRate: number;
   depositOverride: number | null;
   cleaningFeeOverride: number | null;

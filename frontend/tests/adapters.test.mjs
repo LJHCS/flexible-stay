@@ -208,3 +208,16 @@ test("operator dashboard loads through its adapter and reacts to workspace chang
   );
   assert.match(view, /createErrorOverview\(/);
 });
+
+test("operator dashboard shows first-property onboarding only for an empty property list", () => {
+  const view = source(
+    "app/features/operator/dashboard/components/DashboardView.vue",
+  );
+
+  assert.match(view, /\$operatorAdapter\.listProperties\(workspaceSlug\.value\)/);
+  assert.match(view, /v-else-if="!properties\.length"/);
+  assert.match(view, /첫 지점을 등록해 볼까요\?/);
+  assert.match(view, /operatorRoutes\.buildingNew\(workspaceSlug\)/);
+  assert.match(view, /propertyLoadState === 'loading'/);
+  assert.match(view, /propertyLoadState === 'error'/);
+});

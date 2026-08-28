@@ -88,9 +88,18 @@ const createRoomTypeDraft = (): RoomTypeDraft => ({
 });
 
 const { workspaceSlug } = useOperatorWorkspaceRoute();
+const route = useRoute();
 const { $operatorAdapter } = useNuxtApp() as unknown as {
   $operatorAdapter?: OperatorPropertyAdapter;
 };
+const { upsertProperty, selectProperty } = useOperatorPropertyScope();
+
+const isFirstProperty = computed(() => route.query.source === "first");
+const backRoute = computed(() =>
+  isFirstProperty.value
+    ? operatorRoutes.dashboard(workspaceSlug.value)
+    : operatorRoutes.buildings(workspaceSlug.value),
+);
 
 const buildingForm = reactive({
   region: "",
@@ -102,11 +111,11 @@ const buildingForm = reactive({
   locationJson: "",
   infraJson: "",
   spotsJson: "",
-  status: "ACTIVE" as OperatorPropertyStatus,
+  status: "DRAFT" as OperatorPropertyStatus,
   accommodationPolicyJson: "",
   precautions: "",
 });
-const registrationMode = ref<RegistrationMode>("with-inventory");
+const registrationMode = ref<RegistrationMode>("building-only");
 const roomTypeDrafts = ref<RoomTypeDraft[]>([createRoomTypeDraft()]);
 const saveState = ref<SaveState>("idle");
 const errorMessage = ref("");
@@ -194,9 +203,9 @@ function stayRuleValidationError(
     if (
       !Number.isFinite(Number(rule.discountRate)) ||
       Number(rule.discountRate) < 0 ||
-      Number(rule.discountRate) > 1
+      Number(rule.discountRate) > 100
     ) {
-      return `${label}의 할인율은 0 이상 1 이하여야 합니다.`;
+      return `${label}의 할인율은 0% 이상 100% 이하여야 합니다.`;
     }
     const overrides: Array<[string, unknown]> = [
       ["보증금", rule.depositOverride],
@@ -219,9 +228,9 @@ function normalizeStayRules(rules: OperatorStayRuleDraft[]): OperatorStayRuleDra
     discountRate: Number(rule.discountRate),
     depositOverride: toNullableNumber(rule.depositOverride),
     cleaningFeeOverride: toNullableNumber(rule.cleaningFeeOverride),
-    checkInTimeOverride: rule.checkInTimeOverride || null,
-    checkOutTimeOverride: rule.checkOutTimeOverride || null,
-    status: rule.status,
+    checkInTimeOverride: null,
+    checkOutTimeOverride: null,
+    status: "ACTIVE",
   }));
 }
 
@@ -451,6 +460,21 @@ async function submitSetup() {
       });
     }
     saveState.value = "saved";
+    if (createdResult.value) {
+      upsertProperty(createdResult.value.building);
+      selectProperty(createdResult.value.building.id);
+      await navigateTo({
+        path: operatorRoutes.building(
+          workspaceSlug.value,
+          createdResult.value.building.id,
+        ),
+        query: {
+          setup: "1",
+          created: "1",
+          source: isFirstProperty.value ? "first" : "additional",
+        },
+      });
+    }
   } catch (error) {
     saveState.value = "idle";
     errorMessage.value = toErrorMessage(error);
@@ -462,15 +486,15 @@ async function submitSetup() {
   <div class="setup-page">
     <header class="page-header">
       <div>
-        <NuxtLink :to="operatorRoutes.buildings(workspaceSlug)" class="back-link">
-          지점 관리로 돌아가기
+        <NuxtLink :to="backRoute" class="back-link">
+          {{ isFirstProperty ? "운영 홈으로 돌아가기" : "지점 관리로 돌아가기" }}
         </NuxtLink>
-        <p class="eyebrow">Property registration</p>
-        <h1>지점 등록</h1>
-        <p>지점만 먼저 만들거나 객실 재고까지 한 번에 등록할 수 있습니다.</p>
+        <p class="eyebrow">{{ isFirstProperty ? "First property" : "New property" }}</p>
+        <h1>{{ isFirstProperty ? "첫 지점 만들기" : "새 지점 추가" }}</h1>
+        <p>지점을 초안으로 만든 뒤 상세 설정을 이어가거나, 객실 재고까지 한 번에 등록할 수 있습니다.</p>
       </div>
-      <NuxtLink :to="operatorRoutes.buildings(workspaceSlug)" class="secondary-action">
-        지점 목록
+      <NuxtLink :to="backRoute" class="secondary-action">
+        {{ isFirstProperty ? "운영 홈" : "지점 목록" }}
       </NuxtLink>
     </header>
 
@@ -518,7 +542,11 @@ async function submitSetup() {
       </div>
       <div class="result-actions">
         <NuxtLink :to="operatorRoutes.buildings(workspaceSlug)">목록 보기</NuxtLink>
-        <NuxtLink :to="operatorRoutes.building(workspaceSlug, createdResult.building.id)">상세 보기</NuxtLink>
+        <NuxtLink
+          :to="{ path: operatorRoutes.building(workspaceSlug, createdResult.building.id), query: { setup: '1' } }"
+        >
+          설정 계속하기
+        </NuxtLink>
       </div>
     </section>
 
@@ -796,11 +824,11 @@ async function submitSetup() {
       </p>
 
       <footer class="submit-bar">
-        <span v-if="registrationMode === 'building-only'">지점을 {{ buildingForm.status }} 상태로 저장하며 객실·요금·가용 재고는 생성하지 않습니다.</span>
+        <span v-if="registrationMode === 'building-only'">지점을 {{ buildingForm.status }} 상태로 만든 뒤 상세 설정 화면으로 이동합니다.</span>
         <span v-else>객실과 요금제를 함께 생성합니다. 체류 규칙은 전송되지만 조회 API에서 다시 확인할 수 없습니다.</span>
         <button type="submit" :disabled="saveState === 'saving'">
           <Save :size="16" aria-hidden="true" />
-          {{ saveState === "saving" ? "저장 중" : registrationMode === "building-only" ? "지점만 생성" : "초기 등록 저장" }}
+          {{ saveState === "saving" ? "저장 중" : registrationMode === "building-only" ? "지점 만들고 설정 계속" : "등록하고 설정 확인" }}
         </button>
       </footer>
     </form>

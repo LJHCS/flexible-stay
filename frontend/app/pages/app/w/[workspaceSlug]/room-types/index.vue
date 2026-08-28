@@ -20,7 +20,7 @@ definePageMeta({
   middleware: ["operator-auth", "workspace-context"],
 });
 
-useHead({ title: "객실 타입 관리 | Flexible Stay" });
+useHead({ title: "판매 상품 관리 | Flexible Stay" });
 
 const route = useRoute();
 const { workspaceSlug } = useOperatorWorkspaceRoute();
@@ -35,11 +35,32 @@ type RoomTypeRow = {
 
 const buildings = ref<OperatorPropertySummary[]>([]);
 const rows = ref<RoomTypeRow[]>([]);
+const scopedBuildingId = computed(() =>
+  typeof route.query.buildingId === "string"
+    ? route.query.buildingId.trim()
+    : "",
+);
+const isBuildingScoped = computed(() => Boolean(scopedBuildingId.value));
 const selectedBuildingId = ref(
   typeof route.query.buildingId === "string" ? route.query.buildingId : "all",
 );
 const isLoading = ref(true);
 const loadError = ref("");
+
+const scopedBuilding = computed(() =>
+  buildings.value.find(
+    (building) => building.id === scopedBuildingId.value,
+  ) ?? null,
+);
+const newRoomTypeRoute = computed(() => ({
+  path: operatorRoutes.roomTypeNew(workspaceSlug.value),
+  query: isBuildingScoped.value
+    ? {
+        buildingId: scopedBuildingId.value,
+        ...(route.query.setup === "1" ? { setup: "1" } : {}),
+      }
+    : undefined,
+}));
 
 const visibleRows = computed(() =>
   selectedBuildingId.value === "all"
@@ -73,9 +94,22 @@ async function loadRoomTypes() {
   rows.value = [];
   try {
     if (!$operatorAdapter) throw new Error("데이터 어댑터를 불러오지 못했습니다.");
-    buildings.value = [
+    const loadedBuildings = [
       ...(await $operatorAdapter.listProperties(workspaceSlug.value)),
     ];
+    if (isBuildingScoped.value) {
+      const matchedBuilding = loadedBuildings.find(
+        (building) => building.id === scopedBuildingId.value,
+      );
+      if (!matchedBuilding) {
+        throw new Error("선택한 지점을 찾을 수 없습니다.");
+      }
+      buildings.value = [matchedBuilding];
+      selectedBuildingId.value = matchedBuilding.id;
+    } else {
+      buildings.value = loadedBuildings;
+      selectedBuildingId.value = "all";
+    }
     const groups = await Promise.all(
       buildings.value.map(async (building) => ({
         building,
@@ -99,36 +133,48 @@ async function loadRoomTypes() {
 }
 
 onMounted(loadRoomTypes);
-watch(workspaceSlug, loadRoomTypes);
+watch([workspaceSlug, scopedBuildingId], loadRoomTypes);
 </script>
 
 <template>
   <div class="room-types-page">
     <header class="page-head">
       <div>
+        <NuxtLink
+          v-if="scopedBuilding"
+          class="back-link"
+          :to="operatorRoutes.building(workspaceSlug, scopedBuilding.id)"
+        >
+          {{ scopedBuilding.name }} 상세로 돌아가기
+        </NuxtLink>
         <p class="eyebrow">Room types</p>
-        <h1>객실 타입 관리</h1>
-        <p>판매 단위가 되는 공통 구조와 시설, 요금제를 관리합니다.</p>
+        <h1>판매 상품 관리</h1>
+        <p v-if="scopedBuilding">{{ scopedBuilding.name }}의 판매 상품, 구조·시설과 요금제를 관리합니다.</p>
+        <p v-else>지점별 판매 상품의 구조와 시설, 요금제를 관리합니다.</p>
       </div>
-      <NuxtLink :to="operatorRoutes.roomTypeNew(workspaceSlug)" class="primary-action">
-        <Plus :size="16" aria-hidden="true" />새 객실 타입
+      <NuxtLink :to="newRoomTypeRoute" class="primary-action">
+        <Plus :size="16" aria-hidden="true" />새 판매 상품
       </NuxtLink>
     </header>
 
     <section v-if="isLoading" class="state-panel" aria-live="polite">
       <LoaderCircle class="spin" :size="20" aria-hidden="true" />
-      <div><strong>객실 타입을 불러오는 중입니다.</strong><span>워크스페이스의 모든 지점을 확인하고 있습니다.</span></div>
+      <div><strong>판매 상품을 불러오는 중입니다.</strong><span>{{ isBuildingScoped ? "선택한 지점의 판매 상품을 확인하고 있습니다." : "워크스페이스의 모든 지점을 확인하고 있습니다." }}</span></div>
     </section>
 
     <section v-else-if="loadError" class="state-panel error-state" role="alert">
       <AlertCircle :size="20" aria-hidden="true" />
-      <div><strong>객실 타입을 불러오지 못했습니다.</strong><span>{{ loadError }}</span></div>
+      <div><strong>판매 상품을 불러오지 못했습니다.</strong><span>{{ loadError }}</span></div>
       <button type="button" @click="loadRoomTypes"><RefreshCw :size="14" aria-hidden="true" />다시 시도</button>
     </section>
 
     <template v-else>
       <section class="toolbar" aria-label="객실 타입 필터">
-        <label>
+        <div v-if="scopedBuilding" class="fixed-building">
+          <span>소속 지점</span>
+          <strong><Building2 :size="14" aria-hidden="true" />{{ scopedBuilding.name }}</strong>
+        </div>
+        <label v-else>
           <span>지점</span>
           <select v-model="selectedBuildingId">
             <option value="all">전체 지점</option>
@@ -150,16 +196,16 @@ watch(workspaceSlug, loadRoomTypes);
               <div><dt>기준 일 요금</dt><dd>{{ dailyRateLabel(row.roomType) }}</dd></div>
               <div><dt>요금제</dt><dd>{{ row.roomType.ratePlans.length ? `${row.roomType.ratePlans.length}개` : "상세에서 확인" }}</dd></div>
             </dl>
-            <NuxtLink :to="{ path: operatorRoutes.roomType(workspaceSlug, row.roomType.id), query: { buildingId: row.building.id } }">공통 정보와 요금제 보기</NuxtLink>
+            <NuxtLink :to="{ path: operatorRoutes.roomType(workspaceSlug, row.roomType.id), query: { buildingId: row.building.id } }">판매 상품 설정</NuxtLink>
           </div>
         </article>
       </section>
 
       <section v-else class="empty-state">
         <BedDouble :size="25" aria-hidden="true" />
-        <strong>{{ rows.length ? "선택한 지점에 객실 타입이 없습니다." : "등록된 객실 타입이 없습니다." }}</strong>
-        <p>객실별 상태가 아닌 판매 단위의 공통 정보부터 등록해 주세요.</p>
-        <NuxtLink :to="operatorRoutes.roomTypeNew(workspaceSlug)">객실 타입 등록</NuxtLink>
+        <strong>{{ rows.length ? "선택한 지점에 판매 상품이 없습니다." : "등록된 판매 상품이 없습니다." }}</strong>
+        <p>실제 객실 번호를 등록하기 전에 판매 상품 정보를 먼저 만들어 주세요.</p>
+        <NuxtLink :to="newRoomTypeRoute">판매 상품 등록</NuxtLink>
       </section>
     </template>
   </div>
@@ -174,6 +220,7 @@ h2,
 p { margin: 0; }
 h1 { color: var(--admin-ink); font-size: 32px; font-weight: 720; }
 .page-head p:last-child { margin-top: 8px; color: var(--admin-muted); font-size: 12px; }
+.back-link { display: inline-flex; margin-bottom: 7px; color: var(--admin-primary); font-size: 11px; font-weight: 750; text-decoration: none; }
 .primary-action,
 .state-panel button,
 .type-card a,
@@ -190,6 +237,9 @@ h1 { color: var(--admin-ink); font-size: 32px; font-weight: 720; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .toolbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; padding: 13px 15px; border: 1px solid var(--admin-border); border-radius: var(--admin-radius-control); background: var(--admin-canvas); }
 .toolbar label { display: grid; gap: 5px; }
+.fixed-building { display: grid; gap: 5px; }
+.fixed-building > span { color: var(--admin-muted); font-size: 10px; font-weight: 700; }
+.fixed-building strong { display: inline-flex; min-height: 38px; align-items: center; gap: 7px; color: var(--admin-ink); font-size: 12px; }
 .toolbar label span,
 .toolbar > span { color: var(--admin-muted); font-size: 10px; font-weight: 700; }
 .toolbar select { min-width: 220px; min-height: 38px; padding: 0 10px; border: 1px solid var(--admin-border); border-radius: var(--admin-radius-control); color: var(--admin-ink); background: #fff; font: inherit; font-size: 11px; }

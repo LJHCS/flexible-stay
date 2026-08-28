@@ -1,16 +1,25 @@
 <script setup lang="ts">
 import {
+  ArrowRight,
   BedDouble,
+  Building2,
+  Check,
   CircleAlert,
   ClipboardCheck,
   CreditCard,
   DoorOpen,
+  LoaderCircle,
   LogIn,
   Plus,
+  RefreshCw,
   Sparkles,
 } from "@lucide/vue";
 import type { Component } from "vue";
 import type { OperatorDashboardAdapter } from "~/adapters/operator/dashboard-adapter";
+import type {
+  OperatorPropertyAdapter,
+  OperatorPropertySummary,
+} from "~/adapters/operator/property-adapter";
 import { operatorRoutes } from "~/routes/operator-routes";
 import { useOperatorWorkspaceRoute } from "../../composables/useOperatorWorkspaceRoute";
 import type { DashboardMetric, DashboardOverview } from "../types";
@@ -20,10 +29,15 @@ type ScheduleTab = "arrival" | "departure" | "cleaning";
 
 const route = useRoute();
 const { workspaceSlug } = useOperatorWorkspaceRoute();
-const { selectedProperty, selectedPropertyId } = useOperatorPropertyScope();
-const { $dashboardAdapter } = useNuxtApp() as unknown as {
+const { selectedProperty, selectedPropertyId, replaceProperties } =
+  useOperatorPropertyScope();
+const { $dashboardAdapter, $operatorAdapter } = useNuxtApp() as unknown as {
   $dashboardAdapter?: OperatorDashboardAdapter;
+  $operatorAdapter?: OperatorPropertyAdapter;
 };
+const properties = ref<OperatorPropertySummary[]>([]);
+const propertyLoadState = ref<"loading" | "ready" | "error">("loading");
+const propertyLoadError = ref("");
 const chartRange = ref(7);
 const activeScheduleTab = ref<ScheduleTab>("arrival");
 const handledExceptions = ref<string[]>([]);
@@ -97,8 +111,11 @@ function createErrorOverview(
 
 const overview = ref<DashboardOverview>(createPendingOverview());
 let requestSequence = 0;
+let propertyRequestSequence = 0;
 
 async function loadDashboard() {
+  if (propertyLoadState.value !== "ready" || !properties.value.length) return;
+
   const sequence = ++requestSequence;
   try {
     if (!$dashboardAdapter) {
@@ -123,17 +140,57 @@ async function loadDashboard() {
   }
 }
 
+async function loadProperties() {
+  const sequence = ++propertyRequestSequence;
+  requestSequence += 1;
+  propertyLoadState.value = "loading";
+  propertyLoadError.value = "";
+  properties.value = [];
+
+  try {
+    if (!$operatorAdapter) {
+      throw new Error("지점 데이터 연결을 초기화하지 못했습니다.");
+    }
+    const loadedProperties = [
+      ...(await $operatorAdapter.listProperties(workspaceSlug.value)),
+    ];
+    if (sequence !== propertyRequestSequence) return;
+
+    properties.value = loadedProperties;
+    replaceProperties(loadedProperties);
+    propertyLoadState.value = "ready";
+
+    if (loadedProperties.length) {
+      overview.value = createPendingOverview();
+      await loadDashboard();
+    }
+  } catch (error) {
+    if (sequence !== propertyRequestSequence) return;
+    propertyLoadError.value =
+      error instanceof Error
+        ? error.message
+        : "지점 정보를 불러오지 못했습니다.";
+    propertyLoadState.value = "error";
+  }
+}
+
 onMounted(() => {
-  void loadDashboard();
+  void loadProperties();
 });
 
-watch([workspaceSlug, selectedBuildingId, selectedAsOf], () => {
+watch([workspaceSlug, selectedBuildingId, selectedAsOf], (next, previous) => {
+  if (next[0] !== previous[0]) {
+    void loadProperties();
+    return;
+  }
+  if (propertyLoadState.value !== "ready" || !properties.value.length) return;
   overview.value = createPendingOverview();
   void loadDashboard();
 });
 
 onBeforeUnmount(() => {
   requestSequence += 1;
+  propertyRequestSequence += 1;
 });
 
 const dateLabel = computed(() =>
@@ -279,6 +336,62 @@ function handleException(id: string) {
 
 <template>
   <div class="dashboard-home">
+    <section v-if="propertyLoadState === 'loading'" class="home-status-card" aria-live="polite">
+      <LoaderCircle class="spin" :size="22" aria-hidden="true" />
+      <div>
+        <strong>운영 홈을 준비하고 있습니다.</strong>
+        <span>등록된 지점을 확인하고 있어요.</span>
+      </div>
+    </section>
+
+    <section v-else-if="propertyLoadState === 'error'" class="home-status-card error-state" role="alert">
+      <CircleAlert :size="22" aria-hidden="true" />
+      <div>
+        <strong>지점 정보를 불러오지 못했습니다.</strong>
+        <span>{{ propertyLoadError }}</span>
+      </div>
+      <button type="button" @click="loadProperties">
+        <RefreshCw :size="15" aria-hidden="true" />
+        다시 시도
+      </button>
+    </section>
+
+    <section v-else-if="!properties.length" class="onboarding-card" aria-labelledby="first-property-title">
+      <div class="onboarding-copy">
+        <span class="onboarding-icon" aria-hidden="true"><Building2 :size="30" /></span>
+        <span class="onboarding-eyebrow">운영 준비 시작하기</span>
+        <h1 id="first-property-title">첫 지점을 등록해 볼까요?</h1>
+        <p>
+          지점명과 주소를 입력하면 운영을 시작할 수 있어요.<br />
+          객실과 요금은 지금 함께 등록하거나 나중에 추가할 수 있습니다.
+        </p>
+        <NuxtLink
+          :to="{ path: operatorRoutes.buildingNew(workspaceSlug), query: { source: 'first' } }"
+          class="onboarding-action"
+        >
+          첫 지점 등록하기
+          <ArrowRight :size="17" aria-hidden="true" />
+        </NuxtLink>
+        <small>약 2~3분 정도 걸려요.</small>
+      </div>
+
+      <ol class="onboarding-steps" aria-label="운영 시작 단계">
+        <li class="active">
+          <span>1</span>
+          <div><strong>지점 정보 등록</strong><small>지점명과 주소를 입력해요.</small></div>
+        </li>
+        <li>
+          <span>2</span>
+          <div><strong>객실 설정</strong><small>지금 등록하거나 나중에 추가할 수 있어요.</small></div>
+        </li>
+        <li>
+          <span><Check :size="15" aria-hidden="true" /></span>
+          <div><strong>운영 시작</strong><small>예약과 객실 운영을 시작해요.</small></div>
+        </li>
+      </ol>
+    </section>
+
+    <template v-else>
     <header class="dashboard-header">
       <div>
         <span class="scope-label">{{ selectedProperty.name }}</span>
@@ -364,11 +477,40 @@ function handleException(id: string) {
         </table>
       </div>
     </section>
+    </template>
   </div>
 </template>
 
 <style scoped>
 .dashboard-home { display: grid; width: min(100%, 1440px); gap: 17px; margin-inline: auto; color: #24324b; }
+.home-status-card { display: flex; min-height: 140px; align-items: center; gap: 13px; padding: 22px; border: 1px solid #e0e6ed; border-radius: 15px; color: #1769e0; background: #fff; box-shadow: 0 6px 24px rgb(18 43 79 / 3%); }
+.home-status-card > div { display: grid; flex: 1; gap: 5px; }
+.home-status-card strong { color: #10203d; font-size: 14px; }
+.home-status-card span { color: #768296; font-size: 11px; }
+.home-status-card button { display: inline-flex; min-height: 38px; align-items: center; gap: 7px; padding: 0 12px; border: 1px solid #dfe5ed; border-radius: 9px; color: #45536a; background: #fff; font: inherit; font-size: 10px; font-weight: 750; cursor: pointer; }
+.home-status-card button:hover { border-color: #b7c8e4; color: #1769e0; background: #f5f8fd; }
+.home-status-card.error-state { border-color: #efc9c4; color: #c33e35; background: #fff9f8; }
+.spin { animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.onboarding-card { display: grid; min-height: 540px; grid-template-columns: minmax(0, 1.2fr) minmax(320px, .8fr); align-items: center; gap: clamp(48px, 8vw, 112px); padding: clamp(44px, 7vw, 88px); border: 1px solid #dfe6ef; border-radius: 18px; background: linear-gradient(135deg, #fff 0%, #f8fbff 100%); box-shadow: 0 12px 36px rgb(18 43 79 / 5%); }
+.onboarding-copy { display: grid; justify-items: start; }
+.onboarding-icon { display: grid; width: 64px; height: 64px; place-items: center; margin-bottom: 23px; border-radius: 18px; color: #1769e0; background: #eaf2ff; }
+.onboarding-eyebrow { margin-bottom: 9px; color: #1769e0; font-size: 10px; font-weight: 800; letter-spacing: .08em; }
+.onboarding-copy h1 { max-width: 560px; margin: 0; color: #10203d; font-size: clamp(30px, 4vw, 42px); font-weight: 780; letter-spacing: -.045em; }
+.onboarding-copy p { max-width: 620px; margin: 16px 0 0; color: #68768b; font-size: 14px; line-height: 1.8; }
+.onboarding-action { display: inline-flex; min-height: 48px; align-items: center; gap: 9px; margin-top: 29px; padding: 0 18px; border-radius: 11px; color: #fff; background: #1769e0; font-size: 12px; font-weight: 780; text-decoration: none; box-shadow: 0 10px 22px rgb(23 105 224 / 20%); }
+.onboarding-action:hover { background: #125bbf; }
+.onboarding-copy > small { margin-top: 10px; color: #8a95a7; font-size: 10px; }
+.onboarding-steps { display: grid; gap: 0; margin: 0; padding: 25px; border: 1px solid #e1e7ef; border-radius: 15px; background: #fff; list-style: none; box-shadow: 0 8px 26px rgb(18 43 79 / 4%); }
+.onboarding-steps li { position: relative; display: grid; min-height: 82px; grid-template-columns: 38px minmax(0, 1fr); align-items: start; gap: 13px; color: #8a95a7; }
+.onboarding-steps li:not(:last-child)::after { position: absolute; inset: 38px auto 0 18px; width: 1px; height: 44px; background: #dfe5ed; content: ""; }
+.onboarding-steps li > span { display: grid; width: 38px; height: 38px; place-items: center; border: 1px solid #dfe5ed; border-radius: 50%; color: #758196; background: #fff; font-size: 11px; font-weight: 800; }
+.onboarding-steps li.active > span { border-color: #1769e0; color: #fff; background: #1769e0; box-shadow: 0 6px 16px rgb(23 105 224 / 18%); }
+.onboarding-steps li > div { display: grid; gap: 5px; padding-top: 2px; }
+.onboarding-steps strong { color: #32415a; font-size: 12px; }
+.onboarding-steps li.active strong { color: #1769e0; }
+.onboarding-steps small { color: #8a95a7; font-size: 10px; line-height: 1.5; }
 .dashboard-header { display: flex; min-height: 72px; align-items: flex-end; justify-content: space-between; gap: 24px; }
 .scope-label { display: block; margin-bottom: 3px; color: #1769e0; font-size: 9px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
 h1 { margin: 0; color: #10203d; font-size: clamp(28px, 3vw, 34px); font-weight: 780; letter-spacing: -.045em; }
@@ -446,10 +588,17 @@ td strong { color: #2d3b53; }
 }
 
 @media (max-width: 1020px) {
+  .onboarding-card { grid-template-columns: 1fr; gap: 36px; }
   .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 650px) {
+  .home-status-card { align-items: flex-start; flex-direction: column; }
+  .home-status-card button { width: 100%; justify-content: center; }
+  .onboarding-card { min-height: auto; padding: 28px 22px; }
+  .onboarding-copy p br { display: none; }
+  .onboarding-action { width: 100%; box-sizing: border-box; justify-content: center; }
+  .onboarding-steps { width: 100%; box-sizing: border-box; padding: 20px; }
   .dashboard-header { align-items: flex-start; flex-direction: column; }
   .header-actions { width: 100%; justify-content: space-between; }
   .metrics-grid { grid-template-columns: 1fr; }

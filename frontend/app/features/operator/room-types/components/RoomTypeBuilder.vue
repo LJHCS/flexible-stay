@@ -150,9 +150,9 @@ function stayRuleValidationError(rules: OperatorStayRuleDraft[]): string {
     if (
       !Number.isFinite(Number(rule.discountRate)) ||
       Number(rule.discountRate) < 0 ||
-      Number(rule.discountRate) > 1
+      Number(rule.discountRate) > 100
     ) {
-      return `${label}의 할인율은 0 이상 1 이하여야 합니다.`;
+      return `${label}의 할인율은 0% 이상 100% 이하여야 합니다.`;
     }
     const overrides: Array<[string, unknown]> = [
       ["보증금", rule.depositOverride],
@@ -175,9 +175,9 @@ function normalizeStayRules(rules: OperatorStayRuleDraft[]): OperatorStayRuleDra
     discountRate: Number(rule.discountRate),
     depositOverride: toNullableNumber(rule.depositOverride),
     cleaningFeeOverride: toNullableNumber(rule.cleaningFeeOverride),
-    checkInTimeOverride: rule.checkInTimeOverride || null,
-    checkOutTimeOverride: rule.checkOutTimeOverride || null,
-    status: rule.status,
+    checkInTimeOverride: null,
+    checkOutTimeOverride: null,
+    status: "ACTIVE",
   }));
 }
 
@@ -407,7 +407,7 @@ watch([workspaceSlug, () => props.roomTypeId], () => {
   <div v-else class="builder">
     <aside class="builder-steps" aria-label="객실 타입 편집 섹션">
       <p class="eyebrow">Room type editor</p>
-      <h2>공통 정보 설정</h2>
+      <h2>판매 상품 설정</h2>
       <button v-for="(section, index) in sections" :key="section.id" type="button" class="step-button" :class="{ active: activeSection === section.id }" :aria-current="activeSection === section.id ? 'step' : undefined" @click="activeSection = section.id"><span>{{ String(index + 1).padStart(2, "0") }}</span>{{ section.label }}</button>
       <div class="completion"><div><span>필수 정보</span><strong>{{ completionPercent }}%</strong></div><div class="progress-track"><span :style="{ width: `${completionPercent}%` }" /></div></div>
     </aside>
@@ -467,7 +467,7 @@ watch([workspaceSlug, () => props.roomTypeId], () => {
       </section>
 
       <p v-if="formError" class="form-error" role="alert"><AlertCircle :size="16" aria-hidden="true" />{{ formError }}</p>
-      <p v-else-if="saveState === 'saved'" class="saved-message" role="status"><CheckCircle2 :size="16" aria-hidden="true" />객실 타입 공통 정보를 저장했습니다.</p>
+      <p v-else-if="saveState === 'saved'" class="saved-message" role="status"><CheckCircle2 :size="16" aria-hidden="true" />판매 상품 정보를 저장했습니다.</p>
     </form>
 
     <aside class="preview-panel">
