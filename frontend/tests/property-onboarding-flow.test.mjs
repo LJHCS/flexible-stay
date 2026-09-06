@@ -3,9 +3,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { mockOperatorAdapter } from "../app/adapters/operator/mock-operator-adapter.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const source = (path) => readFileSync(join(root, path), "utf8");
+
+test("mock operator starts without properties for first-user onboarding", async () => {
+  assert.deepEqual(await mockOperatorAdapter.listProperties("jinsung-stay"), []);
+});
 
 test("first and additional property entry points carry separate onboarding context", () => {
   const dashboard = source(

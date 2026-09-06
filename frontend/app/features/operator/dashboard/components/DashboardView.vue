@@ -2,14 +2,15 @@
 import {
   ArrowRight,
   BedDouble,
-  Building2,
   Check,
   CircleAlert,
   ClipboardCheck,
+  Clock3,
   CreditCard,
   DoorOpen,
   LoaderCircle,
   LogIn,
+  Pencil,
   Plus,
   RefreshCw,
   Sparkles,
@@ -335,7 +336,10 @@ function handleException(id: string) {
 </script>
 
 <template>
-  <div class="dashboard-home">
+  <div
+    class="dashboard-home"
+    :class="{ 'dashboard-home--onboarding': propertyLoadState === 'ready' && !properties.length }"
+  >
     <section v-if="propertyLoadState === 'loading'" class="home-status-card" aria-live="polite">
       <LoaderCircle class="spin" :size="22" aria-hidden="true" />
       <div>
@@ -356,27 +360,38 @@ function handleException(id: string) {
       </button>
     </section>
 
-    <section v-else-if="!properties.length" class="onboarding-card" aria-labelledby="first-property-title">
+    <section
+      v-else-if="!properties.length"
+      class="onboarding-stage"
+      aria-labelledby="first-property-title"
+      aria-describedby="first-property-description"
+    >
       <div class="onboarding-copy">
-        <span class="onboarding-icon" aria-hidden="true"><Building2 :size="30" /></span>
-        <span class="onboarding-eyebrow">운영 준비 시작하기</span>
-        <h1 id="first-property-title">첫 지점을 등록해 볼까요?</h1>
-        <p>
-          지점명과 주소를 입력하면 운영을 시작할 수 있어요.<br />
-          객실과 요금은 지금 함께 등록하거나 나중에 추가할 수 있습니다.
+        <span class="onboarding-eyebrow">운영 준비 · 1단계</span>
+        <h1 id="first-property-title">
+          <span>첫 지점을 등록하고</span>
+          <span>운영 준비를 시작하세요</span>
+        </h1>
+        <p id="first-property-description">
+          지점명과 주소만 입력하면 지점이 생성됩니다.<br />
+          판매 상품과 객실, 요금은 다음 단계에서 설정할 수 있어요.
         </p>
+        <div class="onboarding-meta" aria-label="지점 등록 안내">
+          <span><ClipboardCheck :size="16" aria-hidden="true" />필수 항목 3개</span>
+          <span><Clock3 :size="16" aria-hidden="true" />약 2분</span>
+          <span><Pencil :size="16" aria-hidden="true" />나중에 수정 가능</span>
+        </div>
         <NuxtLink
           :to="{ path: operatorRoutes.buildingNew(workspaceSlug), query: { source: 'first' } }"
           class="onboarding-action"
         >
-          첫 지점 등록하기
+          지점 정보 입력하기
           <ArrowRight :size="17" aria-hidden="true" />
         </NuxtLink>
-        <small>약 2~3분 정도 걸려요.</small>
       </div>
 
       <ol class="onboarding-steps" aria-label="운영 시작 단계">
-        <li class="active">
+        <li class="active" aria-current="step">
           <span>1</span>
           <div><strong>지점 정보 등록</strong><small>지점명과 주소를 입력해요.</small></div>
         </li>
@@ -483,6 +498,7 @@ function handleException(id: string) {
 
 <style scoped>
 .dashboard-home { display: grid; width: min(100%, 1440px); gap: 17px; margin-inline: auto; color: #24324b; }
+.dashboard-home--onboarding { width: 100%; max-width: none; min-height: calc(100vh - 75px); }
 .home-status-card { display: flex; min-height: 140px; align-items: center; gap: 13px; padding: 22px; border: 1px solid #e0e6ed; border-radius: 15px; color: #1769e0; background: #fff; box-shadow: 0 6px 24px rgb(18 43 79 / 3%); }
 .home-status-card > div { display: grid; flex: 1; gap: 5px; }
 .home-status-card strong { color: #10203d; font-size: 14px; }
@@ -493,21 +509,23 @@ function handleException(id: string) {
 .spin { animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-.onboarding-card { display: grid; min-height: 540px; grid-template-columns: minmax(0, 1.2fr) minmax(320px, .8fr); align-items: center; gap: clamp(48px, 8vw, 112px); padding: clamp(44px, 7vw, 88px); border: 1px solid #dfe6ef; border-radius: 18px; background: linear-gradient(135deg, #fff 0%, #f8fbff 100%); box-shadow: 0 12px 36px rgb(18 43 79 / 5%); }
+.onboarding-stage { display: grid; width: 100%; min-height: calc(100vh - 75px); grid-template-columns: minmax(0, 620px) minmax(320px, 400px); align-items: center; justify-content: center; gap: clamp(64px, 7vw, 112px); padding: 56px clamp(24px, 4vw, 64px); box-sizing: border-box; }
 .onboarding-copy { display: grid; justify-items: start; }
-.onboarding-icon { display: grid; width: 64px; height: 64px; place-items: center; margin-bottom: 23px; border-radius: 18px; color: #1769e0; background: #eaf2ff; }
-.onboarding-eyebrow { margin-bottom: 9px; color: #1769e0; font-size: 10px; font-weight: 800; letter-spacing: .08em; }
-.onboarding-copy h1 { max-width: 560px; margin: 0; color: #10203d; font-size: clamp(30px, 4vw, 42px); font-weight: 780; letter-spacing: -.045em; }
-.onboarding-copy p { max-width: 620px; margin: 16px 0 0; color: #68768b; font-size: 14px; line-height: 1.8; }
-.onboarding-action { display: inline-flex; min-height: 48px; align-items: center; gap: 9px; margin-top: 29px; padding: 0 18px; border-radius: 11px; color: #fff; background: #1769e0; font-size: 12px; font-weight: 780; text-decoration: none; box-shadow: 0 10px 22px rgb(23 105 224 / 20%); }
-.onboarding-action:hover { background: #125bbf; }
-.onboarding-copy > small { margin-top: 10px; color: #8a95a7; font-size: 10px; }
-.onboarding-steps { display: grid; gap: 0; margin: 0; padding: 25px; border: 1px solid #e1e7ef; border-radius: 15px; background: #fff; list-style: none; box-shadow: 0 8px 26px rgb(18 43 79 / 4%); }
-.onboarding-steps li { position: relative; display: grid; min-height: 82px; grid-template-columns: 38px minmax(0, 1fr); align-items: start; gap: 13px; color: #8a95a7; }
-.onboarding-steps li:not(:last-child)::after { position: absolute; inset: 38px auto 0 18px; width: 1px; height: 44px; background: #dfe5ed; content: ""; }
+.onboarding-eyebrow { margin-bottom: 24px; color: #1769e0; font-size: 12px; font-weight: 800; letter-spacing: -.01em; }
+.onboarding-copy h1 { max-width: 620px; margin: 0; color: #10203d; font-size: clamp(36px, 3.2vw, 48px); font-weight: 780; line-height: 1.28; letter-spacing: -.045em; }
+.onboarding-copy h1 span { display: block; }
+.onboarding-copy p { max-width: 620px; margin: 24px 0 0; color: #68768b; font-size: 15px; line-height: 1.8; }
+.onboarding-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; margin-top: 31px; color: #66758c; font-size: 13px; }
+.onboarding-meta span { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.onboarding-action { display: inline-flex; min-width: 230px; min-height: 60px; align-items: center; justify-content: space-between; gap: 12px; margin-top: 36px; padding: 0 24px; border-radius: 9px; box-sizing: border-box; color: #fff; background: #1769e0; font-size: 15px; font-weight: 780; text-decoration: none; box-shadow: 0 10px 22px rgb(23 105 224 / 20%); transition: background-color .18s ease, box-shadow .18s ease, transform .18s ease; }
+.onboarding-action:hover { background: #125bbf; box-shadow: 0 12px 26px rgb(23 105 224 / 24%); transform: translateY(-1px); }
+.onboarding-action:focus-visible { outline: 3px solid rgb(23 105 224 / 24%); outline-offset: 3px; }
+.onboarding-steps { display: grid; width: 100%; min-height: 355px; align-content: center; gap: 0; margin: 0; padding: 30px; border: 1px solid #e1e7ef; border-radius: 15px; box-sizing: border-box; background: #fff; list-style: none; box-shadow: 0 8px 26px rgb(18 43 79 / 4%); }
+.onboarding-steps li { position: relative; display: grid; min-height: 98px; grid-template-columns: 38px minmax(0, 1fr); align-items: center; gap: 15px; color: #8a95a7; }
+.onboarding-steps li:not(:last-child)::after { position: absolute; top: calc(50% + 19px); left: 18px; width: 1px; height: 60px; background: #dfe5ed; content: ""; }
 .onboarding-steps li > span { display: grid; width: 38px; height: 38px; place-items: center; border: 1px solid #dfe5ed; border-radius: 50%; color: #758196; background: #fff; font-size: 11px; font-weight: 800; }
 .onboarding-steps li.active > span { border-color: #1769e0; color: #fff; background: #1769e0; box-shadow: 0 6px 16px rgb(23 105 224 / 18%); }
-.onboarding-steps li > div { display: grid; gap: 5px; padding-top: 2px; }
+.onboarding-steps li > div { display: grid; gap: 5px; }
 .onboarding-steps strong { color: #32415a; font-size: 12px; }
 .onboarding-steps li.active strong { color: #1769e0; }
 .onboarding-steps small { color: #8a95a7; font-size: 10px; line-height: 1.5; }
@@ -588,15 +606,20 @@ td strong { color: #2d3b53; }
 }
 
 @media (max-width: 1020px) {
-  .onboarding-card { grid-template-columns: 1fr; gap: 36px; }
+  .dashboard-home--onboarding,
+  .onboarding-stage { min-height: auto; }
+  .onboarding-stage { width: min(100%, 720px); grid-template-columns: 1fr; gap: 42px; margin-inline: auto; padding-block: 56px; }
   .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-@media (max-width: 650px) {
+@media (max-width: 680px) {
   .home-status-card { align-items: flex-start; flex-direction: column; }
   .home-status-card button { width: 100%; justify-content: center; }
-  .onboarding-card { min-height: auto; padding: 28px 22px; }
+  .onboarding-stage { padding: 36px 6px 48px; }
+  .onboarding-eyebrow { margin-bottom: 16px; }
+  .onboarding-copy h1 { font-size: clamp(31px, 10vw, 40px); }
   .onboarding-copy p br { display: none; }
+  .onboarding-meta { gap: 12px 16px; margin-top: 24px; font-size: 12px; }
   .onboarding-action { width: 100%; box-sizing: border-box; justify-content: center; }
   .onboarding-steps { width: 100%; box-sizing: border-box; padding: 20px; }
   .dashboard-header { align-items: flex-start; flex-direction: column; }

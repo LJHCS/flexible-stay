@@ -22,7 +22,7 @@ import type {
   OperatorReservationSummary,
 } from "~/features/operator/reservations/types";
 
-const properties: OperatorPropertyDetail[] = [
+const propertyFixtures: OperatorPropertyDetail[] = [
   {
     id: "building-jinsung",
     workspaceSlug: "jinsung-stay",
@@ -43,7 +43,7 @@ const properties: OperatorPropertyDetail[] = [
   },
 ];
 
-const roomTypes: OperatorRoomType[] = [
+const roomTypeFixtures: OperatorRoomType[] = [
   {
     id: "room-type-standard",
     buildingId: "building-jinsung",
@@ -74,7 +74,7 @@ const roomTypes: OperatorRoomType[] = [
   },
 ];
 
-const rooms: OperatorRoom[] = [
+const roomFixtures: OperatorRoom[] = [
   {
     id: "room-401",
     buildingId: "building-jinsung",
@@ -97,7 +97,7 @@ const rooms: OperatorRoom[] = [
   },
 ];
 
-const reservations: OperatorReservationSummary[] = [
+const reservationFixtures: OperatorReservationSummary[] = [
   {
     id: "reservation-401",
     workspaceSlug: "jinsung-stay",
@@ -134,6 +134,24 @@ const reservations: OperatorReservationSummary[] = [
     cancellationReason: null,
   },
 ];
+
+// 실제 신규 관리자와 동일하게 mock 앱은 빈 운영 데이터로 시작한다.
+// 기존 샘플 데이터는 화면 기본값으로 노출하지 않고 자동 테스트에서만 명시적으로 주입한다.
+const properties: OperatorPropertyDetail[] = [];
+const roomTypes: OperatorRoomType[] = [];
+const rooms: OperatorRoom[] = [];
+const reservations: OperatorReservationSummary[] = [];
+
+export function seedMockOperatorDataForTests() {
+  properties.splice(0, properties.length, ...structuredClone(propertyFixtures));
+  roomTypes.splice(0, roomTypes.length, ...structuredClone(roomTypeFixtures));
+  rooms.splice(0, rooms.length, ...structuredClone(roomFixtures));
+  reservations.splice(
+    0,
+    reservations.length,
+    ...structuredClone(reservationFixtures),
+  );
+}
 
 const copyPropertySummary = (
   property: OperatorPropertyDetail,

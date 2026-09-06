@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   DoorOpen,
   Plus,
-  Save,
   Trash2,
   WandSparkles,
 } from "@lucide/vue";
@@ -486,178 +485,194 @@ async function submitSetup() {
   <div class="setup-page">
     <header class="page-header">
       <div>
-        <NuxtLink :to="backRoute" class="back-link">
-          {{ isFirstProperty ? "운영 홈으로 돌아가기" : "지점 관리로 돌아가기" }}
-        </NuxtLink>
-        <p class="eyebrow">{{ isFirstProperty ? "First property" : "New property" }}</p>
-        <h1>{{ isFirstProperty ? "첫 지점 만들기" : "새 지점 추가" }}</h1>
-        <p>지점을 초안으로 만든 뒤 상세 설정을 이어가거나, 객실 재고까지 한 번에 등록할 수 있습니다.</p>
+        <h1>{{ isFirstProperty ? "첫 지점을 등록하세요" : "새 지점을 추가하세요" }}</h1>
+        <p>필수 정보부터 입력하고 상세 설정은 이어서 완료할 수 있어요.</p>
       </div>
-      <NuxtLink :to="backRoute" class="secondary-action">
-        {{ isFirstProperty ? "운영 홈" : "지점 목록" }}
-      </NuxtLink>
     </header>
 
-    <section class="mode-selector" aria-labelledby="registration-mode-title">
-      <header>
-        <span>1</span>
-        <div>
-          <h2 id="registration-mode-title">등록 범위를 선택하세요</h2>
-          <p>선택한 방식에 따라 필요한 정보만 요청합니다.</p>
-        </div>
-      </header>
-      <div class="mode-options">
-        <button
-          type="button"
-          :aria-pressed="registrationMode === 'building-only'"
-          :class="{ active: registrationMode === 'building-only' }"
-          @click="selectRegistrationMode('building-only')"
-        >
-          <Building2 :size="19" aria-hidden="true" />
-          <span><strong>지점만 생성</strong><small>상태와 상세 정보를 지정해 지점을 만든 뒤 객실 타입과 객실을 나중에 추가합니다.</small></span>
-        </button>
-        <button
-          type="button"
-          :aria-pressed="registrationMode === 'with-inventory'"
-          :class="{ active: registrationMode === 'with-inventory' }"
-          @click="selectRegistrationMode('with-inventory')"
-        >
-          <DoorOpen :size="19" aria-hidden="true" />
-          <span><strong>객실까지 한 번에</strong><small>지점, 객실 타입, 기본 요금제와 실제 호실을 함께 등록합니다.</small></span>
-        </button>
-      </div>
+    <section class="setup-progress" aria-label="지점 등록 진행률">
+      <progress :value="1" :max="3">1 / 3</progress>
+      <strong>1 / 3 지점 정보</strong>
     </section>
 
-    <section v-if="createdResult" class="result-panel" role="status">
-      <CheckCircle2 :size="20" aria-hidden="true" />
-      <div>
-        <strong>{{ createdResult.building.name }} 등록 완료</strong>
-        <span v-if="registrationMode === 'building-only'">
-          {{ createdResult.building.status }} 지점으로 저장됐습니다. 객실 재고는 생성하지 않았습니다.
-        </span>
-        <span v-else>
-          객실 타입 {{ createdResult.roomTypeCount }}개, 객실 {{ createdResult.roomCount }}개가 등록됐습니다.
-          <template v-if="totalStayRuleCount"> 체류 규칙 {{ totalStayRuleCount }}개도 요청에 포함했지만 현재 조회 API로는 다시 확인할 수 없습니다.</template>
-        </span>
-      </div>
-      <div class="result-actions">
-        <NuxtLink :to="operatorRoutes.buildings(workspaceSlug)">목록 보기</NuxtLink>
-        <NuxtLink
-          :to="{ path: operatorRoutes.building(workspaceSlug, createdResult.building.id), query: { setup: '1' } }"
-        >
-          설정 계속하기
-        </NuxtLink>
-      </div>
-    </section>
+    <div class="setup-workspace">
+      <aside class="setup-rail" aria-label="지점 등록 단계">
+        <ol>
+          <li class="done">
+            <CheckCircle2 :size="26" aria-hidden="true" />
+            <div><strong>등록 범위</strong><small>{{ registrationMode === "building-only" ? "지점만 먼저 생성합니다" : "객실까지 함께 생성합니다" }}</small></div>
+          </li>
+          <li class="active" aria-current="step">
+            <span>2</span>
+            <div><strong>지점 정보</strong><small>기본 정보를 입력합니다</small></div>
+          </li>
+          <li>
+            <span>3</span>
+            <div><strong>객실 설정</strong><small>객실과 요금제를 설정합니다</small></div>
+          </li>
+          <li>
+            <span>4</span>
+            <div><strong>확인 및 생성</strong><small>입력 내용을 검토하고 생성합니다</small></div>
+          </li>
+        </ol>
+      </aside>
 
-    <section
-      class="summary-grid"
-      :class="{ 'summary-grid--building': registrationMode === 'building-only' }"
-      aria-label="등록 요약"
-    >
-      <article>
-        <span>지역</span>
-        <strong>{{ buildingForm.region || "미입력" }}</strong>
-      </article>
-      <article v-if="registrationMode === 'with-inventory'">
-        <span>객실 타입</span>
-        <strong>{{ roomTypeDrafts.length }}개</strong>
-      </article>
-      <article v-if="registrationMode === 'with-inventory'">
-        <span>객실 수</span>
-        <strong>{{ totalRoomCount }}개</strong>
-      </article>
-      <article v-if="registrationMode === 'with-inventory'">
-        <span>1일 총 기준가</span>
-        <strong>{{ formattedTotalDailyRent }}원</strong>
-      </article>
-      <article v-else>
-        <span>생성 상태</span>
-        <strong>{{ buildingForm.status }}</strong>
-      </article>
-    </section>
-
-    <form class="setup-form" @submit.prevent="submitSetup">
-      <section class="form-panel">
-        <header class="panel-header">
-          <Building2 :size="19" aria-hidden="true" />
-          <div>
-            <h2>지점 정보</h2>
-            <p>운영 재고가 소속될 지역과 주소입니다.</p>
-          </div>
-        </header>
-
-        <div class="field-grid">
-          <label>
-            <span>지역 {{ registrationMode === "with-inventory" ? "(필수)" : "(선택)" }}</span>
-            <input
-              v-model="buildingForm.region"
-              :required="registrationMode === 'with-inventory'"
-              maxlength="80"
-              placeholder="예: 서울 성동구 성수동"
-            />
-          </label>
-          <label>
-            <span>지점명</span>
-            <input
-              v-model="buildingForm.name"
-              required
-              maxlength="80"
-              placeholder="예: 진성빌딩"
-            />
-          </label>
-          <label class="full">
-            <span>주소</span>
-            <input
-              v-model="buildingForm.address"
-              required
-              maxlength="160"
-              placeholder="도로명 주소"
-            />
-          </label>
-          <label>
-            <span>시간대</span>
-            <select v-model="buildingForm.timezone">
-              <option value="Asia/Seoul">Asia/Seoul</option>
-              <option value="UTC">UTC</option>
-            </select>
-          </label>
-          <label>
-            <span>지점 상태</span>
-            <select v-model="buildingForm.status">
-              <option value="ACTIVE">운영 중</option>
-              <option value="DRAFT">작성 중</option>
-              <option value="PAUSED">중지</option>
-            </select>
-          </label>
-          <label class="full">
-            <span>지점 소개</span>
-            <textarea v-model="buildingForm.overview" rows="4" placeholder="숙소와 운영 특징을 입력하세요." />
-          </label>
-          <label class="full">
-            <span>주의사항</span>
-            <textarea v-model="buildingForm.precautions" rows="4" placeholder="입실 전 확인할 주의사항" />
-          </label>
-        </div>
-
-        <details v-if="registrationMode === 'building-only'" class="advanced-fields">
-          <summary>지점 상세 필드 입력</summary>
-          <p>일반 지점 생성 API가 받는 이미지·위치·인프라·명소·숙소 정책을 함께 저장합니다.</p>
-          <div class="field-grid">
-            <label class="full">
-              <span>대표 이미지 URL</span>
-              <input v-model="buildingForm.overviewImage" type="url" placeholder="https://..." />
-            </label>
-            <label><span>위치 JSON 객체</span><textarea v-model="buildingForm.locationJson" rows="6" spellcheck="false" placeholder='{ "lat": 37.5, "lng": 127.0 }' /></label>
-            <label><span>숙소 정책 JSON 객체</span><textarea v-model="buildingForm.accommodationPolicyJson" rows="6" spellcheck="false" placeholder='{ "pets": false }' /></label>
-            <label><span>인프라 JSON 객체 배열</span><textarea v-model="buildingForm.infraJson" rows="6" spellcheck="false" placeholder='[{ "name": "엘리베이터" }]' /></label>
-            <label><span>주변 명소 JSON 객체 배열</span><textarea v-model="buildingForm.spotsJson" rows="6" spellcheck="false" placeholder='[{ "name": "성수역" }]' /></label>
+      <div class="setup-content">
+        <details class="mode-selector">
+          <summary>
+            <Building2 v-if="registrationMode === 'building-only'" :size="21" aria-hidden="true" />
+            <DoorOpen v-else :size="21" aria-hidden="true" />
+            <span>
+              <strong>{{ registrationMode === "building-only" ? "지점만 먼저 생성합니다" : "객실까지 한 번에 등록합니다" }}</strong>
+              <small v-if="registrationMode === 'building-only'">상세한 정책 정보는 지점이 생성된 후에 각 메뉴에서 입력할 수 있습니다.</small>
+              <small v-else>지점, 객실 타입, 기본 요금제와 실제 호실을 함께 등록합니다.</small>
+            </span>
+            <b>등록 범위 변경</b>
+          </summary>
+          <div class="mode-options" aria-labelledby="registration-mode-title">
+            <h2 id="registration-mode-title">등록 범위를 선택하세요</h2>
+            <button
+              type="button"
+              :aria-pressed="registrationMode === 'building-only'"
+              :class="{ active: registrationMode === 'building-only' }"
+              @click="selectRegistrationMode('building-only')"
+            >
+              <Building2 :size="19" aria-hidden="true" />
+              <span><strong>지점만 생성</strong><small>상태와 상세 정보를 지정해 지점을 만든 뒤 객실 타입과 객실을 나중에 추가합니다.</small></span>
+            </button>
+            <button
+              type="button"
+              :aria-pressed="registrationMode === 'with-inventory'"
+              :class="{ active: registrationMode === 'with-inventory' }"
+              @click="selectRegistrationMode('with-inventory')"
+            >
+              <DoorOpen :size="19" aria-hidden="true" />
+              <span><strong>객실까지 한 번에</strong><small>지점, 객실 타입, 기본 요금제와 실제 호실을 함께 등록합니다.</small></span>
+            </button>
           </div>
         </details>
-        <p v-else class="schema-limit">
-          초기 일괄 등록 API는 대표 이미지·위치·인프라·명소·숙소 정책을 받지 않습니다. 이 필드가 필요하면 “지점만 생성”을 선택하거나 생성 후 지점 상세에서 보완하세요.
-        </p>
-      </section>
+
+        <section v-if="createdResult" class="result-panel" role="status">
+          <CheckCircle2 :size="20" aria-hidden="true" />
+          <div>
+            <strong>{{ createdResult.building.name }} 등록 완료</strong>
+            <span v-if="registrationMode === 'building-only'">
+              {{ createdResult.building.status }} 지점으로 저장됐습니다. 객실 재고는 생성하지 않았습니다.
+            </span>
+            <span v-else>
+              객실 타입 {{ createdResult.roomTypeCount }}개, 객실 {{ createdResult.roomCount }}개가 등록됐습니다.
+              <template v-if="totalStayRuleCount"> 체류 규칙 {{ totalStayRuleCount }}개도 요청에 포함했지만 현재 조회 API로는 다시 확인할 수 없습니다.</template>
+            </span>
+          </div>
+          <div class="result-actions">
+            <NuxtLink :to="operatorRoutes.buildings(workspaceSlug)">목록 보기</NuxtLink>
+            <NuxtLink
+              :to="{ path: operatorRoutes.building(workspaceSlug, createdResult.building.id), query: { setup: '1' } }"
+            >
+              설정 계속하기
+            </NuxtLink>
+          </div>
+        </section>
+
+        <section v-if="registrationMode === 'with-inventory'" class="summary-grid" aria-label="등록 요약">
+          <article><span>지역</span><strong>{{ buildingForm.region || "미입력" }}</strong></article>
+          <article><span>객실 타입</span><strong>{{ roomTypeDrafts.length }}개</strong></article>
+          <article><span>객실 수</span><strong>{{ totalRoomCount }}개</strong></article>
+          <article><span>1일 총 기준가</span><strong>{{ formattedTotalDailyRent }}원</strong></article>
+        </section>
+
+        <form class="setup-form" @submit.prevent="submitSetup">
+          <section class="form-panel">
+            <header class="panel-header">
+              <div>
+                <h2>지점 정보</h2>
+                <p>운영에 필요한 기본 정보를 먼저 입력해 주세요.</p>
+              </div>
+            </header>
+
+            <div class="field-grid">
+              <label>
+                <span>지역 {{ registrationMode === "with-inventory" ? "(필수)" : "(선택)" }}</span>
+                <input
+                  v-model="buildingForm.region"
+                  :required="registrationMode === 'with-inventory'"
+                  maxlength="80"
+                  placeholder="예: 서울 성동구 성수동"
+                />
+              </label>
+              <label>
+                <span>지점명 <em>*</em></span>
+                <input
+                  v-model="buildingForm.name"
+                  required
+                  maxlength="80"
+                  placeholder="예: 진성빌딩"
+                />
+              </label>
+              <label class="full">
+                <span>주소 <em>*</em></span>
+                <input
+                  v-model="buildingForm.address"
+                  required
+                  maxlength="160"
+                  placeholder="도로명 주소"
+                />
+              </label>
+              <label>
+                <span>시간대</span>
+                <select v-model="buildingForm.timezone">
+                  <option value="Asia/Seoul">Asia/Seoul</option>
+                  <option value="UTC">UTC</option>
+                </select>
+              </label>
+              <label>
+                <span>지점 상태</span>
+                <select v-model="buildingForm.status">
+                  <option value="ACTIVE">운영 중</option>
+                  <option value="DRAFT">작성 중</option>
+                  <option value="PAUSED">중지</option>
+                </select>
+              </label>
+            </div>
+
+            <details class="optional-fields" open>
+              <summary>선택 정보</summary>
+              <div class="field-grid">
+                <label>
+                  <span>지점 소개</span>
+                  <textarea v-model="buildingForm.overview" rows="4" placeholder="숙소와 운영 특징을 입력하세요." />
+                </label>
+                <label>
+                  <span>주의사항</span>
+                  <textarea v-model="buildingForm.precautions" rows="4" placeholder="입실 전 확인할 주의사항" />
+                </label>
+              </div>
+            </details>
+
+            <details v-if="registrationMode === 'building-only'" class="advanced-fields">
+              <summary>지점 상세 필드 입력</summary>
+              <p>일반 지점 생성 API가 받는 이미지·위치·인프라·명소·숙소 정책을 함께 저장합니다.</p>
+              <div class="field-grid">
+                <label class="full">
+                  <span>대표 이미지 URL</span>
+                  <input v-model="buildingForm.overviewImage" type="url" placeholder="https://..." />
+                </label>
+                <label><span>위치 JSON 객체</span><textarea v-model="buildingForm.locationJson" rows="6" spellcheck="false" placeholder='{ "lat": 37.5, "lng": 127.0 }' /></label>
+                <label><span>숙소 정책 JSON 객체</span><textarea v-model="buildingForm.accommodationPolicyJson" rows="6" spellcheck="false" placeholder='{ "pets": false }' /></label>
+                <label><span>인프라 JSON 객체 배열</span><textarea v-model="buildingForm.infraJson" rows="6" spellcheck="false" placeholder='[{ "name": "엘리베이터" }]' /></label>
+                <label><span>주변 명소 JSON 객체 배열</span><textarea v-model="buildingForm.spotsJson" rows="6" spellcheck="false" placeholder='[{ "name": "성수역" }]' /></label>
+              </div>
+            </details>
+            <p v-else class="schema-limit">
+              초기 일괄 등록 API는 대표 이미지·위치·인프라·명소·숙소 정책을 받지 않습니다. 이 필드가 필요하면 “지점만 생성”을 선택하거나 생성 후 지점 상세에서 보완하세요.
+            </p>
+
+            <div class="inline-summary" aria-label="현재 등록 요약">
+              <span>지역 <strong>{{ buildingForm.region || "미입력" }}</strong></span>
+              <span>생성 상태 <strong>{{ buildingForm.status }}</strong></span>
+              <span>입력 내용은 지점 생성 후에도 수정할 수 있습니다.</span>
+            </div>
+          </section>
 
       <section v-if="registrationMode === 'with-inventory'" class="form-panel">
         <header class="panel-header panel-header--spread">
@@ -823,140 +838,32 @@ async function submitSetup() {
         {{ errorMessage }}
       </p>
 
-      <footer class="submit-bar">
-        <span v-if="registrationMode === 'building-only'">지점을 {{ buildingForm.status }} 상태로 만든 뒤 상세 설정 화면으로 이동합니다.</span>
-        <span v-else>객실과 요금제를 함께 생성합니다. 체류 규칙은 전송되지만 조회 API에서 다시 확인할 수 없습니다.</span>
-        <button type="submit" :disabled="saveState === 'saving'">
-          <Save :size="16" aria-hidden="true" />
-          {{ saveState === "saving" ? "저장 중" : registrationMode === "building-only" ? "지점 만들고 설정 계속" : "등록하고 설정 확인" }}
-        </button>
-      </footer>
-    </form>
+          <footer class="submit-bar">
+            <span v-if="registrationMode === 'building-only'" class="submit-context">지점을 {{ buildingForm.status }} 상태로 만든 뒤 상세 설정 화면으로 이동합니다.</span>
+            <span v-else class="submit-context">객실과 요금제를 함께 생성합니다. 체류 규칙은 전송되지만 조회 API에서 다시 확인할 수 없습니다.</span>
+            <NuxtLink :to="backRoute" class="submit-secondary">이전</NuxtLink>
+            <button type="submit" :disabled="saveState === 'saving'">
+              {{ saveState === "saving" ? "저장 중" : registrationMode === "building-only" ? "지점 만들고 설정 계속" : "등록하고 설정 확인" }}
+            </button>
+          </footer>
+        </form>
+      </div>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .setup-page {
   display: grid;
-  gap: 20px;
-  max-width: 1120px;
-  color: var(--admin-charcoal);
-}
-
-.page-header,
-.result-panel,
-.submit-bar,
-.panel-header,
-.panel-header--spread,
-.panel-title,
-.room-type-header,
-.generator-row,
-.result-actions {
-  display: flex;
-  align-items: center;
-}
-
-.mode-selector {
-  display: grid;
-  gap: 14px;
-  padding: 18px;
-  border: 1px solid var(--admin-border);
-  border-radius: var(--admin-radius-card);
-  background: var(--admin-canvas);
-}
-
-.mode-selector > header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.mode-selector > header > span {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  flex: 0 0 auto;
-  place-items: center;
-  border-radius: 9999px;
-  color: #fff;
-  background: var(--admin-primary);
-  font-size: 11px;
-  font-weight: 800;
-}
-
-.mode-selector p {
-  margin-top: 4px;
-  color: var(--admin-muted);
-  font-size: 11px;
-}
-
-.mode-options {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.mode-options button {
-  display: flex;
-  min-height: 88px;
-  align-items: flex-start;
-  gap: 11px;
-  padding: 15px;
-  border: 1px solid var(--admin-border);
-  border-radius: var(--admin-radius-control);
-  color: var(--admin-charcoal);
-  background: var(--admin-canvas);
-  text-align: left;
-  cursor: pointer;
-}
-
-.mode-options button:hover,
-.mode-options button.active {
-  border-color: var(--admin-primary);
-  background: #f1f8f5;
-  box-shadow: 0 0 0 2px rgb(23 107 91 / 8%);
-}
-
-.mode-options button > svg {
-  flex: 0 0 auto;
-  color: var(--admin-primary);
-}
-
-.mode-options button > span {
-  display: grid;
-  gap: 5px;
-}
-
-.mode-options strong {
-  color: var(--admin-ink);
-  font-size: 12px;
-}
-
-.mode-options small {
-  color: var(--admin-muted);
-  font-size: 10px;
-  line-height: 1.5;
+  gap: 16px;
+  width: 100%;
+  max-width: 1180px;
+  margin-inline: auto;
+  color: #26364d;
 }
 
 .page-header {
-  justify-content: space-between;
-  gap: 18px;
-}
-
-.back-link {
-  color: var(--admin-primary);
-  font-size: 11px;
-  font-weight: 700;
-  text-decoration: none;
-}
-
-.eyebrow {
-  margin: 10px 0 6px;
-  color: var(--admin-primary);
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0;
-  text-transform: uppercase;
+  padding: 6px 2px 2px;
 }
 
 h1,
@@ -966,17 +873,303 @@ p {
 }
 
 h1 {
-  color: var(--admin-ink);
-  font-size: 32px;
-  font-weight: 720;
-  letter-spacing: 0;
+  color: #10203d;
+  font-size: clamp(28px, 3vw, 38px);
+  font-weight: 760;
+  letter-spacing: -0.035em;
+  line-height: 1.22;
 }
 
-.page-header p:last-child,
-.panel-header p {
-  margin-top: 6px;
-  color: var(--admin-muted);
+.page-header p {
+  margin-top: 10px;
+  color: #6f7d91;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.setup-progress {
+  display: grid;
+  grid-template-columns: 108px 1fr;
+  align-items: center;
+  gap: 18px;
+  min-height: 42px;
+  padding: 0 18px;
+  border: 1px solid #e1e7ef;
+  border-radius: 11px;
+  background: #fff;
+}
+
+.setup-progress progress {
+  width: 100%;
+  height: 7px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 9999px;
+  background: #eaf0f7;
+}
+
+.setup-progress progress::-webkit-progress-bar {
+  border-radius: 9999px;
+  background: #eaf0f7;
+}
+
+.setup-progress progress::-webkit-progress-value {
+  border-radius: 9999px;
+  background: #1769e0;
+}
+
+.setup-progress progress::-moz-progress-bar {
+  border-radius: 9999px;
+  background: #1769e0;
+}
+
+.setup-progress strong {
+  color: #33445d;
   font-size: 12px;
+}
+
+.setup-workspace {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+}
+
+.setup-rail {
+  position: sticky;
+  top: 18px;
+  align-self: start;
+  min-height: calc(100vh - 260px);
+  max-height: calc(100vh - 36px);
+  box-sizing: border-box;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding: 24px 18px;
+  border: 1px solid #e1e7ef;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.setup-rail ol {
+  display: grid;
+  gap: 26px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-rail li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  align-items: start;
+  gap: 11px;
+  color: #8a96a8;
+}
+
+.setup-rail li:not(:last-child)::after {
+  position: absolute;
+  top: 31px;
+  left: 13px;
+  width: 1px;
+  height: 23px;
+  background: #dce4ed;
+  content: "";
+}
+
+.setup-rail li > span,
+.setup-rail li > svg {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  box-sizing: border-box;
+  place-items: center;
+  flex: 0 0 auto;
+  border: 1px solid #d9e1eb;
+  border-radius: 9999px;
+  color: #748299;
+  background: #fff;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.setup-rail li.done > svg {
+  border-color: #bde4d3;
+  color: #179861;
+  background: #eefaf4;
+  padding: 5px;
+}
+
+.setup-rail li.active > span {
+  border-color: #1769e0;
+  color: #fff;
+  background: #1769e0;
+  box-shadow: 0 7px 18px rgb(23 105 224 / 18%);
+}
+
+.setup-rail li > div {
+  display: grid;
+  gap: 4px;
+  padding-top: 1px;
+}
+
+.setup-rail strong {
+  color: #33445d;
+  font-size: 12px;
+}
+
+.setup-rail .active strong {
+  color: #1769e0;
+}
+
+.setup-rail small {
+  color: #8794a7;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.setup-content {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  border: 1px solid #e1e7ef;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.setup-form {
+  display: grid;
+  min-width: 0;
+  gap: 0;
+}
+
+.mode-selector,
+.form-panel,
+.room-type-panel,
+.result-panel,
+.summary-grid article {
+  border: 1px solid #e1e7ef;
+  background: #fff;
+}
+
+.mode-selector,
+.form-panel,
+.result-panel {
+  border-radius: 12px;
+}
+
+.mode-selector {
+  margin: 16px 16px 0;
+  overflow: hidden;
+  background: #f7f9fc;
+}
+
+.mode-selector > summary {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 0 18px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.mode-selector > summary::-webkit-details-marker {
+  display: none;
+}
+
+.mode-selector > summary > svg {
+  width: 36px;
+  height: 36px;
+  box-sizing: border-box;
+  padding: 8px;
+  border-radius: 9px;
+  color: #1769e0;
+  background: #eef4ff;
+}
+
+.mode-selector > summary > span {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.mode-selector > summary strong {
+  color: #1d2d48;
+  font-size: 13px;
+}
+
+.mode-selector > summary small {
+  color: #7b889b;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.mode-selector > summary b {
+  color: #1769e0;
+  font-size: 11px;
+}
+
+.mode-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 16px 18px 18px;
+  border-top: 1px solid #e8edf3;
+}
+
+.mode-options h2 {
+  grid-column: 1 / -1;
+  margin-bottom: 2px;
+  font-size: 13px;
+}
+
+.mode-options button {
+  display: flex;
+  min-height: 86px;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 14px;
+  border: 1px solid #dfe6ef;
+  border-radius: 9px;
+  color: #34445b;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+
+.setup-content > .result-panel,
+.setup-content > .summary-grid {
+  margin: 14px 16px 0;
+}
+
+.mode-options button:hover,
+.mode-options button.active {
+  border-color: #1769e0;
+  background: #f4f8ff;
+  box-shadow: 0 0 0 2px rgb(23 105 224 / 7%);
+}
+
+.mode-options button > svg {
+  flex: 0 0 auto;
+  color: #1769e0;
+}
+
+.mode-options button > span {
+  display: grid;
+  gap: 5px;
+}
+
+.mode-options strong {
+  color: #1d2d48;
+  font-size: 12px;
+}
+
+.mode-options small {
+  color: #778598;
+  font-size: 10px;
+  line-height: 1.5;
 }
 
 .secondary-action,
@@ -991,7 +1184,7 @@ h1 {
   align-items: center;
   justify-content: center;
   gap: 7px;
-  border-radius: var(--admin-radius-control);
+  border-radius: 8px;
   cursor: pointer;
   font: inherit;
   font-size: 12px;
@@ -1004,17 +1197,17 @@ h1 {
 .icon-text-button,
 .generator-row button {
   padding: 0 12px;
-  border: 1px solid var(--admin-border);
-  color: var(--admin-charcoal);
-  background: var(--admin-canvas);
+  border: 1px solid #dce4ed;
+  color: #34445b;
+  background: #fff;
 }
 
 .secondary-action:hover,
 .result-actions button:hover,
 .icon-text-button:hover,
 .generator-row button:hover {
-  border-color: var(--admin-border-strong);
-  background: var(--admin-surface-soft);
+  border-color: #b9c5d4;
+  background: #f7f9fc;
 }
 
 .summary-grid {
@@ -1023,39 +1216,34 @@ h1 {
   gap: 10px;
 }
 
-.summary-grid--building {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
 .summary-grid article {
   display: grid;
   gap: 6px;
   padding: 14px;
-  border: 1px solid var(--admin-border);
-  border-radius: var(--admin-radius-control);
-  background: var(--admin-canvas);
+  border-radius: 9px;
 }
 
 .summary-grid span {
-  color: var(--admin-muted);
+  color: #7f8b9e;
   font-size: 10px;
 }
 
 .summary-grid strong {
   overflow: hidden;
-  color: var(--admin-ink);
+  color: #1d2d48;
   font-size: 18px;
-  font-weight: 720;
+  font-weight: 750;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .result-panel {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 14px;
   padding: 14px;
-  border: 1px solid #b9d7cb;
-  border-radius: var(--admin-radius-control);
+  border-color: #b9d7cb;
   color: #24584e;
   background: #eef7f3;
 }
@@ -1083,6 +1271,8 @@ h1 {
 }
 
 .result-actions {
+  display: flex;
+  align-items: center;
   flex: 0 0 auto;
   gap: 7px;
 }
@@ -1090,56 +1280,68 @@ h1 {
 .result-actions a,
 .submit-bar button {
   padding: 0 14px;
-  border: 1px solid var(--admin-primary);
+  border: 1px solid #1769e0;
   color: #fff;
-  background: var(--admin-primary);
+  background: #1769e0;
 }
 
 .result-actions a:hover,
 .submit-bar button:hover {
-  background: var(--admin-primary-hover);
-}
-
-.setup-form {
-  display: grid;
-  gap: 14px;
+  background: #0f58c6;
 }
 
 .form-panel,
 .room-type-panel {
   display: grid;
-  gap: 18px;
-  padding: 18px;
-  border: 1px solid var(--admin-border);
-  border-radius: var(--admin-radius-control);
-  background: var(--admin-canvas);
+  gap: 20px;
+  padding: 20px;
+}
+
+.setup-form > .form-panel {
+  border: 0;
+  border-radius: 0;
+}
+
+.setup-form > .form-panel + .form-panel {
+  border-top: 1px solid #e1e7ef;
 }
 
 .panel-header {
-  gap: 10px;
+  display: flex;
+  align-items: center;
 }
 
 .panel-header > svg,
 .panel-title > svg {
   flex: 0 0 auto;
-  color: var(--admin-primary);
+  color: #1769e0;
 }
 
 .panel-header--spread {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
 }
 
 .panel-title {
+  display: flex;
+  align-items: center;
   min-width: 0;
   gap: 10px;
 }
 
 h2 {
-  color: var(--admin-ink);
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: 0;
+  color: #172844;
+  font-size: 19px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.panel-header p {
+  margin-top: 6px;
+  color: #7a879a;
+  font-size: 11px;
 }
 
 .field-grid {
@@ -1148,37 +1350,74 @@ h2 {
   gap: 13px;
 }
 
+.optional-fields,
 .advanced-fields {
-  padding: 13px;
-  border: 1px solid var(--admin-border);
-  border-radius: var(--admin-radius-control);
-  background: var(--admin-surface-soft);
+  overflow: hidden;
+  border: 1px solid #e1e7ef;
+  border-radius: 9px;
+  background: #fff;
 }
 
+.optional-fields summary,
 .advanced-fields summary {
-  color: var(--admin-ink);
+  padding: 13px 14px;
+  color: #26364d;
   font-size: 12px;
   font-weight: 750;
   cursor: pointer;
 }
 
+.optional-fields > .field-grid {
+  padding: 2px 14px 14px;
+}
+
 .advanced-fields > p {
-  margin: 7px 0 13px;
-  color: var(--admin-muted);
+  margin: 0;
+  padding: 0 14px 12px;
+  color: #7b889a;
   font-size: 10px;
   line-height: 1.55;
 }
 
+.advanced-fields > .field-grid {
+  padding: 0 14px 14px;
+}
+
+.optional-fields:not([open]) > .field-grid,
 .advanced-fields:not([open]) > p,
 .advanced-fields:not([open]) > .field-grid {
   display: none;
+}
+
+.inline-summary {
+  display: flex;
+  min-height: 42px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px 20px;
+  padding: 0 14px;
+  border: 1px solid #dbe7fb;
+  border-radius: 9px;
+  color: #67768c;
+  background: #f6f9ff;
+  font-size: 10px;
+}
+
+.inline-summary strong {
+  margin-left: 5px;
+  color: #26364d;
+  font-size: 11px;
+}
+
+.inline-summary > span:last-child {
+  margin-left: auto;
 }
 
 .schema-limit {
   margin: 0;
   padding: 11px;
   border: 1px solid #ead7ad;
-  border-radius: var(--admin-radius-control);
+  border-radius: 9px;
   color: #755d28;
   background: #fff9e8;
   font-size: 10px;
@@ -1187,9 +1426,9 @@ h2 {
 
 .room-options {
   padding: 13px;
-  border: 1px solid var(--admin-border);
-  border-radius: var(--admin-radius-control);
-  background: var(--admin-canvas);
+  border: 1px solid #e1e7ef;
+  border-radius: 9px;
+  background: #fff;
 }
 
 .publish-toggle > span:last-child {
@@ -1198,8 +1437,8 @@ h2 {
   align-items: center;
   gap: 8px;
   padding: 0 11px;
-  border: 1px solid #d7dedb;
-  border-radius: var(--admin-radius-control);
+  border: 1px solid #dce4ed;
+  border-radius: 8px;
   background: #fff;
   font-weight: 500;
 }
@@ -1208,7 +1447,7 @@ h2 {
   width: 17px;
   min-height: 17px;
   margin: 0;
-  accent-color: var(--admin-primary);
+  accent-color: #1769e0;
 }
 
 label {
@@ -1223,9 +1462,14 @@ label.full {
 
 label span,
 .room-number-field > span {
-  color: var(--admin-charcoal);
-  font-size: 11px;
+  color: #34445b;
+  font-size: 12px;
   font-weight: 700;
+}
+
+label em {
+  color: #e04949;
+  font-style: normal;
 }
 
 input,
@@ -1233,19 +1477,19 @@ select,
 textarea {
   width: 100%;
   box-sizing: border-box;
-  border: 1px solid #d7dedb;
-  border-radius: var(--admin-radius-control);
+  border: 1px solid #dce4ed;
+  border-radius: 8px;
   outline: 0;
   background: #fff;
-  color: var(--admin-ink);
+  color: #172844;
   font: inherit;
   font-size: 13px;
 }
 
 input,
 select {
-  min-height: 42px;
-  padding: 0 11px;
+  min-height: 46px;
+  padding: 0 12px;
 }
 
 textarea {
@@ -1258,21 +1502,24 @@ textarea {
 input:focus,
 select:focus,
 textarea:focus {
-  border-color: var(--admin-primary);
-  box-shadow: 0 0 0 3px rgb(23 107 91 / 12%);
+  border-color: #1769e0;
+  box-shadow: 0 0 0 3px rgb(23 105 224 / 11%);
 }
 
 .room-type-panel {
-  background: #fbfcfb;
+  border-radius: 10px;
+  background: #f9fbfd;
 }
 
 .room-type-header {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
 }
 
 .room-type-header strong {
-  color: var(--admin-ink);
+  color: #1d2d48;
   font-size: 13px;
 }
 
@@ -1281,10 +1528,10 @@ textarea:focus {
   width: 32px;
   height: 32px;
   place-items: center;
-  border: 1px solid var(--admin-border);
-  border-radius: var(--admin-radius-control);
-  color: var(--admin-muted);
-  background: var(--admin-canvas);
+  border: 1px solid #dce4ed;
+  border-radius: 8px;
+  color: #7b889a;
+  background: #fff;
 }
 
 .room-type-header button:disabled {
@@ -1293,12 +1540,14 @@ textarea:focus {
 }
 
 .generator-row {
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 10px;
   padding: 12px;
-  border: 1px solid var(--admin-border);
-  border-radius: var(--admin-radius-control);
-  background: var(--admin-canvas);
+  border: 1px solid #e1e7ef;
+  border-radius: 9px;
+  background: #fff;
 }
 
 .generator-row label {
@@ -1316,7 +1565,7 @@ textarea:focus {
 }
 
 .room-number-field small {
-  color: var(--admin-primary);
+  color: #1769e0;
   font-size: 10px;
 }
 
@@ -1332,17 +1581,17 @@ textarea:focus {
   min-height: 26px;
   align-items: center;
   padding: 0 8px;
-  border: 1px solid var(--admin-border);
+  border: 1px solid #dce4ed;
   border-radius: 9999px;
   color: #52615c;
-  background: var(--admin-canvas);
+  background: #fff;
   font-size: 10px;
   font-weight: 650;
 }
 
 .room-preview .more-chip {
-  color: var(--admin-primary);
-  background: #e7f4ef;
+  color: #1769e0;
+  background: #eef4ff;
 }
 
 .error-message {
@@ -1351,7 +1600,7 @@ textarea:focus {
   gap: 8px;
   padding: 12px 13px;
   border: 1px solid #f0c8bf;
-  border-radius: var(--admin-radius-control);
+  border-radius: 9px;
   color: #96372d;
   background: #fff1ef;
   font-size: 12px;
@@ -1362,17 +1611,40 @@ textarea:focus {
 }
 
 .submit-bar {
-  justify-content: space-between;
-  gap: 16px;
-  padding: 14px;
-  border: 1px solid var(--admin-border);
-  border-radius: var(--admin-radius-control);
-  background: var(--admin-canvas);
+  position: sticky;
+  z-index: 5;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 0;
+  border-top: 1px solid #dce4ed;
+  border-radius: 0 0 11px 11px;
+  background: rgb(255 255 255 / 96%);
+  box-shadow: 0 -8px 24px rgb(28 47 78 / 6%);
+  backdrop-filter: blur(10px);
 }
 
-.submit-bar span {
-  color: var(--admin-muted);
+.submit-context {
+  color: #778598;
   font-size: 11px;
+}
+
+.submit-secondary {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+  border: 1px solid #cfd8e4;
+  border-radius: 8px;
+  color: #34445b;
+  background: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
 }
 
 .submit-bar button:disabled {
@@ -1380,10 +1652,40 @@ textarea:focus {
   opacity: 0.65;
 }
 
-@media (max-width: 860px) {
-  .page-header,
+@media (max-width: 1040px) {
+  .setup-workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .setup-rail {
+    position: static;
+    min-height: auto;
+    max-height: none;
+    overflow: visible;
+    scrollbar-gutter: auto;
+    padding: 15px 16px;
+  }
+
+  .setup-rail ol {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .setup-rail li {
+    grid-template-columns: 28px minmax(0, 1fr);
+  }
+
+  .setup-rail li::after {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .setup-rail ol {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .panel-header--spread,
-  .submit-bar,
   .result-panel {
     align-items: flex-start;
     flex-direction: column;
@@ -1406,15 +1708,66 @@ textarea:focus {
   }
 
   .result-actions,
-  .secondary-action,
-  .submit-bar button {
+  .secondary-action {
     width: 100%;
+  }
+
+  .inline-summary > span:last-child {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .submit-bar {
+    grid-template-columns: 1fr auto auto;
+  }
+
+  .submit-context {
+    grid-column: 1 / -1;
   }
 }
 
 @media (max-width: 520px) {
+  .setup-page {
+    gap: 12px;
+  }
+
+  .page-header {
+    padding-inline: 0;
+  }
+
+  .setup-progress {
+    grid-template-columns: 84px 1fr;
+    padding: 0 12px;
+  }
+
+  .setup-rail ol {
+    grid-template-columns: 1fr;
+  }
+
+  .mode-selector > summary {
+    grid-template-columns: 36px minmax(0, 1fr);
+    padding: 12px 14px;
+  }
+
+  .mode-selector > summary b {
+    grid-column: 2;
+  }
+
+  .mode-options {
+    grid-template-columns: 1fr;
+  }
+
+  .mode-options h2 {
+    grid-column: auto;
+  }
+
   .summary-grid {
     grid-template-columns: 1fr;
+  }
+
+  .form-panel,
+  .room-type-panel {
+    padding: 16px;
   }
 
   .generator-row {
@@ -1424,6 +1777,15 @@ textarea:focus {
 
   .generator-row label,
   .generator-row button {
+    width: 100%;
+  }
+
+  .submit-bar {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .submit-bar button,
+  .submit-secondary {
     width: 100%;
   }
 }

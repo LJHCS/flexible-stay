@@ -6,6 +6,9 @@ import {
   normalizeRateInventory,
 } from "../app/adapters/operator/api-rate-inventory-adapter.ts";
 import { mockRateInventoryAdapter } from "../app/adapters/operator/mock-rate-inventory-adapter.ts";
+import { seedMockOperatorDataForTests } from "../app/adapters/operator/mock-operator-adapter.ts";
+
+seedMockOperatorDataForTests();
 
 const options = {
   buildingId: "building-1",

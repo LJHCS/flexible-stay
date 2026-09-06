@@ -12,10 +12,13 @@ export class MockDashboardAdapter implements OperatorDashboardAdapter {
     options: GetDashboardOverviewOptions = {},
   ) {
     const asOf = options.asOf ?? dashboardHomeSource.asOf;
+    const usesCatalogFixture = options.buildingId === dashboardHomeSource.buildingId;
     const source: DashboardHomeSource = {
       ...dashboardHomeSource,
-      buildingId: options.buildingId ?? dashboardHomeSource.buildingId,
+      buildingId: options.buildingId ?? "",
       asOf,
+      rooms: usesCatalogFixture ? dashboardHomeSource.rooms : [],
+      scheduleItems: usesCatalogFixture ? dashboardHomeSource.scheduleItems : [],
       snapshotAt:
         asOf === dashboardHomeSource.asOf
           ? dashboardHomeSource.snapshotAt

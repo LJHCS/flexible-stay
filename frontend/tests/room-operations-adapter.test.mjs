@@ -2,9 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { normalizeRoomOperations } from "../app/adapters/operator/api-room-operations-adapter.ts";
-import { mockOperatorAdapter } from "../app/adapters/operator/mock-operator-adapter.ts";
+import {
+  mockOperatorAdapter,
+  seedMockOperatorDataForTests,
+} from "../app/adapters/operator/mock-operator-adapter.ts";
 import { mockRoomOperationsAdapter } from "../app/adapters/operator/mock-room-operations-adapter.ts";
 import { roomOperationsRooms } from "../app/features/operator/rooms/mocks/room-operations.mock.ts";
+
+seedMockOperatorDataForTests();
 
 function room(overrides = {}) {
   return {
