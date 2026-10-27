@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { resolveComponent } from "vue";
 import type { RouteLocationRaw } from "vue-router";
 import {
   getScheduleCountLabel,
@@ -14,11 +15,14 @@ withDefaults(defineProps<{
   allScheduleTo: RouteLocationRaw;
   groupLinks?: Partial<Record<DashboardScheduleKind, RouteLocationRaw>>;
   errorMessage?: string;
+  isMock?: boolean;
 }>(), {
   groupLinks: () => ({}),
   errorMessage: "입퇴실 일정을 불러오지 못했습니다.",
+  isMock: false,
 });
 
+const NuxtLink = resolveComponent("NuxtLink");
 const emit = defineEmits<{ retry: [] }>();
 </script>
 
@@ -27,7 +31,7 @@ const emit = defineEmits<{ retry: [] }>();
     <header class="schedule-heading">
       <div>
         <h2 id="today-schedule-title">오늘 일정</h2>
-        <p>{{ dateLabel }}</p>
+        <p>{{ dateLabel }}<span v-if="isMock"> · 샘플 데이터</span></p>
       </div>
       <NuxtLink class="all-schedules" :to="allScheduleTo">전체 일정 보기</NuxtLink>
     </header>
@@ -61,12 +65,12 @@ const emit = defineEmits<{ retry: [] }>();
         <template v-else>
           <ul v-if="group.rows.length" class="schedule-rows">
             <li v-for="row in group.rows" :key="row.id">
-              <NuxtLink class="schedule-row" :to="row.to" :aria-label="`${group.label} ${row.roomLabel}, ${row.statusLabel}, 예약 상세 보기`">
+              <component :is="row.to ? NuxtLink : 'div'" class="schedule-row" :to="row.to" :aria-label="row.to ? `${group.label} ${row.roomLabel}, ${row.statusLabel}, 예약 상세 보기` : undefined">
                 <span class="schedule-time">{{ row.timeLabel }}</span>
                 <span class="schedule-room">{{ row.roomLabel }}</span>
                 <span class="schedule-status" :data-tone="row.statusTone">{{ row.statusLabel }}</span>
                 <small>{{ row.note }}</small>
-              </NuxtLink>
+              </component>
             </li>
           </ul>
           <div v-else class="schedule-empty"><p>{{ group.unresolvedCount ? '확인된 일정이 없습니다.' : `오늘 ${group.label} 일정이 없습니다.` }}</p></div>
@@ -124,12 +128,13 @@ const emit = defineEmits<{ retry: [] }>();
 .schedule-rows { margin: 0; padding: 0; list-style: none; }
 .schedule-rows li { border-bottom: 1px solid var(--schedule-rule-soft); }
 .schedule-row { padding: 11px 0 10px; color: var(--schedule-ink); font-size: 13px; line-height: 1.4; text-decoration: none; }
-.schedule-row:hover { background: var(--schedule-hover); }
+a.schedule-row:hover { background: var(--schedule-hover); }
 .schedule-row > span { min-width: 0; overflow-wrap: anywhere; }
 .schedule-time, .schedule-room { font-variant-numeric: tabular-nums; }
 .schedule-time { color: var(--schedule-muted); }
 .schedule-status { color: var(--schedule-muted); }
 .schedule-status[data-tone="complete"] { color: var(--schedule-ink); }
+.schedule-status[data-tone="in-progress"] { color: var(--schedule-accent); }
 .schedule-row small { grid-column: 1 / -1; margin-top: 5px; color: var(--schedule-muted); font-size: 11px; }
 .schedule-empty { display: flex; min-height: 115px; align-items: center; padding: 12px 0; }
 .schedule-empty p { margin: 0; color: var(--schedule-muted); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }

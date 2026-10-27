@@ -10,9 +10,9 @@ export interface DashboardScheduleRow {
   timeLabel: string;
   roomLabel: string;
   statusLabel: string;
-  statusTone: "pending" | "complete";
+  statusTone: "pending" | "complete" | "in-progress";
   note: string;
-  to: string;
+  to?: string;
 }
 
 export interface DashboardScheduleGroup {

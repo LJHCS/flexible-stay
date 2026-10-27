@@ -7,6 +7,7 @@ import ts from "typescript";
 import { operatorRoutes } from "../app/routes/operator-routes.ts";
 import { getDashboardMetricValues } from "../app/features/operator/dashboard/metric-values.ts";
 import { buildDashboardScheduleGroups } from "../app/features/operator/dashboard/schedule-groups.ts";
+import { createDashboardPreview } from "../app/features/operator/dashboard/mocks/dashboard-preview.mock.ts";
 
 const scripts = new Map();
 
@@ -63,6 +64,7 @@ function setupView(file, { props = {}, route, adapters = {} } = {}) {
     if (name === "~/routes/operator-routes") return { operatorRoutes };
     if (name === "../metric-values") return { getDashboardMetricValues };
     if (name === "../schedule-groups") return { buildDashboardScheduleGroups };
+    if (name === "../mocks/dashboard-preview.mock") return { createDashboardPreview };
     if (name.endsWith("useOperatorWorkspaceRoute")) {
       return { useOperatorWorkspaceRoute: () => ({
         workspaceSlug: Vue.computed(() => currentRoute.params.workspaceSlug),
@@ -74,10 +76,11 @@ function setupView(file, { props = {}, route, adapters = {} } = {}) {
   };
   new Function(
     "require", "exports", "useRoute", "useNuxtApp", "useOperatorPropertyScope", "computed", "useRouter",
-    "ref", "watch", "onMounted", "onBeforeUnmount",
+    "ref", "watch", "onMounted", "onBeforeUnmount", "useRuntimeConfig",
     scripts.get(file),
   )(imports, exports, () => currentRoute, () => adapters, () => scope, Vue.computed, () => router,
-    runtime.ref, runtime.watch, runtime.onMounted, runtime.onBeforeUnmount);
+    runtime.ref, runtime.watch, runtime.onMounted, runtime.onBeforeUnmount,
+    () => ({ public: { dataMode: "api" } }));
 
   const state = exports.default.setup(Vue.reactive(props), { expose() {}, emit() {} });
   return {

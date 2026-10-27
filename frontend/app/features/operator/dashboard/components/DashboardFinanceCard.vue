@@ -14,9 +14,11 @@ const props = withDefaults(defineProps<{
   reportTo: RouteLocationRaw;
   summary?: DashboardFinancialSummary | null;
   status?: DashboardFinanceStatus;
+  isMock?: boolean;
 }>(), {
   summary: null,
   status: "unavailable",
+  isMock: false,
 });
 
 defineEmits<{ retry: [] }>();
@@ -43,7 +45,7 @@ const display = computed(() => createFinancialSummaryDisplay(
     <div class="finance-meta">
       <span class="finance-scope">{{ scopeLabel }}</span>
       <span>{{ period.rangeLabel }}</span>
-      <span class="finance-state" role="status">{{ display.stateLabel }}</span>
+      <span class="finance-state" role="status">{{ isMock ? '샘플 데이터' : display.stateLabel }}</span>
     </div>
 
     <dl class="finance-ledger">

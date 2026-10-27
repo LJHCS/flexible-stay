@@ -28,11 +28,13 @@ import { useOperatorWorkspaceRoute } from "../../composables/useOperatorWorkspac
 import type { DashboardOverview } from "../types";
 import { getDashboardMetricValues } from "../metric-values";
 import { buildDashboardScheduleGroups } from "../schedule-groups";
+import { createDashboardPreview } from "../mocks/dashboard-preview.mock";
 import DashboardFinanceCard from "./DashboardFinanceCard.vue";
 import DashboardScheduleGroups from "./DashboardScheduleGroups.vue";
 
 const route = useRoute();
 const router = useRouter();
+const isMockDashboard = useRuntimeConfig().public.dataMode === "mock";
 const { workspaceSlug } = useOperatorWorkspaceRoute();
 const { selectedPropertyId, replaceProperties, selectProperty } =
   useOperatorPropertyScope();
@@ -61,7 +63,17 @@ const selectedBuildingId = computed(() =>
     ? undefined
     : selectedPropertyId.value,
 );
-const selectedAsOf = computed(() => toSingleQueryValue(route.query.as_of));
+const selectedAsOf = computed(() =>
+  toSingleQueryValue(route.query.as_of)
+    ?? (isMockDashboard ? dateInSeoul(new Date().toISOString()) : undefined),
+);
+
+const dashboardPreview = computed(() => isMockDashboard
+  ? createDashboardPreview(properties.value.filter((property) =>
+      !selectedBuildingId.value || property.id === selectedBuildingId.value,
+    ))
+  : null,
+);
 
 function dateInSeoul(value: string) {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -130,6 +142,11 @@ async function loadSchedules() {
   scheduleLoadError.value = "";
   scheduleReservations.value = [];
   scheduleRooms.value = [];
+
+  if (isMockDashboard) {
+    scheduleLoadState.value = "ready";
+    return;
+  }
 
   try {
     if (!$operatorAdapter) throw new Error("일정 데이터 연결을 초기화하지 못했습니다.");
@@ -277,8 +294,8 @@ const metrics = computed(() => {
   const values = getDashboardMetricValues(overview.value);
 
   return [
-    { label: "오늘 입실", value: values.arrivals, tone: "blue", icon: LogIn },
-    { label: "오늘 퇴실", value: values.departures, tone: "green", icon: DoorOpen },
+    { label: "오늘 입실", value: dashboardPreview.value?.groups[0]?.count ?? values.arrivals, tone: "blue", icon: LogIn },
+    { label: "오늘 퇴실", value: dashboardPreview.value?.groups[1]?.count ?? values.departures, tone: "green", icon: DoorOpen },
     {
       label: "객실 점유율",
       value: values.occupancy,
@@ -370,7 +387,7 @@ const reportRoute = computed(() => ({
   },
 }));
 
-const scheduleGroups = computed(() => buildDashboardScheduleGroups({
+const scheduleGroups = computed(() => dashboardPreview.value?.groups ?? buildDashboardScheduleGroups({
   workspaceSlug: workspaceSlug.value,
   asOf: overview.value.asOf,
   reservations: scheduleReservations.value,
@@ -482,6 +499,9 @@ function handleException(id: string) {
         :as-of="overview.asOf"
         :scope-label="scopeLabel"
         :report-to="reportRoute"
+        :summary="dashboardPreview?.summary"
+        :status="dashboardPreview ? 'ready' : 'unavailable'"
+        :is-mock="isMockDashboard"
       />
 
       <section class="exception-card" aria-labelledby="exception-preview-title">
@@ -515,6 +535,7 @@ function handleException(id: string) {
       :all-schedule-to="allScheduleRoute"
       :group-links="scheduleGroupLinks"
       :error-message="scheduleLoadError"
+      :is-mock="isMockDashboard"
       @retry="loadDashboard"
     />
     </template>
