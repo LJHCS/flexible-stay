@@ -9,6 +9,7 @@ import type {
 
 const props = defineProps<{
   section: DashboardSection<DashboardActivityPoint[]>;
+  buildingId?: string;
 }>();
 
 const emit = defineEmits<{
@@ -29,11 +30,15 @@ const scaleMax = computed(() =>
 );
 
 const totalMoveIns = computed(() =>
-  points.value.reduce((sum, point) => sum + point.moveIns, 0),
+  props.section.status === "ok" && points.value.length
+    ? points.value.reduce((sum, point) => sum + point.moveIns, 0)
+    : null,
 );
 
 const totalMoveOuts = computed(() =>
-  points.value.reduce((sum, point) => sum + point.moveOuts, 0),
+  props.section.status === "ok" && points.value.length
+    ? points.value.reduce((sum, point) => sum + point.moveOuts, 0)
+    : null,
 );
 
 const busiestPoint = computed(() =>
@@ -70,6 +75,30 @@ function formatWeekday(value: string) {
     timeZone: "UTC",
   }).format(new Date(`${value}T12:00:00Z`));
 }
+
+function activityLocation(date: string, kind: "arrival" | "departure") {
+  // 예약 목록은 지점 필터를 지원하지 않으므로 선택 지점의 객실 달력으로 연결합니다.
+  if (props.buildingId) {
+    return {
+      path: operatorRoutes.rooms(workspaceSlug.value),
+      query: {
+        building_id: props.buildingId,
+        view: "calendar",
+        date,
+      },
+    };
+  }
+  return {
+    path: operatorRoutes.reservations(workspaceSlug.value),
+    query: { [`${kind}_date`]: date },
+  };
+}
+
+function activityLabel(date: string, kind: "arrival" | "departure", count: number) {
+  const label = kind === "arrival" ? "입주" : "퇴실";
+  const destination = props.buildingId ? "선택 지점 객실 달력 보기" : "예약 목록 보기";
+  return `${formatLongDate(date)} ${label} ${count}건, ${destination}`;
+}
 </script>
 
 <template>
@@ -77,15 +106,16 @@ function formatWeekday(value: string) {
     <header class="card-header">
       <div>
         <h2 id="activity-chart-title">향후 7일 입주·퇴실</h2>
-        <p v-if="busiestPoint">
+        <p v-if="busiestPoint && busiestPoint.moveIns + busiestPoint.moveOuts > 0">
           {{ formatLongDate(busiestPoint.date) }}에 총
           {{ busiestPoint.moveIns + busiestPoint.moveOuts }}건으로 가장 많습니다.
         </p>
+        <p v-else-if="points.length">이 기간에 예정된 입주·퇴실이 없습니다.</p>
         <p v-else>업무가 몰리는 날짜를 미리 확인하세요.</p>
       </div>
       <div class="totals" aria-label="7일 이동 합계">
-        <span><small>입주</small><strong>{{ totalMoveIns }}</strong></span>
-        <span><small>퇴실</small><strong>{{ totalMoveOuts }}</strong></span>
+        <span><small>입주</small><strong>{{ totalMoveIns ?? "—" }}</strong></span>
+        <span><small>퇴실</small><strong>{{ totalMoveOuts ?? "—" }}</strong></span>
       </div>
     </header>
 
@@ -107,6 +137,8 @@ function formatWeekday(value: string) {
       </button>
     </div>
 
+    <p v-else-if="!points.length" class="chart-empty">표시할 입퇴실 데이터가 없습니다.</p>
+
     <template v-else>
       <div class="activity-plot">
         <div
@@ -116,12 +148,9 @@ function formatWeekday(value: string) {
         >
           <div class="activity-bars">
             <NuxtLink
-              :to="{
-                path: operatorRoutes.reservations(workspaceSlug),
-                query: { arrival_date: point.date },
-              }"
+              :to="activityLocation(point.date, 'arrival')"
               class="activity-bar-target"
-              :aria-label="`${formatLongDate(point.date)} 입주 ${point.moveIns}건 보기`"
+              :aria-label="activityLabel(point.date, 'arrival', point.moveIns)"
               :title="`${formatLongDate(point.date)} 입주 ${point.moveIns}건`"
             >
               <span
@@ -133,12 +162,9 @@ function formatWeekday(value: string) {
               </span>
             </NuxtLink>
             <NuxtLink
-              :to="{
-                path: operatorRoutes.reservations(workspaceSlug),
-                query: { departure_date: point.date },
-              }"
+              :to="activityLocation(point.date, 'departure')"
               class="activity-bar-target"
-              :aria-label="`${formatLongDate(point.date)} 퇴실 ${point.moveOuts}건 보기`"
+              :aria-label="activityLabel(point.date, 'departure', point.moveOuts)"
               :title="`${formatLongDate(point.date)} 퇴실 ${point.moveOuts}건`"
             >
               <span
@@ -180,6 +206,15 @@ function formatWeekday(value: string) {
 </template>
 
 <style scoped>
+.chart-empty {
+  display: grid;
+  min-height: 180px;
+  place-items: center;
+  margin: 0;
+  color: var(--admin-muted);
+  font-size: 13px;
+}
+
 .activity-card {
   min-width: 0;
   padding: 20px;

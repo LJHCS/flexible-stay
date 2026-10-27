@@ -18,6 +18,7 @@ type InventoryView = "flow" | "composition";
 
 const props = defineProps<{
   section: DashboardSection<DashboardConfirmedInventoryPoint[]>;
+  buildingId?: string;
 }>();
 
 const emit = defineEmits<{
@@ -65,6 +66,7 @@ const selectedPoint = computed(
 );
 
 const averageOtb = computed(() => {
+  if (props.section.status !== "ok" || !points.value.length) return null;
   const numerator = points.value.reduce(
     (sum, point) => sum + point.confirmedOccupied,
     0,
@@ -73,8 +75,15 @@ const averageOtb = computed(() => {
     (sum, point) => sum + point.totalInventoryRooms - point.saleRestricted,
     0,
   );
-  return denominator ? Math.round((numerator / denominator) * 1000) / 10 : 0;
+  return denominator ? Math.round((numerator / denominator) * 1000) / 10 : null;
 });
+
+function scopedQuery(query: Record<string, string | undefined>) {
+  return {
+    ...query,
+    ...(props.buildingId ? { building_id: props.buildingId } : {}),
+  };
+}
 
 const compositionSegments = computed(() => {
   const point = selectedPoint.value;
@@ -98,9 +107,8 @@ const compositionSegments = computed(() => {
       value: point.confirmedOccupied,
       color: "#176b5b",
       query: {
-        view: "status",
+        view: "calendar",
         date: point.date,
-        status: "reserved,move_in,occupied",
       },
     },
     {
@@ -294,7 +302,7 @@ function changeSelectedPoint(amount: number) {
         </div>
         <span class="summary-badge">
           <small>평균 OTB</small>
-          <strong>{{ averageOtb }}%</strong>
+          <strong>{{ averageOtb === null ? "—" : `${averageOtb}%` }}</strong>
         </span>
       </div>
     </header>
@@ -461,8 +469,11 @@ function changeSelectedPoint(amount: number) {
               <NuxtLink
                 v-if="segment.value"
                 class="composition-row"
-                :to="{ path: operatorRoutes.rooms(workspaceSlug), query: segment.query }"
-                :aria-label="`${segment.label} ${segment.value}실, ${segmentPercent(segment.value)}, 객실 보기`"
+                :to="{ path: operatorRoutes.rooms(workspaceSlug), query: scopedQuery(segment.query) }"
+                :aria-label="segment.key === 'occupied'
+                  ? `${segment.label} ${segment.value}실, 선택 날짜 예약 달력 보기`
+                  : `${segment.label} ${segment.value}실, ${segmentPercent(segment.value)}, 객실 보기`"
+                :title="segment.key === 'occupied' ? '선택 날짜 예약 달력 보기' : undefined"
               >
                 <span class="segment-dot" :style="{ backgroundColor: segment.color }" aria-hidden="true" />
                 <span>{{ segment.label }}</span>
@@ -495,7 +506,7 @@ function changeSelectedPoint(amount: number) {
               class="calendar-link"
               :to="{
                 path: operatorRoutes.rooms(workspaceSlug),
-                query: { view: 'calendar', date: selectedPoint.date, range: 'month' },
+                query: scopedQuery({ view: 'calendar', date: selectedPoint.date, range: 'month' }),
               }"
             >
               <CalendarDays :size="15" aria-hidden="true" />

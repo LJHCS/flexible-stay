@@ -15,33 +15,39 @@ import {
   RefreshCw,
   Sparkles,
 } from "@lucide/vue";
-import type { Component } from "vue";
 import type { OperatorDashboardAdapter } from "~/adapters/operator/dashboard-adapter";
 import type {
   OperatorPropertyAdapter,
   OperatorPropertySummary,
+  OperatorRoom,
 } from "~/adapters/operator/property-adapter";
+import type { OperatorReservationAdapter } from "~/adapters/operator/reservation-adapter";
+import type { OperatorReservationSummary } from "../../reservations/types";
 import { operatorRoutes } from "~/routes/operator-routes";
 import { useOperatorWorkspaceRoute } from "../../composables/useOperatorWorkspaceRoute";
-import type { DashboardMetric, DashboardOverview } from "../types";
-import DashboardOperationsChart from "./DashboardOperationsChart.vue";
-
-type ScheduleTab = "arrival" | "departure" | "cleaning";
+import type { DashboardOverview } from "../types";
+import { getDashboardMetricValues } from "../metric-values";
+import { buildDashboardScheduleGroups } from "../schedule-groups";
+import DashboardFinanceCard from "./DashboardFinanceCard.vue";
+import DashboardScheduleGroups from "./DashboardScheduleGroups.vue";
 
 const route = useRoute();
+const router = useRouter();
 const { workspaceSlug } = useOperatorWorkspaceRoute();
-const { selectedProperty, selectedPropertyId, replaceProperties } =
+const { selectedPropertyId, replaceProperties, selectProperty } =
   useOperatorPropertyScope();
 const { $dashboardAdapter, $operatorAdapter } = useNuxtApp() as unknown as {
   $dashboardAdapter?: OperatorDashboardAdapter;
-  $operatorAdapter?: OperatorPropertyAdapter;
+  $operatorAdapter?: OperatorPropertyAdapter & OperatorReservationAdapter;
 };
 const properties = ref<OperatorPropertySummary[]>([]);
 const propertyLoadState = ref<"loading" | "ready" | "error">("loading");
 const propertyLoadError = ref("");
-const chartRange = ref(7);
-const activeScheduleTab = ref<ScheduleTab>("arrival");
 const handledExceptions = ref<string[]>([]);
+const scheduleLoadState = ref<"loading" | "ready" | "error">("loading");
+const scheduleLoadError = ref("");
+const scheduleReservations = ref<OperatorReservationSummary[]>([]);
+const scheduleRooms = ref<OperatorRoom[]>([]);
 
 function toSingleQueryValue(value: unknown) {
   const candidate = Array.isArray(value) ? value[0] : value;
@@ -52,7 +58,7 @@ function toSingleQueryValue(value: unknown) {
 
 const selectedBuildingId = computed(() =>
   selectedPropertyId.value === "all"
-    ? toSingleQueryValue(route.query.building_id)
+    ? undefined
     : selectedPropertyId.value,
 );
 const selectedAsOf = computed(() => toSingleQueryValue(route.query.as_of));
@@ -113,11 +119,48 @@ function createErrorOverview(
 const overview = ref<DashboardOverview>(createPendingOverview());
 let requestSequence = 0;
 let propertyRequestSequence = 0;
+let scheduleRequestSequence = 0;
+
+async function loadSchedules() {
+  if (propertyLoadState.value !== "ready" || !properties.value.length) return;
+  const sequence = ++scheduleRequestSequence;
+  const slug = workspaceSlug.value;
+  const buildings = [...properties.value];
+  scheduleLoadState.value = "loading";
+  scheduleLoadError.value = "";
+  scheduleReservations.value = [];
+  scheduleRooms.value = [];
+
+  try {
+    if (!$operatorAdapter) throw new Error("일정 데이터 연결을 초기화하지 못했습니다.");
+    const adapter = $operatorAdapter;
+    // 예약 목록에는 지점 ID가 없으므로 객실의 소속으로 범위를 확인합니다.
+    // 일부 지점 조회 실패를 완전한 일정 목록처럼 표시하지 않습니다.
+    const [reservations, roomsByBuilding] = await Promise.all([
+      adapter.listReservations(slug, "ALL"),
+      Promise.all(buildings.map((building) => adapter.listRooms(slug, building.id))),
+    ]);
+    if (sequence !== scheduleRequestSequence) return;
+    scheduleReservations.value = [...reservations];
+    scheduleRooms.value = roomsByBuilding.flat();
+    scheduleLoadState.value = "ready";
+  } catch (error) {
+    if (sequence !== scheduleRequestSequence) return;
+    scheduleLoadError.value = error instanceof Error
+      ? error.message
+      : "오늘 일정을 불러오지 못했습니다.";
+    scheduleLoadState.value = "error";
+  }
+}
 
 async function loadDashboard() {
   if (propertyLoadState.value !== "ready" || !properties.value.length) return;
 
   const sequence = ++requestSequence;
+  scheduleRequestSequence += 1;
+  scheduleLoadState.value = "loading";
+  scheduleReservations.value = [];
+  scheduleRooms.value = [];
   try {
     if (!$dashboardAdapter) {
       throw new Error("대시보드 데이터 연결을 초기화하지 못했습니다.");
@@ -129,7 +172,9 @@ async function loadDashboard() {
         asOf: selectedAsOf.value,
       },
     );
-    if (sequence === requestSequence) overview.value = nextOverview;
+    if (sequence !== requestSequence) return;
+    overview.value = nextOverview;
+    await loadSchedules();
   } catch (error) {
     const message =
       error instanceof Error
@@ -137,6 +182,8 @@ async function loadDashboard() {
         : "대시보드 데이터를 불러오지 못했습니다.";
     if (sequence === requestSequence) {
       overview.value = createErrorOverview(overview.value, message);
+      scheduleLoadState.value = "error";
+      scheduleLoadError.value = message;
     }
   }
 }
@@ -144,6 +191,7 @@ async function loadDashboard() {
 async function loadProperties() {
   const sequence = ++propertyRequestSequence;
   requestSequence += 1;
+  scheduleRequestSequence += 1;
   propertyLoadState.value = "loading";
   propertyLoadError.value = "";
   properties.value = [];
@@ -159,6 +207,10 @@ async function loadProperties() {
 
     properties.value = loadedProperties;
     replaceProperties(loadedProperties);
+    const queryBuildingId = toSingleQueryValue(route.query.building_id);
+    if (queryBuildingId && loadedProperties.some((property) => property.id === queryBuildingId)) {
+      selectProperty(queryBuildingId);
+    }
     propertyLoadState.value = "ready";
 
     if (loadedProperties.length) {
@@ -179,6 +231,22 @@ onMounted(() => {
   void loadProperties();
 });
 
+watch(() => route.query.building_id, (value) => {
+  const buildingId = toSingleQueryValue(value);
+  if (buildingId && properties.value.some((property) => property.id === buildingId)) {
+    selectProperty(buildingId);
+  }
+});
+
+watch(selectedPropertyId, () => {
+  if (propertyLoadState.value !== "ready") return;
+  if (toSingleQueryValue(route.query.building_id) === selectedBuildingId.value) return;
+  const query = { ...route.query };
+  if (selectedBuildingId.value) query.building_id = selectedBuildingId.value;
+  else delete query.building_id;
+  void router.replace({ query });
+}, { flush: "sync" });
+
 watch([workspaceSlug, selectedBuildingId, selectedAsOf], (next, previous) => {
   if (next[0] !== previous[0]) {
     void loadProperties();
@@ -187,11 +255,12 @@ watch([workspaceSlug, selectedBuildingId, selectedAsOf], (next, previous) => {
   if (propertyLoadState.value !== "ready" || !properties.value.length) return;
   overview.value = createPendingOverview();
   void loadDashboard();
-});
+}, { flush: "sync" });
 
 onBeforeUnmount(() => {
   requestSequence += 1;
   propertyRequestSequence += 1;
+  scheduleRequestSequence += 1;
 });
 
 const dateLabel = computed(() =>
@@ -200,69 +269,25 @@ const dateLabel = computed(() =>
     month: "long",
     day: "numeric",
     weekday: "short",
-    timeZone:
-      overview.value.timezone === "mixed"
-        ? "Asia/Seoul"
-        : overview.value.timezone,
-  }).format(new Date(overview.value.snapshotAt)),
+    timeZone: "UTC",
+  }).format(new Date(`${overview.value.asOf}T00:00:00Z`)),
 );
 
-const fallbackMetrics: Array<{
-  label: string;
-  value: string;
-  tone: string;
-  icon: Component;
-}> = [
-  { label: "오늘 입실", value: "8", tone: "blue", icon: LogIn },
-  { label: "오늘 퇴실", value: "6", tone: "green", icon: DoorOpen },
-  { label: "객실 점유율", value: "87%", tone: "purple", icon: BedDouble },
-  { label: "확인 필요", value: "7", tone: "danger", icon: CircleAlert },
-];
-
-function findMetric(key: DashboardMetric["key"]) {
-  if (overview.value.sections.metrics.status !== "ok") return undefined;
-  return overview.value.sections.metrics.data.find(
-    (metric) => metric.key === key,
-  );
-}
-
 const metrics = computed(() => {
-  if (
-    overview.value.sections.metrics.status !== "ok" ||
-    overview.value.sections.todayTasks.status !== "ok"
-  ) {
-    return fallbackMetrics;
-  }
-
-  const arrivals =
-    overview.value.sections.todayTasks.data.find(
-      (item) => item.kind === "arrival",
-    )?.count ?? 0;
-  const departures =
-    overview.value.sections.todayTasks.data.find(
-      (item) => item.kind === "departure",
-    )?.count ?? 0;
-  const occupancy = findMetric("current_occupancy")?.value ?? 0;
-  const alertCount =
-    overview.value.sections.alerts.status === "ok"
-      ? overview.value.sections.alerts.data.reduce(
-          (sum, item) => sum + item.count,
-          0,
-        )
-      : 0;
+  const values = getDashboardMetricValues(overview.value);
 
   return [
-    { label: "오늘 입실", value: String(arrivals), tone: "blue", icon: LogIn },
-    { label: "오늘 퇴실", value: String(departures), tone: "green", icon: DoorOpen },
+    { label: "오늘 입실", value: values.arrivals, tone: "blue", icon: LogIn },
+    { label: "오늘 퇴실", value: values.departures, tone: "green", icon: DoorOpen },
     {
       label: "객실 점유율",
-      value: `${Math.round(occupancy)}%`,
+      value: values.occupancy,
       tone: "purple",
       icon: BedDouble,
     },
     {
       label: "확인 필요",
-      value: String(alertCount),
+      value: values.alerts,
       tone: "danger",
       icon: CircleAlert,
     },
@@ -306,29 +331,52 @@ const visibleExceptions = computed(() =>
   exceptions.filter((item) => !handledExceptions.value.includes(item.id)),
 );
 
-const scheduleTabs: Array<{ id: ScheduleTab; label: string; count: number }> = [
-  { id: "arrival", label: "입실 예정", count: 8 },
-  { id: "departure", label: "퇴실 예정", count: 6 },
-  { id: "cleaning", label: "청소 작업", count: 12 },
-];
+const scopeLabel = computed(() => {
+  if (!selectedBuildingId.value) return "전체 지점";
+  return properties.value.find((property) => property.id === selectedBuildingId.value)?.name
+    ?? "선택 지점";
+});
 
-const scheduleRows = {
-  arrival: [
-    { time: "14:00", type: "입실", room: "101호", guest: "이서연", reference: "RSV-260825-0012", memo: "비대면 입실" },
-    { time: "15:00", type: "입실", room: "305호", guest: "박지훈", reference: "RSV-260825-0013", memo: "주차 요청" },
-    { time: "16:30", type: "입실", room: "402호", guest: "최유진", reference: "RSV-260825-0017", memo: "장기 투숙" },
-  ],
-  departure: [
-    { time: "11:00", type: "퇴실", room: "202호", guest: "최민수", reference: "RSV-260821-0098", memo: "연장 없음" },
-    { time: "11:00", type: "퇴실", room: "304호", guest: "김하늘", reference: "RSV-260819-0084", memo: "보증금 확인" },
-    { time: "12:00", type: "퇴실", room: "506호", guest: "정서윤", reference: "RSV-260817-0069", memo: "짐 보관 요청" },
-  ],
-  cleaning: [
-    { time: "11:30", type: "청소", room: "202호", guest: "담당 A", reference: "CLN-260825-0021", memo: "일반 청소" },
-    { time: "12:00", type: "청소", room: "304호", guest: "담당 B", reference: "CLN-260825-0022", memo: "침구 교체" },
-    { time: "13:30", type: "청소", room: "506호", guest: "미배정", reference: "CLN-260825-0024", memo: "담당자 필요" },
-  ],
-};
+const scheduleDateLabel = computed(() => {
+  const date = new Date(`${overview.value.asOf}T12:00:00Z`);
+  if (!Number.isFinite(date.getTime())) return "기준일 확인 필요";
+  return new Intl.DateTimeFormat("ko-KR", {
+    month: "long", day: "numeric", weekday: "long", timeZone: "UTC",
+  }).format(date);
+});
+
+const calendarQuery = computed(() => ({
+  view: "calendar",
+  date: overview.value.asOf,
+  ...(selectedBuildingId.value ? { building_id: selectedBuildingId.value } : {}),
+}));
+
+const allScheduleRoute = computed(() => ({
+  path: operatorRoutes.rooms(workspaceSlug.value),
+  query: calendarQuery.value,
+}));
+
+const scheduleGroupLinks = computed(() => ({
+  // 객실 대표 상태로 필터링하면 같은 날 입퇴실하는 예약이 숨겨질 수 있습니다.
+  arrival: allScheduleRoute.value,
+  departure: allScheduleRoute.value,
+}));
+
+const reportRoute = computed(() => ({
+  path: operatorRoutes.analysis(workspaceSlug.value),
+  query: {
+    as_of: overview.value.asOf,
+    ...(selectedBuildingId.value ? { building_id: selectedBuildingId.value } : {}),
+  },
+}));
+
+const scheduleGroups = computed(() => buildDashboardScheduleGroups({
+  workspaceSlug: workspaceSlug.value,
+  asOf: overview.value.asOf,
+  reservations: scheduleReservations.value,
+  rooms: scheduleRooms.value,
+  buildingId: selectedBuildingId.value,
+}));
 
 function handleException(id: string) {
   handledExceptions.value = [...handledExceptions.value, id];
@@ -409,9 +457,9 @@ function handleException(id: string) {
     <template v-else>
     <header class="dashboard-header">
       <div>
-        <span class="scope-label">{{ selectedProperty.name }}</span>
+        <span class="scope-label">{{ scopeLabel }}</span>
         <h1>운영 홈</h1>
-        <p>{{ selectedProperty.name }}의 오늘 운영 현황과 우선 처리 업무입니다.</p>
+        <p>{{ scopeLabel }}의 오늘 운영 현황과 우선 처리 업무입니다.</p>
       </div>
       <div class="header-actions">
         <span class="date-label">{{ dateLabel }}</span>
@@ -430,7 +478,11 @@ function handleException(id: string) {
     </section>
 
     <div class="dashboard-grid">
-      <DashboardOperationsChart v-model="chartRange" />
+      <DashboardFinanceCard
+        :as-of="overview.asOf"
+        :scope-label="scopeLabel"
+        :report-to="reportRoute"
+      />
 
       <section class="exception-card" aria-labelledby="exception-preview-title">
         <header>
@@ -456,42 +508,15 @@ function handleException(id: string) {
       </section>
     </div>
 
-    <section class="schedule-card" aria-labelledby="today-schedule-title">
-      <header>
-        <div><h2 id="today-schedule-title">오늘 일정</h2><p>입실·퇴실·청소 업무를 시간순으로 확인합니다.</p></div>
-        <NuxtLink :to="operatorRoutes.rooms(workspaceSlug)">전체 일정 보기</NuxtLink>
-      </header>
-
-      <div class="schedule-tabs" role="tablist" aria-label="오늘 일정 종류">
-        <button
-          v-for="tab in scheduleTabs"
-          :key="tab.id"
-          type="button"
-          role="tab"
-          :aria-selected="activeScheduleTab === tab.id"
-          :class="{ active: activeScheduleTab === tab.id }"
-          @click="activeScheduleTab = tab.id"
-        >
-          {{ tab.label }} <strong>{{ tab.count }}</strong>
-        </button>
-      </div>
-
-      <div class="schedule-table-wrap" role="tabpanel">
-        <table>
-          <thead><tr><th>시간</th><th>유형</th><th>객실</th><th>{{ activeScheduleTab === 'cleaning' ? '담당자' : '예약자' }}</th><th>관리번호</th><th>메모</th></tr></thead>
-          <tbody>
-            <tr v-for="row in scheduleRows[activeScheduleTab]" :key="row.reference">
-              <td>{{ row.time }}</td>
-              <td><span class="type-badge" :data-type="activeScheduleTab">{{ row.type }}</span></td>
-              <td><strong>{{ row.room }}</strong></td>
-              <td>{{ row.guest }}</td>
-              <td>{{ row.reference }}</td>
-              <td>{{ row.memo }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
+    <DashboardScheduleGroups
+      :status="scheduleLoadState"
+      :groups="scheduleGroups"
+      :date-label="scheduleDateLabel"
+      :all-schedule-to="allScheduleRoute"
+      :group-links="scheduleGroupLinks"
+      :error-message="scheduleLoadError"
+      @retry="loadDashboard"
+    />
     </template>
   </div>
 </template>
@@ -551,17 +576,12 @@ h1 { margin: 0; color: #10203d; font-size: clamp(28px, 3vw, 34px); font-weight: 
 .metric-card[data-tone="danger"] strong { color: #d73c32; }
 
 .dashboard-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(460px, 1fr); gap: 14px; }
-.exception-card,
-.schedule-card { min-width: 0; border: 1px solid #e0e6ed; border-radius: 15px; background: #fff; box-shadow: 0 6px 24px rgb(18 43 79 / 3%); }
+.exception-card { min-width: 0; border: 1px solid #e0e6ed; border-radius: 15px; background: #fff; box-shadow: 0 6px 24px rgb(18 43 79 / 3%); }
 .exception-card { padding: 20px; }
-.exception-card > header,
-.schedule-card > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
-.exception-card h2,
-.schedule-card h2 { margin: 0; color: #13223e; font-size: 17px; letter-spacing: -.02em; }
-.exception-card header p,
-.schedule-card header p { margin: 5px 0 0; color: #8792a4; font-size: 10px; }
-.exception-card header a,
-.schedule-card header a { min-height: 32px; padding: 0 10px; border: 1px solid #dfe5ed; border-radius: 8px; color: #5d6a7e; font-size: 9px; font-weight: 700; line-height: 32px; text-decoration: none; white-space: nowrap; }
+.exception-card > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
+.exception-card h2 { margin: 0; color: #13223e; font-size: 17px; letter-spacing: -.02em; }
+.exception-card header p { margin: 5px 0 0; color: #8792a4; font-size: 10px; }
+.exception-card header a { min-height: 32px; padding: 0 10px; border: 1px solid #dfe5ed; border-radius: 8px; color: #5d6a7e; font-size: 9px; font-weight: 700; line-height: 32px; text-decoration: none; white-space: nowrap; }
 .exception-list { display: grid; margin-top: 17px; border: 1px solid #e3e8ef; border-radius: 12px; }
 .exception-row { display: grid; min-height: 66px; grid-template-columns: 38px minmax(120px, 1fr) 35px 36px 64px 48px; align-items: center; gap: 9px; padding: 8px 10px; border-bottom: 1px solid #e7ebf0; }
 .exception-row:last-child { border-bottom: 0; }
@@ -581,25 +601,6 @@ h1 { margin: 0; color: #10203d; font-size: clamp(28px, 3vw, 34px); font-weight: 
 .exception-clear { display: grid; min-height: 210px; place-items: center; align-content: center; gap: 9px; color: #4f9a77; text-align: center; }
 .exception-clear strong { color: #405169; font-size: 11px; }
 .exception-clear button { border: 0; color: #1769e0; background: transparent; font-size: 9px; font-weight: 700; }
-
-.schedule-card { overflow: hidden; }
-.schedule-card > header { padding: 19px 20px 10px; }
-.schedule-tabs { display: flex; gap: 18px; padding: 0 20px; border-bottom: 1px solid #e3e8ef; }
-.schedule-tabs button { position: relative; min-height: 44px; padding: 0 6px; border: 0; color: #5f6b80; background: transparent; font-size: 10px; }
-.schedule-tabs button::after { position: absolute; inset: auto 0 -1px; height: 2px; background: transparent; content: ""; }
-.schedule-tabs button.active { color: #1769e0; font-weight: 750; }
-.schedule-tabs button.active::after { background: #1769e0; }
-.schedule-tabs strong { margin-left: 4px; font-variant-numeric: tabular-nums; }
-.schedule-table-wrap { overflow-x: auto; }
-table { width: 100%; min-width: 760px; border-collapse: collapse; color: #536078; font-size: 10px; }
-th,
-td { height: 42px; padding: 0 18px; border-bottom: 1px solid #e7ebf0; text-align: left; white-space: nowrap; }
-th { height: 36px; color: #7d899b; background: #f8fafc; font-size: 9px; font-weight: 650; }
-tbody tr:last-child td { border-bottom: 0; }
-td strong { color: #2d3b53; }
-.type-badge { display: inline-grid; min-width: 38px; height: 24px; place-items: center; border-radius: 6px; color: #1769e0; background: #eaf2ff; font-size: 9px; font-weight: 750; }
-.type-badge[data-type="departure"] { color: #258557; background: #e7f6ee; }
-.type-badge[data-type="cleaning"] { color: #b26b12; background: #fff2dd; }
 
 @media (max-width: 1260px) {
   .dashboard-grid { grid-template-columns: 1fr; }

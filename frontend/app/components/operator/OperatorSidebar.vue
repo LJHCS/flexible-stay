@@ -69,6 +69,17 @@ async function loadPropertyScopes() {
   }
 }
 
+const analysisDestination = computed(() => {
+  const query = new URLSearchParams();
+  for (const key of ["building_id", "as_of"] as const) {
+    const candidate = route.query[key];
+    const value = Array.isArray(candidate) ? candidate[0] : candidate;
+    if (typeof value === "string" && value.trim()) query.set(key, value);
+  }
+  const search = query.toString();
+  return `${operatorRoutes.analysis(slug.value)}${search ? `?${search}` : ""}`;
+});
+
 const navigationItems = computed<NavigationItem[]>(() => [
   {
     id: "home",
@@ -96,7 +107,7 @@ const navigationItems = computed<NavigationItem[]>(() => [
     id: "analytics",
     label: "분석·보고서",
     subtitle: "매출과 운영 성과",
-    to: `${operatorRoutes.dashboard(slug.value)}#analysis`,
+    to: analysisDestination.value,
     icon: BarChart3,
   },
 ]);
@@ -147,7 +158,7 @@ const isManagementRoute = computed(() =>
 
 function isActive(item: NavigationItem) {
   if (item.id === "analytics") {
-    return route.path === operatorRoutes.dashboard(slug.value) && route.hash === "#analysis";
+    return route.path === operatorRoutes.analysis(slug.value);
   }
   if (item.id === "home") {
     return route.path === operatorRoutes.dashboard(slug.value) && route.hash !== "#analysis";
