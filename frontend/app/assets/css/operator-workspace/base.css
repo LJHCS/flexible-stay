@@ -1,0 +1,17 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand · redesign: full
+ * paper: light · accent: green · display: Pretendard · body: Pretendard
+ * nav: kept operator sidebar · signature: monthly ledger beside actionable tasks
+ * states: loading, empty, error, full · axes: light/grotesk-sans/chromatic-green · posture: restrained · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R5 V4 · weakest: H, removed stat icon tiles and nested task cards so the ledger and pending work lead. */
+html, body { overflow-x: clip; }
+.operator-shell { font-family: var(--op-font); font-size: var(--op-text-body); line-height: 1.5; caret-color: var(--op-primary); }
+.operator-shell :where(a, button, input, select, textarea):focus-visible { outline: 2px solid var(--op-focus); outline-offset: 3px; }
+.operator-sidebar :where(a, button):focus-visible { outline-color: var(--op-sidebar-ink); outline-offset: -3px; }
+.operator-shell :where(button, input, select, textarea) { font-family: inherit; }
+.operator-shell :where(h1, h2, h3) { min-width: 0; overflow-wrap: break-word; text-wrap: balance; }
+.operator-shell :where(a, button):active { opacity: .8; }
+.operator-shell :where(button, input, select):disabled { opacity: .55; cursor: not-allowed; }
+.operator-shell ::selection { background: var(--op-soft); color: var(--op-ink); }
+@media (prefers-reduced-motion: reduce) {
+  .operator-shell *, .operator-shell *::before, .operator-shell *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

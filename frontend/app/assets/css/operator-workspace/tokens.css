@@ -1,0 +1,19 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand · redesign: full
+ * paper: light · accent: green · display: Pretendard · body: Pretendard
+ * nav: kept operator sidebar · signature: monthly ledger beside actionable tasks
+ * states: loading, empty, error, full · axes: light/grotesk-sans/chromatic-green · posture: restrained · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R5 V4 · weakest: H, removed stat icon tiles and nested task cards so the ledger and pending work lead. */
+:root {
+  --op-paper: #f8f9f9; --op-surface: #ffffff; --op-ink: #14201f; --op-body: #384643;
+  --op-muted: #64716d; --op-rule: #e2e7e5; --op-rule-strong: #b9c5c0;
+  --op-primary: #176b5b; --op-primary-hover: #105747; --op-soft: #e8f2ee; --op-focus: #278471;
+  --op-sidebar: #142c29; --op-sidebar-ink: #f5faf8; --op-sidebar-muted: #b3c7c0;
+  --op-sidebar-rule: #39514b; --op-sidebar-hover: #223d37; --op-sidebar-active: #176352;
+  --op-danger: #b23c2f; --op-danger-soft: #fcf1ef; --op-avatar: #425952;
+  --op-font: Pretendard, Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --op-space-1: 4px; --op-space-2: 8px; --op-space-3: 12px; --op-space-4: 16px;
+  --op-space-5: 20px; --op-space-6: 24px; --op-space-8: 32px; --op-space-10: 40px;
+  --op-radius: 4px; --op-sidebar-width: 244px; --op-content-width: 1440px;
+  --op-text-small: 14px; --op-text-body: 16px; --op-text-heading: 24px;
+  --op-control: 40px; --op-duration: 140ms; --op-popover-shadow: 0 12px 32px rgb(12 35 28 / 18%);
+}

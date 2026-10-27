@@ -304,7 +304,7 @@ const metrics = computed(() => {
     },
     {
       label: "확인 필요",
-      value: values.alerts,
+      value: isMockDashboard ? visibleExceptions.value.reduce((sum, item) => sum + item.count, 0) : values.alerts,
       tone: "danger",
       icon: CircleAlert,
     },
@@ -432,7 +432,7 @@ function handleException(id: string) {
       aria-describedby="first-property-description"
     >
       <div class="onboarding-copy">
-        <span class="onboarding-eyebrow">운영 준비 · 1단계</span>
+
         <h1 id="first-property-title">
           <span>첫 지점을 등록하고</span>
           <span>운영 준비를 시작하세요</span>
@@ -474,9 +474,9 @@ function handleException(id: string) {
     <template v-else>
     <header class="dashboard-header">
       <div>
-        <span class="scope-label">{{ scopeLabel }}</span>
+
         <h1>운영 홈</h1>
-        <p>{{ scopeLabel }}의 오늘 운영 현황과 우선 처리 업무입니다.</p>
+        <p><span class="scope-label">{{ scopeLabel }}</span><span>오늘 운영 현황과 우선 처리 업무입니다.</span></p>
       </div>
       <div class="header-actions">
         <span class="date-label">{{ dateLabel }}</span>
@@ -489,7 +489,7 @@ function handleException(id: string) {
 
     <section class="metrics-grid" aria-label="오늘의 운영 지표">
       <article v-for="metric in metrics" :key="metric.label" class="metric-card" :data-tone="metric.tone">
-        <span class="metric-icon" aria-hidden="true"><component :is="metric.icon" :size="25" /></span>
+
         <span><small>{{ metric.label }}</small><strong>{{ metric.value }}</strong></span>
       </article>
     </section>
@@ -512,7 +512,7 @@ function handleException(id: string) {
 
         <div v-if="visibleExceptions.length" class="exception-list">
           <article v-for="item in visibleExceptions" :key="item.id" class="exception-row" :data-tone="item.tone">
-            <span class="exception-icon" aria-hidden="true"><component :is="item.icon" :size="18" /></span>
+
             <span class="exception-copy"><strong>{{ item.title }}</strong><small>{{ item.detail }}</small></span>
             <b class="severity">{{ item.severity }}</b>
             <span class="count">{{ item.count }}건</span>
@@ -542,114 +542,4 @@ function handleException(id: string) {
   </div>
 </template>
 
-<style scoped>
-.dashboard-home { display: grid; width: min(100%, 1440px); gap: 17px; margin-inline: auto; color: #24324b; }
-.dashboard-home--onboarding { width: 100%; max-width: none; min-height: calc(100vh - 75px); }
-.home-status-card { display: flex; min-height: 140px; align-items: center; gap: 13px; padding: 22px; border: 1px solid #e0e6ed; border-radius: 15px; color: #1769e0; background: #fff; box-shadow: 0 6px 24px rgb(18 43 79 / 3%); }
-.home-status-card > div { display: grid; flex: 1; gap: 5px; }
-.home-status-card strong { color: #10203d; font-size: 14px; }
-.home-status-card span { color: #768296; font-size: 11px; }
-.home-status-card button { display: inline-flex; min-height: 38px; align-items: center; gap: 7px; padding: 0 12px; border: 1px solid #dfe5ed; border-radius: 9px; color: #45536a; background: #fff; font: inherit; font-size: 10px; font-weight: 750; cursor: pointer; }
-.home-status-card button:hover { border-color: #b7c8e4; color: #1769e0; background: #f5f8fd; }
-.home-status-card.error-state { border-color: #efc9c4; color: #c33e35; background: #fff9f8; }
-.spin { animation: spin 0.9s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-
-.onboarding-stage { display: grid; width: 100%; min-height: calc(100vh - 75px); grid-template-columns: minmax(0, 620px) minmax(320px, 400px); align-items: center; justify-content: center; gap: clamp(64px, 7vw, 112px); padding: 56px clamp(24px, 4vw, 64px); box-sizing: border-box; }
-.onboarding-copy { display: grid; justify-items: start; }
-.onboarding-eyebrow { margin-bottom: 24px; color: #1769e0; font-size: 12px; font-weight: 800; letter-spacing: -.01em; }
-.onboarding-copy h1 { max-width: 620px; margin: 0; color: #10203d; font-size: clamp(36px, 3.2vw, 48px); font-weight: 780; line-height: 1.28; letter-spacing: -.045em; }
-.onboarding-copy h1 span { display: block; }
-.onboarding-copy p { max-width: 620px; margin: 24px 0 0; color: #68768b; font-size: 15px; line-height: 1.8; }
-.onboarding-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; margin-top: 31px; color: #66758c; font-size: 13px; }
-.onboarding-meta span { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
-.onboarding-action { display: inline-flex; min-width: 230px; min-height: 60px; align-items: center; justify-content: space-between; gap: 12px; margin-top: 36px; padding: 0 24px; border-radius: 9px; box-sizing: border-box; color: #fff; background: #1769e0; font-size: 15px; font-weight: 780; text-decoration: none; box-shadow: 0 10px 22px rgb(23 105 224 / 20%); transition: background-color .18s ease, box-shadow .18s ease, transform .18s ease; }
-.onboarding-action:hover { background: #125bbf; box-shadow: 0 12px 26px rgb(23 105 224 / 24%); transform: translateY(-1px); }
-.onboarding-action:focus-visible { outline: 3px solid rgb(23 105 224 / 24%); outline-offset: 3px; }
-.onboarding-steps { display: grid; width: 100%; min-height: 355px; align-content: center; gap: 0; margin: 0; padding: 30px; border: 1px solid #e1e7ef; border-radius: 15px; box-sizing: border-box; background: #fff; list-style: none; box-shadow: 0 8px 26px rgb(18 43 79 / 4%); }
-.onboarding-steps li { position: relative; display: grid; min-height: 98px; grid-template-columns: 38px minmax(0, 1fr); align-items: center; gap: 15px; color: #8a95a7; }
-.onboarding-steps li:not(:last-child)::after { position: absolute; top: calc(50% + 19px); left: 18px; width: 1px; height: 60px; background: #dfe5ed; content: ""; }
-.onboarding-steps li > span { display: grid; width: 38px; height: 38px; place-items: center; border: 1px solid #dfe5ed; border-radius: 50%; color: #758196; background: #fff; font-size: 11px; font-weight: 800; }
-.onboarding-steps li.active > span { border-color: #1769e0; color: #fff; background: #1769e0; box-shadow: 0 6px 16px rgb(23 105 224 / 18%); }
-.onboarding-steps li > div { display: grid; gap: 5px; }
-.onboarding-steps strong { color: #32415a; font-size: 12px; }
-.onboarding-steps li.active strong { color: #1769e0; }
-.onboarding-steps small { color: #8a95a7; font-size: 10px; line-height: 1.5; }
-.dashboard-header { display: flex; min-height: 72px; align-items: flex-end; justify-content: space-between; gap: 24px; }
-.scope-label { display: block; margin-bottom: 3px; color: #1769e0; font-size: 9px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
-h1 { margin: 0; color: #10203d; font-size: clamp(28px, 3vw, 34px); font-weight: 780; letter-spacing: -.045em; }
-.dashboard-header p { margin: 6px 0 0; color: #768296; font-size: 12px; }
-.header-actions { display: flex; align-items: center; gap: 13px; }
-.date-label { color: #25344d; font-size: 12px; font-weight: 650; white-space: nowrap; }
-.reservation-action { display: inline-flex; min-height: 44px; align-items: center; gap: 7px; padding: 0 15px; border-radius: 10px; color: #fff; background: #1769e0; font-size: 11px; font-weight: 750; text-decoration: none; box-shadow: 0 8px 18px rgb(23 105 224 / 18%); }
-.reservation-action:hover { background: #125bbf; }
-
-.metrics-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-.metric-card { display: flex; min-height: 116px; align-items: center; gap: 17px; padding: 16px 19px; border: 1px solid #e0e6ed; border-radius: 15px; background: #fff; box-shadow: 0 6px 24px rgb(18 43 79 / 3%); }
-.metric-icon { display: grid; width: 54px; height: 54px; flex: 0 0 auto; place-items: center; border-radius: 50%; color: #1769e0; background: #eaf2ff; }
-.metric-card small,
-.metric-card strong { display: block; }
-.metric-card small { color: #536078; font-size: 11px; }
-.metric-card strong { margin-top: 6px; color: #10203d; font-size: 28px; line-height: 1; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
-.metric-card[data-tone="green"] .metric-icon { color: #17814d; background: #e8f7ef; }
-.metric-card[data-tone="purple"] .metric-icon { color: #6c42c9; background: #f0eafd; }
-.metric-card[data-tone="danger"] .metric-icon { color: #d73c32; background: #fff0e9; }
-.metric-card[data-tone="danger"] strong { color: #d73c32; }
-
-.dashboard-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(460px, 1fr); gap: 14px; }
-.exception-card { min-width: 0; border: 1px solid #e0e6ed; border-radius: 15px; background: #fff; box-shadow: 0 6px 24px rgb(18 43 79 / 3%); }
-.exception-card { padding: 20px; }
-.exception-card > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
-.exception-card h2 { margin: 0; color: #13223e; font-size: 17px; letter-spacing: -.02em; }
-.exception-card header p { margin: 5px 0 0; color: #8792a4; font-size: 10px; }
-.exception-card header a { min-height: 32px; padding: 0 10px; border: 1px solid #dfe5ed; border-radius: 8px; color: #5d6a7e; font-size: 9px; font-weight: 700; line-height: 32px; text-decoration: none; white-space: nowrap; }
-.exception-list { display: grid; margin-top: 17px; border: 1px solid #e3e8ef; border-radius: 12px; }
-.exception-row { display: grid; min-height: 66px; grid-template-columns: 38px minmax(120px, 1fr) 35px 36px 64px 48px; align-items: center; gap: 9px; padding: 8px 10px; border-bottom: 1px solid #e7ebf0; }
-.exception-row:last-child { border-bottom: 0; }
-.exception-icon { display: grid; width: 36px; height: 36px; place-items: center; border-radius: 50%; color: #df4239; background: #ffeae7; }
-.exception-row[data-tone="warning"] .exception-icon { color: #dd7d10; background: #fff0dd; }
-.exception-copy { min-width: 0; }
-.exception-copy strong,
-.exception-copy small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.exception-copy strong { color: #27344c; font-size: 11px; }
-.exception-copy small { margin-top: 3px; color: #8994a5; font-size: 8px; }
-.severity { display: grid; min-width: 34px; height: 24px; place-items: center; border-radius: 6px; color: #fff; background: #e53935; font-size: 9px; }
-.exception-row[data-tone="warning"] .severity { background: #f08a18; }
-.count,
-.sla { color: #56647a; font-size: 9px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.exception-row > button { min-height: 32px; padding: 0 9px; border: 1px solid #1769e0; border-radius: 8px; color: #1769e0; background: #fff; font-size: 9px; font-weight: 750; }
-.exception-row > button:hover { color: #fff; background: #1769e0; }
-.exception-clear { display: grid; min-height: 210px; place-items: center; align-content: center; gap: 9px; color: #4f9a77; text-align: center; }
-.exception-clear strong { color: #405169; font-size: 11px; }
-.exception-clear button { border: 0; color: #1769e0; background: transparent; font-size: 9px; font-weight: 700; }
-
-@media (max-width: 1260px) {
-  .dashboard-grid { grid-template-columns: 1fr; }
-}
-
-@media (max-width: 1020px) {
-  .dashboard-home--onboarding,
-  .onboarding-stage { min-height: auto; }
-  .onboarding-stage { width: min(100%, 720px); grid-template-columns: 1fr; gap: 42px; margin-inline: auto; padding-block: 56px; }
-  .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
-@media (max-width: 680px) {
-  .home-status-card { align-items: flex-start; flex-direction: column; }
-  .home-status-card button { width: 100%; justify-content: center; }
-  .onboarding-stage { padding: 36px 6px 48px; }
-  .onboarding-eyebrow { margin-bottom: 16px; }
-  .onboarding-copy h1 { font-size: clamp(31px, 10vw, 40px); }
-  .onboarding-copy p br { display: none; }
-  .onboarding-meta { gap: 12px 16px; margin-top: 24px; font-size: 12px; }
-  .onboarding-action { width: 100%; box-sizing: border-box; justify-content: center; }
-  .onboarding-steps { width: 100%; box-sizing: border-box; padding: 20px; }
-  .dashboard-header { align-items: flex-start; flex-direction: column; }
-  .header-actions { width: 100%; justify-content: space-between; }
-  .metrics-grid { grid-template-columns: 1fr; }
-  .metric-card { min-height: 94px; }
-  .exception-row { grid-template-columns: 36px minmax(0, 1fr) 34px 44px; }
-  .exception-row .count,
-  .exception-row .sla { display: none; }
-}
-</style>
+<style scoped src="../../../../assets/css/operator-workspace/home.css"></style>

@@ -1,0 +1,46 @@
+[
+ {
+  "date": "2026-10-27",
+  "shape": "app screen",
+  "theme": "brand",
+  "axes": [
+   "light",
+   "grotesk-sans",
+   "chromatic-green"
+  ],
+  "hero": "app header and flat operational metrics",
+  "nav": "forest operator sidebar with mobile menu",
+  "footer": "sidebar account and settings",
+  "imagery": "approved image reference and real browser captures",
+  "photos": [],
+  "entry": "frontend/app/features/operator/dashboard/components/DashboardView.vue",
+  "fingerprint": "forest-sidebar-ledger-task-queue-three-schedule-columns",
+  "sections": [
+   "operational metrics",
+   "monthly ledger",
+   "exception queue",
+   "daily schedules"
+  ],
+  "signature": "monthly ledger beside actionable tasks",
+  "waived": [],
+  "prompt": "Apply option 2 panel colours with option 1 operations-home content, preserving all existing functionality.",
+  "sweep": {
+   "floorFails": 0,
+   "reflex": 0,
+   "answered": [
+    "F7: shared sidebar menu-control recipe is intentional navigation consistency."
+   ],
+   "render": "Unavailable: puppeteer-core absent. Independent CUA screenshots used for visual QA.",
+   "finishReview": "subagent ship",
+   "scores": {
+    "P": 4,
+    "H": 5,
+    "E": 4,
+    "S": 4,
+    "R": 5,
+    "V": 4
+   }
+  },
+  "mode": "build"
+ }
+]

@@ -1,3 +1,47 @@
+# Operations home redesign QA — 2026-10-27
+
+Final result: **passed** for this implementation. The older report below is retained as historical context.
+
+## Reference and evidence
+
+- Selected source: docs/design-proposals/operations-home/04-approved-combined.png (1487 × 1058).
+- Local route: http://localhost:3000/app/w/jinsung-stay/dashboard
+- Desktop capture: docs/design-proposals/operations-home/implementation-desktop.jpg, viewport 1487 × 1058, full-page image 1472 × 1176 (15px browser scrollbar).
+- Mobile capture: docs/design-proposals/operations-home/implementation-mobile.jpg, viewport 390 × 844, full-page image 375 × 2603.
+- Reference and implementation images inspected together in the same comparison input; independent Hallmark finish reviewer also compared the pair.
+- Captures use a separate in-app browser mock session with a temporary sample property. No backend data was written.
+
+## Findings resolved and deliberate differences
+
+- Preserved the selected forest sidebar, flat four-metric strip, finance/exception split and three schedule groups.
+- Increased key type sizes and consolidated schedule notes into two lines to improve scanning.
+- Preserved existing per-group calendar links and operational metadata even where the concept omitted them; these add a little page height.
+- Added a mobile menu toggle that retains account, settings and all submenu links. All nine schedule rows and their notes remain available.
+- Mobile document width was 375px at a 390px viewport; no horizontal overflow.
+- Mock confirmation reduces the home pending count from 7 to 4 when the three approval items are acknowledged. Real API-mode metric calculation is unchanged.
+
+## Verification
+
+- 30 targeted dashboard, finance, schedule, navigation and property-onboarding tests: passed.
+- Nuxt typecheck: passed.
+- Production build: passed.
+- git diff --check: passed (line-ending notices only).
+- Browser console: no error/warn entries in the reviewed session.
+- Settings open/close, mobile menu and submenu toggles, reservation-registration navigation, property/all-property switching, task confirmation and return-to-home: passed.
+- All generated schedule/report destinations retained the selected building/date, and all-property mode removed the building filter as expected.
+- Hallmark static lint: 0 FAIL, 0 REFLEX, 1 WARN (F7 answered: uniform navigation and menu control styling is intentional).
+- Automated Hallmark render tier did not run because puppeteer-core is not installed. Browser screenshots and interaction checks above provide separate visual verification; no automated-render pass is claimed.
+- Independent Hallmark finish review: ship; scores P4 H5 E4 S4 R5 V4; no unresolved material findings.
+
+## Scope and limitations
+
+- Operator sidebar/layout and operations-home presentation changed; existing backend adapters, reservation routes and finance calculations retained.
+- Finance and daily schedules remain explicitly labelled sample data in mock mode.
+- Existing user changes in frontend/package-lock.json were left untouched.
+- Temporary viewport override reset; the verified local home tab remains available.
+
+---
+
 # Design QA
 
 ## Evidence

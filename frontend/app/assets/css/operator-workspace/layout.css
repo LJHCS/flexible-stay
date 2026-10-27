@@ -1,0 +1,20 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand · redesign: full
+ * paper: light · accent: green · display: Pretendard · body: Pretendard
+ * nav: kept operator sidebar · signature: monthly ledger beside actionable tasks
+ * states: loading, empty, error, full · axes: light/grotesk-sans/chromatic-green · posture: restrained · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R5 V4 · weakest: H, removed stat icon tiles and nested task cards so the ledger and pending work lead. */
+.operator-shell {
+  min-height: 100dvh; color: var(--op-ink); background: var(--op-paper);
+  --admin-primary: var(--op-primary); --admin-primary-hover: var(--op-primary-hover);
+  --admin-sidebar: var(--op-sidebar); --admin-canvas: var(--op-surface);
+  --admin-surface: var(--op-paper); --admin-surface-soft: var(--op-paper);
+  --admin-border: var(--op-rule); --admin-border-strong: var(--op-rule-strong);
+  --admin-ink: var(--op-ink); --admin-charcoal: var(--op-body); --admin-muted: var(--op-muted);
+  --admin-radius-control: var(--op-radius); --admin-radius-card: var(--op-radius);
+}
+.operator-workspace { min-width: 0; margin-left: var(--op-sidebar-width); }
+.operator-content { max-width: calc(var(--op-content-width) + 80px); margin-inline: auto; padding: var(--op-space-8) var(--op-space-8) var(--op-space-10); }
+@media (max-width: 960px) {
+  .operator-workspace { margin-left: 0; }
+  .operator-content { padding: var(--op-space-6) var(--op-space-4) var(--op-space-8); }
+}

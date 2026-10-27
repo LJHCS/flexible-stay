@@ -1,0 +1,44 @@
+{
+  "date": "2026-10-27",
+  "scope": "app-screen-redesign",
+  "target": "http://localhost:3000/app/w/jinsung-stay/dashboard",
+  "capture": "docs/design-proposals/operations-home/current-dashboard.jpg",
+  "captureContext": "Independent in-app browser mock session; existing sample Jinsung property created in ephemeral client memory to inspect the populated screen.",
+  "sources": [
+    "frontend/app/features/operator/dashboard/components/DashboardView.vue:490",
+    "frontend/app/features/operator/dashboard/components/DashboardFinanceCard.vue:100",
+    "frontend/app/features/operator/dashboard/components/DashboardScheduleGroups.vue:120",
+    "frontend/app/components/operator/OperatorSidebar.vue:90",
+    "frontend/app/assets/css/tokens.css:1"
+  ],
+  "preserve": [
+    "Existing navigation and property scope",
+    "Reservation creation",
+    "Daily metrics",
+    "Financial ledger and report destination",
+    "Exception queue",
+    "Arrival, departure and cleaning schedules"
+  ],
+  "introduce": [
+    "Flat metric row",
+    "More legible task rows",
+    "Semantic accent use",
+    "Three alternative information hierarchies"
+  ],
+  "material": "Existing authorized mock data, not operating facts. No invented buildings, business metrics or charts.",
+  "themeDeal": [
+    "dose",
+    "console",
+    "coral"
+  ],
+  "direction": "Brand-preserving: existing green #176b5b and Pretendard. Dose contributes calm light neutral surfaces only; app scope excludes decorative materials and marketing layouts.",
+  "options": [
+    "운영 장부",
+    "오늘의 업무",
+    "하루 운영표"
+  ],
+  "codeChanges": "Existing Nuxt operator sidebar/layout and dashboard components restyled using scoped operator-workspace CSS; existing navigation and data adapters retained. Responsive navigation added.",
+  "validation": "30 targeted tests, Nuxt typecheck and production build passed. Desktop/mobile CUA screenshots and interactions verified. Static sloplint: 0 FAIL, 0 REFLEX, 1 answered WARN. Automated render tier unavailable (puppeteer-core absent). Independent finish review: ship.",
+  "selectedSource": "docs/design-proposals/operations-home/04-approved-combined.png",
+  "authorization": "User approved option 2 forest panel colours with option 1 operations-home content, then asked to proceed."
+}

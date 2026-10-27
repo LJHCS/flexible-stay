@@ -3,3 +3,5 @@
 @import "./public.css";
 @import "./operator.css";
 @import "./ops.css";
+@import "./operator-workspace/tokens.css";
+@import "./operator-workspace/base.css";
