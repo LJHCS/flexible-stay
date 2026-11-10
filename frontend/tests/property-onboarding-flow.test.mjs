@@ -21,22 +21,21 @@ test("first and additional property entry points carry separate onboarding conte
     "app/features/operator/buildings/components/BuildingsView.vue",
   );
 
-  assert.match(dashboard, /query: \{ source: 'first' \}/);
-  assert.match(sidebar, /query: \{ source: 'additional' \}/);
+  assert.match(dashboard, /openPropertyRegistration\('first'\)/);
+  assert.match(sidebar, /openPropertyRegistration\('additional'\)/);
   assert.match(list, /properties\.value\.length \? "additional" : "first"/);
 });
 
 test("property creation selects the new property and continues into setup", () => {
   const setup = source(
-    "app/features/operator/buildings/components/InitialInventorySetupView.vue",
+    "app/features/operator/buildings/components/PropertyCreateModal.vue",
   );
 
-  assert.match(setup, /ref<RegistrationMode>\("building-only"\)/);
-  assert.match(setup, /status: "DRAFT" as OperatorPropertyStatus/);
-  assert.match(setup, /upsertProperty\(createdResult\.value\.building\)/);
-  assert.match(setup, /selectProperty\(createdResult\.value\.building\.id\)/);
+  assert.match(setup, /status: "DRAFT"/);
+  assert.match(setup, /upsertProperty\(createdProperty\.value\)/);
+  assert.match(setup, /selectProperty\(createdProperty\.value\.id\)/);
   assert.match(setup, /setup: "1"/);
-  assert.match(setup, /지점 만들고 설정 계속/);
+  assert.match(setup, /지점 만들기/);
 });
 
 test("property detail exposes a backend-backed setup center", () => {

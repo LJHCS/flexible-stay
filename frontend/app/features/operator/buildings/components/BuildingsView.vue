@@ -24,10 +24,8 @@ const { replaceProperties } = useOperatorPropertyScope();
 const properties = ref<OperatorPropertySummary[]>([]);
 const isLoading = ref(true);
 const loadError = ref("");
-const newPropertyRoute = computed(() => ({
-  path: operatorRoutes.buildingNew(workspaceSlug.value),
-  query: { source: properties.value.length ? "additional" : "first" },
-}));
+const { open: openPropertyRegistration } = usePropertyRegistration();
+const registerProperty = () => openPropertyRegistration(properties.value.length ? "additional" : "first");
 
 const statusLabel = (status: OperatorPropertySummary["status"]) =>
   ({ ACTIVE: "운영 중", DRAFT: "작성 중", PAUSED: "운영 중지" })[status];
@@ -66,10 +64,10 @@ watch(workspaceSlug, loadProperties);
         <h1>지점 관리</h1>
         <p>지역과 주소, 등록 객실 수를 실제 운영 데이터로 확인합니다.</p>
       </div>
-      <NuxtLink :to="newPropertyRoute" class="primary-action">
+      <button type="button" class="primary-action" @click="registerProperty">
         <Plus :size="16" aria-hidden="true" />
         새 지점 등록
-      </NuxtLink>
+      </button>
     </section>
 
     <section v-if="isLoading" class="state-panel" aria-live="polite">
@@ -137,8 +135,8 @@ watch(workspaceSlug, loadProperties);
     <section v-else class="empty-state">
       <Building2 :size="24" aria-hidden="true" />
       <strong>등록된 지점이 없습니다.</strong>
-      <p>지점, 객실 타입, 객실 번호를 한 번에 등록해 운영을 시작하세요.</p>
-      <NuxtLink :to="newPropertyRoute">초기 등록 시작</NuxtLink>
+      <p>지점 정보를 등록한 뒤 객실과 요금을 설정해 운영을 시작하세요.</p>
+      <button type="button" class="primary-action" @click="registerProperty">지점 정보 입력하기</button>
     </section>
   </div>
 </template>
@@ -156,6 +154,7 @@ watch(workspaceSlug, loadProperties);
 .primary-action,
 .card-actions a.primary,
 .empty-state a { border-color: var(--admin-primary); color: #fff; background: var(--admin-primary); }
+.primary-action { cursor: pointer; }
 .primary-action:hover,
 .card-actions a.primary:hover,
 .empty-state a:hover { background: var(--admin-primary-hover); }

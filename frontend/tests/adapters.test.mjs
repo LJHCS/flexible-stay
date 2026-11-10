@@ -219,7 +219,7 @@ test("operator dashboard shows first-property onboarding only for an empty prope
   assert.match(view, /첫 지점을 등록하고/);
   assert.match(view, /운영 준비를 시작하세요/);
   assert.match(view, /지점 정보 입력하기/);
-  assert.match(view, /operatorRoutes\.buildingNew\(workspaceSlug\)/);
+  assert.match(view, /openPropertyRegistration\('first'\)/);
   assert.match(view, /propertyLoadState === 'loading'/);
   assert.match(view, /propertyLoadState === 'error'/);
 });

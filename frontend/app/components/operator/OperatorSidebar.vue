@@ -36,6 +36,7 @@ interface ManagementItem {
 }
 
 const route = useRoute();
+const { open: openPropertyRegistration } = usePropertyRegistration();
 const identity = useIdentity();
 const operatorWorkspace = useOperatorWorkspace();
 const settingsOpen = useState<boolean>("operator-settings-open", () => false);
@@ -262,13 +263,13 @@ watchEffect(() => {
             <Check v-if="selectedPropertyId === property.id" :size="16" aria-hidden="true" />
           </button>
           <div class="property-menu-actions">
-            <NuxtLink
-              :to="{ path: operatorRoutes.buildingNew(slug), query: { source: 'additional' } }"
-              @click="propertyMenuOpen = false"
+            <button
+              type="button"
+              @click="propertyMenuOpen = false; mobileMenuOpen = false; openPropertyRegistration('additional')"
             >
               <Plus :size="15" aria-hidden="true" />
               새 지점 만들기
-            </NuxtLink>
+            </button>
             <NuxtLink :to="operatorRoutes.buildings(slug)" @click="propertyMenuOpen = false">
               <Settings :size="15" aria-hidden="true" />
               지점 관리

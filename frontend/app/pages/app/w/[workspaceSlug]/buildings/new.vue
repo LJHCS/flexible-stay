@@ -1,14 +1,20 @@
 <script setup lang="ts">
-import InitialInventorySetupView from "~/features/operator/buildings/components/InitialInventorySetupView.vue";
+import { operatorRoutes } from "~/routes/operator-routes";
 
 definePageMeta({
   layout: "operator",
   middleware: ["operator-auth", "workspace-context"],
 });
 
-useHead({ title: "숙소 초기 등록 | Flexible Stay" });
+const route = useRoute();
+const slug = String(route.params.workspaceSlug);
+const source = route.query.source === "first" ? "first" : "additional";
+await navigateTo({
+  path: source === "first" ? operatorRoutes.dashboard(slug) : operatorRoutes.buildings(slug),
+  query: { create_property: source },
+}, { replace: true });
 </script>
 
 <template>
-  <InitialInventorySetupView />
+  <div />
 </template>

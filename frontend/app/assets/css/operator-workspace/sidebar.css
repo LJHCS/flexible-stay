@@ -21,8 +21,8 @@
 .property-menu > button strong { font-size: 14px; font-weight: 600; }
 .property-menu > button small { margin-top: var(--op-space-1); color: var(--op-sidebar-muted); font-size: 12px; overflow-wrap: anywhere; }
 .property-menu-actions { display: grid; margin-top: var(--op-space-2); padding-top: var(--op-space-2); border-top: 1px solid var(--op-sidebar-rule); }
-.property-menu-actions a, .account-menu button { display: flex; min-height: 44px; align-items: center; gap: var(--op-space-2); padding: var(--op-space-2); border: 0; border-radius: var(--op-radius); color: inherit; background: transparent; font-size: 14px; text-align: left; }
-.property-menu > button:hover, .property-menu-actions a:hover, .account-menu button:hover { background: var(--op-sidebar-hover); }
+.property-menu-actions a, .property-menu-actions button, .account-menu button { display: flex; min-height: 44px; align-items: center; gap: var(--op-space-2); padding: var(--op-space-2); border: 0; border-radius: var(--op-radius); color: inherit; background: transparent; font-size: 14px; text-align: left; }
+.property-menu > button:hover, .property-menu-actions a:hover, .property-menu-actions button:hover, .account-menu button:hover { background: var(--op-sidebar-hover); }
 nav { display: grid; align-content: start; gap: var(--op-space-2); min-height: 0; overflow-y: auto; padding-bottom: var(--op-space-6); }
 .nav-item { display: grid; width: 100%; min-height: 52px; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: var(--op-space-3); padding: var(--op-space-3) var(--op-space-2); border: 0; border-radius: var(--op-radius); color: var(--op-sidebar-ink); background: transparent; text-align: left; transition: background-color var(--op-duration) ease; }
 .nav-item:hover, .account-trigger:hover, .settings-trigger:hover { background: var(--op-sidebar-hover); }

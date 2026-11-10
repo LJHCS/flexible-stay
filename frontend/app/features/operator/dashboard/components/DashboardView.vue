@@ -34,6 +34,7 @@ import DashboardScheduleGroups from "./DashboardScheduleGroups.vue";
 
 const route = useRoute();
 const router = useRouter();
+const { open: openPropertyRegistration } = usePropertyRegistration();
 const isMockDashboard = useRuntimeConfig().public.dataMode === "mock";
 const { workspaceSlug } = useOperatorWorkspaceRoute();
 const { selectedPropertyId, replaceProperties, selectProperty } =
@@ -442,17 +443,14 @@ function handleException(id: string) {
           판매 상품과 객실, 요금은 다음 단계에서 설정할 수 있어요.
         </p>
         <div class="onboarding-meta" aria-label="지점 등록 안내">
-          <span><ClipboardCheck :size="16" aria-hidden="true" />필수 항목 3개</span>
+          <span><ClipboardCheck :size="16" aria-hidden="true" />필수 항목 2개</span>
           <span><Clock3 :size="16" aria-hidden="true" />약 2분</span>
           <span><Pencil :size="16" aria-hidden="true" />나중에 수정 가능</span>
         </div>
-        <NuxtLink
-          :to="{ path: operatorRoutes.buildingNew(workspaceSlug), query: { source: 'first' } }"
-          class="onboarding-action"
-        >
+        <button type="button" class="onboarding-action" @click="openPropertyRegistration('first')">
           지점 정보 입력하기
           <ArrowRight :size="17" aria-hidden="true" />
-        </NuxtLink>
+        </button>
       </div>
 
       <ol class="onboarding-steps" aria-label="운영 시작 단계">
@@ -462,7 +460,7 @@ function handleException(id: string) {
         </li>
         <li>
           <span>2</span>
-          <div><strong>객실 설정</strong><small>지금 등록하거나 나중에 추가할 수 있어요.</small></div>
+          <div><strong>객실 설정</strong><small>지점을 만든 뒤 객실과 요금을 설정해요.</small></div>
         </li>
         <li>
           <span><Check :size="15" aria-hidden="true" /></span>
