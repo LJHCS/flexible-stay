@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import ExceptionQueueView from "~/features/operator/exceptions/components/ExceptionQueueView.vue";
+import RequestsTasksView from "~/features/operator/operations/components/RequestsTasksView.vue";
 
 definePageMeta({
   layout: "operator",
   middleware: ["operator-auth", "workspace-context"],
 });
 
-useHead({ title: "운영 예외 | Flexible Stay" });
+useHead({ title: "요청·작업 | Flexible Stay" });
 </script>
 
 <template>
-  <ExceptionQueueView />
+  <RequestsTasksView />
 </template>

@@ -6,13 +6,13 @@ const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
 test("operation policy lives under integrated management instead of the settings panel", async () => {
   const [sidebar, settings, policy, routes] = await Promise.all([
-    read("../app/components/operator/OperatorSidebar.vue"),
+    read("../app/components/operator/OperatorHeader.vue"),
     read("../app/components/operator/OperatorSettingsPanel.vue"),
     read("../app/features/operator/operations/components/OperationsPolicyView.vue"),
     read("../app/routes/operator-routes.ts"),
   ]);
 
-  assert.match(sidebar, /통합 관리/);
+  assert.match(sidebar, /객실 관리/);
   assert.match(sidebar, /운영 정책·자동화/);
   assert.match(sidebar, /operatorRoutes\.operationPolicies/);
   assert.match(routes, /operationPolicies:[\s\S]*?operations\/policies/);

@@ -10,6 +10,10 @@ export const operatorRoutes = {
   dashboard: (slug: string): string => `${workspaceBase(slug)}/dashboard`,
   analysis: (slug: string): string => `${workspaceBase(slug)}/analysis`,
   exceptions: (slug: string): string => `${workspaceBase(slug)}/exceptions`,
+  stays: (slug: string): string => `${workspaceBase(slug)}/stays`,
+  messages: (slug: string): string => `${workspaceBase(slug)}/messages`,
+  receivables: (slug: string): string => `${workspaceBase(slug)}/receivables`,
+  settlements: (slug: string): string => `${workspaceBase(slug)}/settlements`,
   reservations: (slug: string): string =>
     `${workspaceBase(slug)}/reservations`,
   reservationNew: (slug: string): string =>

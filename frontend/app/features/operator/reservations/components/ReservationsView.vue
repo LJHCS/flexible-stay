@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { OperatorReservationAdapter } from "~/adapters/operator/reservation-adapter";
+import type { OperatorPropertyAdapter } from "~/adapters/operator/property-adapter";
 import type {
   OperatorReservationListStatus,
   OperatorReservationStatus,
@@ -11,8 +12,11 @@ import { operatorRoutes } from "~/routes/operator-routes";
 const route = useRoute();
 const router = useRouter();
 const { workspaceSlug } = useOperatorWorkspaceRoute();
+const { selectedPropertyId } = useOperatorPropertyScope();
+const searchQuery = ref("");
+const scopedRoomIds = ref<Set<string>>(new Set());
 const { $operatorAdapter } = useNuxtApp() as unknown as {
-  $operatorAdapter?: OperatorReservationAdapter;
+  $operatorAdapter?: OperatorReservationAdapter & OperatorPropertyAdapter;
 };
 
 const statusOptions = [
@@ -123,7 +127,11 @@ const loadReservations = async (
       workspaceSlug.value,
       status,
     );
+    const rooms = selectedPropertyId.value === "all"
+      ? []
+      : await $operatorAdapter.listRooms(workspaceSlug.value, selectedPropertyId.value);
     if (sequence !== loadSequence) return;
+    scopedRoomIds.value = new Set(rooms.map((room) => room.id));
     reservations.value = [...loaded];
     loadState.value = "ready";
   } catch (error) {
@@ -271,6 +279,9 @@ onMounted(() => void loadReservations());
 watch(workspaceSlug, () => {
   if (import.meta.client) void loadReservations();
 });
+watch(selectedPropertyId, () => {
+  if (import.meta.client) void loadReservations();
+});
 
 const activeReservationId = computed(() => {
   if (loadState.value !== "ready") return null;
@@ -314,6 +325,9 @@ const hasInvalidDateQuery = computed(() =>
 
 const visibleReservations = computed(() =>
   reservations.value.filter((reservation) => {
+    if (selectedPropertyId.value !== "all" && !scopedRoomIds.value.has(reservation.roomId)) return false;
+    const search = searchQuery.value.trim().toLowerCase();
+    if (search && !`${reservation.guestName} ${reservation.roomName} ${reservation.id}`.toLowerCase().includes(search)) return false;
     if (
       activeReservationId.value &&
       reservation.id !== activeReservationId.value
@@ -375,13 +389,13 @@ const clearReservationFilter = async () => {
   <div class="reservations-page">
     <section class="page-intro">
       <div>
-        <p class="eyebrow">Reservations</p>
+        <p class="eyebrow">운영 업무</p>
         <h1>예약 관리</h1>
         <p>예약 요청과 확정된 이용 일정을 확인하고 처리합니다.</p>
       </div>
       <div class="page-actions">
         <span v-if="loadState === 'ready'" class="reservation-count">
-          {{ activeFilterLabel }} {{ reservations.length }}건
+          {{ activeFilterLabel }} {{ visibleReservations.length }}건
         </span>
         <button
           class="hold-expiration-trigger"
@@ -505,6 +519,10 @@ const clearReservationFilter = async () => {
     </section>
 
     <section v-else class="reservation-panel">
+      <div class="reservation-search">
+        <label for="reservation-search">예약 검색</label>
+        <input id="reservation-search" v-model="searchQuery" type="search" placeholder="고객명, 객실, 예약번호 검색" />
+      </div>
       <div class="filter-row" aria-label="예약 상태 필터">
         <button
           v-for="option in statusOptions"
@@ -672,14 +690,14 @@ const clearReservationFilter = async () => {
               <td colspan="5" class="empty-state">
                 <strong>
                   {{
-                    activeFilter === "ALL"
+                    activeFilter === "ALL" && !searchQuery && reservations.length === 0
                       ? "등록된 예약이 없습니다."
                       : "조건에 맞는 예약이 없습니다."
                   }}
                 </strong>
                 <span>
                   {{
-                    activeFilter === "ALL"
+                    activeFilter === "ALL" && !searchQuery && reservations.length === 0
                       ? "새 예약 요청이 접수되면 이 목록에 표시됩니다."
                       : "상태 또는 날짜 필터를 변경해 다시 확인해 주세요."
                   }}
@@ -704,6 +722,10 @@ const clearReservationFilter = async () => {
   gap: 24px;
   color: var(--admin-charcoal);
 }
+
+.reservation-search { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--admin-border); }
+.reservation-search label { color: var(--admin-muted); font-size: 12px; white-space: nowrap; }
+.reservation-search input { width: min(100%, 420px); min-height: 38px; padding: 8px 12px; border: 1px solid var(--admin-border); border-radius: var(--admin-radius-control); color: var(--admin-ink); background: var(--admin-canvas); font: inherit; font-size: 13px; }
 
 .page-intro {
   display: flex;

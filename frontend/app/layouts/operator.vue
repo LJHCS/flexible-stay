@@ -5,7 +5,7 @@ const settingsOpen = useState<boolean>("operator-settings-open", () => false);
 
 <template>
   <div class="operator-shell" :inert="settingsOpen || undefined">
-    <OperatorSidebar />
+    <OperatorHeader />
     <div class="operator-workspace">
       <main class="operator-content"><slot /></main>
     </div>

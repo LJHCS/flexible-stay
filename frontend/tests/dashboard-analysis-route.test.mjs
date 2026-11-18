@@ -76,11 +76,11 @@ function setupView(file, { props = {}, route, adapters = {} } = {}) {
   };
   new Function(
     "require", "exports", "useRoute", "useNuxtApp", "useOperatorPropertyScope", "computed", "useRouter",
-    "ref", "watch", "onMounted", "onBeforeUnmount", "useRuntimeConfig",
+    "ref", "watch", "onMounted", "onBeforeUnmount", "useRuntimeConfig", "usePropertyRegistration",
     scripts.get(file),
   )(imports, exports, () => currentRoute, () => adapters, () => scope, Vue.computed, () => router,
     runtime.ref, runtime.watch, runtime.onMounted, runtime.onBeforeUnmount,
-    () => ({ public: { dataMode: "api" } }));
+    () => ({ public: { dataMode: "api" } }), () => ({ open() {} }));
 
   const state = exports.default.setup(Vue.reactive(props), { expose() {}, emit() {} });
   return {

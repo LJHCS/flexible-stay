@@ -74,39 +74,38 @@ test("API mode injects only the API exception adapter", () => {
   assert.match(plugin, /: mockExceptionAdapter/);
 });
 
-test("operator exception screen exposes queue states, SLA, refresh, and resolution", () => {
+test("requests and tasks retain the live exception queue contract", () => {
   const view = source(
-    "app/features/operator/exceptions/components/ExceptionQueueView.vue",
+    "app/features/operator/operations/components/RequestsTasksView.vue",
   );
 
-  assert.match(view, /\$exceptionAdapter\.refresh\(workspaceSlug\.value\)/);
-  assert.match(view, /\$exceptionAdapter\.listOpen\(workspaceSlug\.value,[\s\S]*?refresh: false/);
-  assert.match(view, /\$exceptionAdapter\.resolve\(workspaceSlug\.value, taskId, note\)/);
-  assert.match(view, /loadState === 'loading'/);
-  assert.match(view, /loadState === 'error'/);
-  assert.match(view, /!tasks\.length/);
-  assert.match(view, /SLA 지연/);
-  assert.match(view, /selectedSeverity/);
-  assert.match(view, /selectedType/);
-  assert.match(view, /v-model="resolutionNote"/);
+  assert.match(view, /\$exceptionAdapter\.refresh\(slug\)/);
+  assert.match(view, /\$exceptionAdapter\.listOpen\(slug, \{ refresh: false \}\)/);
+  assert.match(view, /\$exceptionAdapter\.resolve\(slug, row.id, note.value.trim\(\)\)/);
+  assert.match(view, /v-if="loading"/);
+  assert.match(view, /v-else-if="loadError"/);
+  assert.match(view, /!filtered.length/);
+  assert.match(view, /기한 초과/);
+  assert.match(view, /v-model="assignment"/);
+  assert.match(view, /v-model="status"/);
+  assert.match(view, /v-model="note"/);
   assert.match(view, /원인 업무를 변경하지 않습니다/);
 });
 
 test("exception queue links into available reservation and room detail screens", () => {
   const view = source(
-    "app/features/operator/exceptions/components/ExceptionQueueView.vue",
+    "app/features/operator/operations/components/RequestsTasksView.vue",
   );
   const routes = source("app/routes/operator-routes.ts");
-  const sidebar = source("app/components/operator/OperatorSidebar.vue");
+  const sidebar = source("app/components/operator/OperatorHeader.vue");
   const page = source("app/pages/app/w/[workspaceSlug]/exceptions/index.vue");
 
-  assert.match(view, /operatorRoutes\.reservation\(workspaceSlug\.value, reservationId\)/);
-  assert.match(view, /operatorRoutes\.room\(workspaceSlug\.value, roomId\)/);
-  assert.match(view, /operatorRoutes\.building\(workspaceSlug\.value, task\.buildingId\)/);
+  assert.match(view, /operatorRoutes\.reservation\(\s*workspaceSlug,\s*reservationId\(selected\)!,?\s*\)/);
+  assert.match(view, /operatorRoutes\.room\(\s*workspaceSlug,\s*roomId\(selected\)!,?\s*\)/);
   assert.match(routes, /exceptions: \(slug: string\).*\/exceptions/);
   assert.match(sidebar, /operatorRoutes\.exceptions\(slug\.value\)/);
-  assert.match(sidebar, /label: "예외·할 일"/);
-  assert.match(page, /ExceptionQueueView/);
+  assert.match(sidebar, /label: "요청·작업"/);
+  assert.match(page, /RequestsTasksView/);
 });
 
 test("mock queue represents financial and field-operation exception types", () => {

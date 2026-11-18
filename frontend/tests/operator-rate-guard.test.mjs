@@ -53,7 +53,7 @@ test("the rate-plan builder rejects overlapping active periods", () => {
 
 test("rate inventory is workspace-scoped and saves calendar overrides", () => {
   const routes = source("app/routes/operator-routes.ts");
-  const sidebar = source("app/components/operator/OperatorSidebar.vue");
+  const sidebar = source("app/components/operator/OperatorHeader.vue");
   const view = source(
     "app/features/operator/rate-inventory/components/RateInventoryView.vue",
   );

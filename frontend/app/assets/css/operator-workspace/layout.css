@@ -12,9 +12,8 @@
   --admin-ink: var(--op-ink); --admin-charcoal: var(--op-body); --admin-muted: var(--op-muted);
   --admin-radius-control: var(--op-radius); --admin-radius-card: var(--op-radius);
 }
-.operator-workspace { min-width: 0; margin-left: var(--op-sidebar-width); }
-.operator-content { max-width: calc(var(--op-content-width) + 80px); margin-inline: auto; padding: var(--op-space-8) var(--op-space-8) var(--op-space-10); }
+.operator-workspace { min-width: 0; }
+.operator-content { max-width: calc(var(--op-content-width) + 96px); margin-inline: auto; padding: var(--op-space-8) 48px var(--op-space-10); }
 @media (max-width: 960px) {
-  .operator-workspace { margin-left: 0; }
   .operator-content { padding: var(--op-space-6) var(--op-space-4) var(--op-space-8); }
 }

@@ -1,0 +1,464 @@
+.operator-header {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  height: var(--op-header-height);
+  color: var(--op-sidebar-ink);
+  background: var(--op-sidebar);
+  border-bottom: 1px solid var(--op-sidebar-rule);
+}
+
+.operator-header-inner {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  gap: 16px;
+  padding-inline: 24px;
+}
+
+.operator-brand {
+  flex: none;
+  color: inherit;
+  font-size: 22px;
+  font-style: italic;
+  font-weight: 750;
+  letter-spacing: -0.035em;
+  white-space: nowrap;
+}
+
+.primary-navigation {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  gap: 4px;
+  margin-left: 18px;
+}
+
+.navigation-group,
+.property-scope,
+.account-scope {
+  position: relative;
+}
+
+.navigation-group {
+  display: flex;
+  height: 100%;
+  align-items: center;
+}
+
+.nav-item {
+  position: relative;
+  display: flex;
+  height: 40px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--op-radius);
+  color: inherit;
+  background: transparent;
+  font-size: 15px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.nav-item:hover,
+.nav-item.is-open,
+.property-trigger:hover,
+.account-trigger:hover,
+.mobile-menu-toggle:hover {
+  background: var(--op-sidebar-hover);
+}
+
+.nav-item.active {
+  background: var(--op-sidebar-active);
+}
+.nav-icon {
+  width: 18px;
+  height: 18px;
+}
+.nav-item.active::after {
+  position: absolute;
+  right: 16px;
+  bottom: 3px;
+  left: 16px;
+  height: 2px;
+  background: var(--op-sidebar-ink);
+  content: "";
+}
+
+.rotated {
+  transform: rotate(180deg);
+}
+.nav-item > svg:last-child,
+.property-trigger > svg:last-child,
+.account-trigger > svg:last-child {
+  transition: transform var(--op-duration) ease;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+
+.property-trigger {
+  display: flex;
+  width: 160px;
+  height: 36px;
+  align-items: center;
+  gap: 10px;
+  padding-inline: 12px;
+  border: 1px solid var(--op-sidebar-muted);
+  border-radius: var(--op-radius);
+  color: inherit;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.property-trigger > strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.property-trigger > svg {
+  flex: none;
+}
+
+.account-trigger {
+  display: flex;
+  height: 40px;
+  align-items: center;
+  gap: 10px;
+  padding: 4px;
+  border: 0;
+  border-radius: var(--op-radius);
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.account-name {
+  max-width: 112px;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.avatar {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--op-sidebar-ink);
+  background: var(--op-avatar);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Menus are out of flow: opening one never changes the header or page height. */
+.header-popover {
+  position: absolute;
+  z-index: 1;
+  top: 100%;
+  padding: 8px;
+  border: 1px solid var(--op-rule-strong);
+  border-radius: var(--op-radius);
+  color: var(--op-ink);
+  background: var(--op-surface);
+  box-shadow: var(--op-popover-shadow);
+  max-height: calc(100dvh - var(--op-header-height) - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.navigation-submenu {
+  left: 0;
+  width: 248px;
+  padding-block: 4px;
+}
+.header-popover a,
+.header-popover button {
+  display: flex;
+  width: 100%;
+  min-height: 42px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--op-radius);
+  color: inherit;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+}
+.header-popover :where(a, button) > svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+}
+.header-popover :where(a, button):hover,
+.header-popover :where(a, button).active {
+  color: var(--op-primary);
+  background: var(--op-soft);
+}
+.header-popover :where(a, button):focus-visible {
+  outline: 2px solid var(--op-focus);
+  outline-offset: -2px;
+}
+.navigation-submenu > a + a {
+  border-top: 1px solid var(--op-rule);
+}
+.navigation-submenu > a {
+  min-height: 42px;
+  font-size: 14px;
+}
+.property-menu {
+  top: calc(100% + 10px);
+  right: 0;
+  width: 300px;
+}
+.menu-label {
+  display: block;
+  padding: 8px 14px;
+  color: var(--op-muted);
+  font-size: 13px;
+}
+.property-options {
+  max-height: min(360px, 45dvh);
+  overflow-y: auto;
+}
+.property-options button {
+  justify-content: space-between;
+}
+.property-options strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.property-options small {
+  display: block;
+  margin-top: 3px;
+  color: var(--op-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.property-menu-actions {
+  display: grid;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--op-rule);
+}
+.account-menu {
+  top: calc(100% + 8px);
+  right: 0;
+  width: 228px;
+}
+.account-summary {
+  padding: 10px 14px 14px;
+  border-bottom: 1px solid var(--op-rule);
+}
+.account-summary strong,
+.account-summary small {
+  display: block;
+}
+.account-summary strong {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.account-summary small {
+  margin-top: 4px;
+  color: var(--op-muted);
+  font-size: 12px;
+}
+.account-menu .logout-item {
+  color: var(--op-danger);
+}
+.mobile-menu-toggle {
+  display: none;
+}
+
+@media (max-width: 1280px) {
+  .operator-header-inner {
+    gap: 16px;
+    padding-inline: 24px;
+  }
+  .operator-brand {
+    font-size: 22px;
+  }
+  .primary-navigation {
+    gap: 4px;
+  }
+  .nav-item {
+    gap: 8px;
+    padding-inline: 12px;
+    font-size: 14px;
+  }
+  .nav-icon {
+    width: 18px;
+    height: 18px;
+  }
+  .header-actions {
+    gap: 12px;
+  }
+  .property-trigger {
+    width: 160px;
+  }
+  .account-name {
+    display: none;
+  }
+}
+
+@media (max-width: 1000px) {
+  .operator-header-inner {
+    gap: 16px;
+    padding-inline: 16px;
+  }
+  .header-actions {
+    margin-left: auto;
+  }
+  .primary-navigation {
+    position: absolute;
+    top: 100%;
+    right: 16px;
+    left: 16px;
+    display: none;
+    margin-left: 0;
+    height: auto;
+    max-height: calc(100dvh - var(--op-header-height) - 16px);
+    padding: 8px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--op-rule-strong);
+    border-radius: var(--op-radius);
+    color: var(--op-ink);
+    background: var(--op-surface);
+    box-shadow: var(--op-popover-shadow);
+  }
+  .primary-navigation.is-mobile-open {
+    display: grid;
+    gap: 4px;
+  }
+  .navigation-group {
+    display: block;
+    height: auto;
+  }
+  .nav-item {
+    width: 100%;
+    height: 48px;
+    justify-content: flex-start;
+    font-size: 15px;
+  }
+  .nav-item > svg:last-child:not(.nav-icon) {
+    margin-left: auto;
+  }
+  .nav-item.active,
+  .nav-item.is-open,
+  .nav-item:hover {
+    color: var(--op-primary);
+    background: var(--op-soft);
+  }
+  .nav-item.active::after {
+    display: none;
+  }
+  .primary-navigation .nav-item:focus-visible {
+    outline-color: var(--op-focus);
+  }
+  .navigation-submenu {
+    position: static;
+    width: 100%;
+    max-height: none;
+    padding: 4px 0 4px 18px;
+    border: 0;
+    box-shadow: none;
+  }
+  .navigation-submenu > a {
+    font-size: 14px;
+  }
+  .mobile-menu-toggle {
+    display: grid;
+    width: 40px;
+    height: 40px;
+    place-items: center;
+    padding: 0;
+    border: 1px solid var(--op-sidebar-rule);
+    border-radius: var(--op-radius);
+    color: inherit;
+    background: transparent;
+    cursor: pointer;
+  }
+  .account-trigger > svg {
+    display: none;
+  }
+  .property-scope,
+  .account-scope {
+    position: static;
+  }
+  .property-menu,
+  .account-menu {
+    top: 100%;
+    right: 16px;
+    width: min(320px, calc(100% - 32px));
+  }
+}
+
+@media (max-width: 520px) {
+  .operator-header-inner {
+    gap: 8px;
+    padding-inline: 12px;
+  }
+  .operator-brand {
+    font-size: 20px;
+  }
+  .header-actions {
+    gap: 4px;
+  }
+  .property-trigger {
+    width: 106px;
+    gap: 6px;
+    padding-inline: 8px;
+  }
+  .property-trigger > svg:first-child {
+    display: none;
+  }
+  .property-trigger > strong {
+    font-size: 12px;
+  }
+  .account-trigger {
+    padding: 2px;
+  }
+  .avatar {
+    width: 30px;
+    height: 30px;
+  }
+  .mobile-menu-toggle {
+    width: 36px;
+  }
+}
+
+@media (max-width: 370px) {
+  .operator-header-inner {
+    padding-inline: 8px;
+  }
+  .operator-brand {
+    font-size: 17px;
+  }
+  .property-trigger {
+    width: 88px;
+  }
+  .header-actions {
+    gap: 2px;
+  }
+}

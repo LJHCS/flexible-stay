@@ -16,7 +16,7 @@ test("first and additional property entry points carry separate onboarding conte
   const dashboard = source(
     "app/features/operator/dashboard/components/DashboardView.vue",
   );
-  const sidebar = source("app/components/operator/OperatorSidebar.vue");
+  const sidebar = source("app/components/operator/OperatorHeader.vue");
   const list = source(
     "app/features/operator/buildings/components/BuildingsView.vue",
   );
@@ -55,7 +55,7 @@ test("property detail exposes a backend-backed setup center", () => {
 
 test("property scope follows API properties and supports a newly created property", () => {
   const scope = source("app/composables/useOperatorPropertyScope.ts");
-  const sidebar = source("app/components/operator/OperatorSidebar.vue");
+  const sidebar = source("app/components/operator/OperatorHeader.vue");
 
   assert.match(scope, /function replaceProperties/);
   assert.match(scope, /function upsertProperty/);

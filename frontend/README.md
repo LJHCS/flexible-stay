@@ -260,7 +260,7 @@ frontend/
 │  │  ├─ default.vue                    # 일반 웹 헤더·본문·푸터
 │  │  ├─ booking.vue                    # 예약 단계 전용 간소화 레이아웃
 │  │  ├─ auth.vue                       # 로그인·회원가입 공통 레이아웃
-│  │  ├─ operator.vue                   # 운영자 사이드바·상단바·본문
+│  │  ├─ operator.vue                   # 운영자 한 줄 헤더·본문
 │  │  └─ ops.vue                        # 내부 직원용 사이드바·본문
 │  │
 │  ├─ middleware/                       # 페이지를 열기 전 실행하는 프론트 검사
@@ -293,8 +293,7 @@ frontend/
 │  │  │  └─ SiteFooter.vue              # 일반 웹 푸터
 │  │  │
 │  │  ├─ operator/
-│  │  │  ├─ OperatorSidebar.vue         # 운영자 전용 사이드바
-│  │  │  ├─ OperatorHeader.vue          # 운영자 상단바
+│  │  │  ├─ OperatorHeader.vue          # 운영자 공통 헤더·드롭다운 메뉴
 │  │  │  └─ WorkspaceSwitcher.vue       # 운영 워크스페이스 전환
 │  │  │
 │  │  └─ ops/

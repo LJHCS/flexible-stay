@@ -9,6 +9,11 @@
 이 문서를 우선한다. 기존 문서의 `/admin/**` 표기는 구현 경과를 설명하는 경우를
 제외하고 목표 Route인 `/app/**`로 해석한다.
 
+2026-11-18 개정한 운영자 메뉴와 화면별 책임은
+[운영자 메뉴 구조와 화면별 역할](OPERATOR_INFORMATION_ARCHITECTURE.md)을 따른다.
+메뉴 그룹 변경은 이 문서의 포털·테넌트·권한 경계를 바꾸지 않는다. 실제 Workspace
+경로는 `/app/w/:workspaceSlug/**`이며 [라우트 정의](../frontend/app/routes/operator-routes.ts)를 기준으로 한다.
+
 ---
 
 ## 1. 결론
@@ -652,6 +657,7 @@ Platform Operations 모듈 경계를 유지한다.
 
 ## 15. 관련 문서
 
+- [운영자 메뉴 구조와 화면별 역할](OPERATOR_INFORMATION_ARCHITECTURE.md)
 - [Co-living MVP 제품·프론트·예약 아키텍처](CO_LIVING_MVP_PRODUCT_ARCHITECTURE.md)
 - [백엔드 인증 개발 계획](BACKEND_AUTH_DEVELOPMENT_PLAN.md)
 - [운영 홈·객실 운영 UI/UX 설계](dashboard/DASHBOARD_UI_UX_DESIGN.md)

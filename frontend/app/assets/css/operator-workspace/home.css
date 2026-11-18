@@ -47,7 +47,7 @@ h1 { margin: 0; font-size: 36px; font-weight: 700; line-height: 1.25; letter-spa
 .home-status-card.error-state { color: var(--op-danger); background: var(--op-danger-soft); }
 .spin { animation: spin .9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.dashboard-home--onboarding { min-height: calc(100dvh - 80px); }
+.dashboard-home--onboarding { min-height: calc(100dvh - var(--op-header-height) - 80px); }
 .onboarding-stage { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); align-items: center; gap: var(--op-space-10); padding: var(--op-space-10); }
 .onboarding-copy h1 { font-size: 36px; }
 .onboarding-copy h1 span { display: block; }
