@@ -23,6 +23,7 @@ definePageMeta({
 useHead({ title: "판매 상품 관리 | Flexible Stay" });
 
 const route = useRoute();
+const router = useRouter();
 const { workspaceSlug } = useOperatorWorkspaceRoute();
 const { $operatorAdapter } = useNuxtApp() as unknown as {
   $operatorAdapter?: OperatorPropertyAdapter;
@@ -42,10 +43,12 @@ const scopedBuildingId = computed(() =>
 );
 const isBuildingScoped = computed(() => Boolean(scopedBuildingId.value));
 const selectedBuildingId = ref(
-  typeof route.query.buildingId === "string" ? route.query.buildingId : "all",
+  typeof route.query.buildingId === "string" ? route.query.buildingId
+    : typeof route.query.building_id === "string" ? route.query.building_id : "all",
 );
 const isLoading = ref(true);
 const loadError = ref("");
+let loadSequence = 0;
 
 const scopedBuilding = computed(() =>
   buildings.value.find(
@@ -54,9 +57,9 @@ const scopedBuilding = computed(() =>
 );
 const newRoomTypeRoute = computed(() => ({
   path: operatorRoutes.roomTypeNew(workspaceSlug.value),
-  query: isBuildingScoped.value
+  query: selectedBuildingId.value !== "all"
     ? {
-        buildingId: scopedBuildingId.value,
+        buildingId: selectedBuildingId.value,
         ...(route.query.setup === "1" ? { setup: "1" } : {}),
       }
     : undefined,
@@ -89,17 +92,21 @@ const toErrorMessage = (error: unknown) =>
     : "객실 타입 목록을 불러오지 못했습니다.";
 
 async function loadRoomTypes() {
+  const sequence = ++loadSequence;
+  const slug = workspaceSlug.value;
+  const scopeId = scopedBuildingId.value;
   isLoading.value = true;
   loadError.value = "";
   rows.value = [];
   try {
     if (!$operatorAdapter) throw new Error("데이터 어댑터를 불러오지 못했습니다.");
     const loadedBuildings = [
-      ...(await $operatorAdapter.listProperties(workspaceSlug.value)),
+      ...(await $operatorAdapter.listProperties(slug)),
     ];
-    if (isBuildingScoped.value) {
+    if (sequence !== loadSequence) return;
+    if (scopeId) {
       const matchedBuilding = loadedBuildings.find(
-        (building) => building.id === scopedBuildingId.value,
+        (building) => building.id === scopeId,
       );
       if (!matchedBuilding) {
         throw new Error("선택한 지점을 찾을 수 없습니다.");
@@ -108,32 +115,43 @@ async function loadRoomTypes() {
       selectedBuildingId.value = matchedBuilding.id;
     } else {
       buildings.value = loadedBuildings;
-      selectedBuildingId.value = "all";
+      selectedBuildingId.value = typeof route.query.building_id === "string" ? route.query.building_id : "all";
     }
     const groups = await Promise.all(
       buildings.value.map(async (building) => ({
         building,
         roomTypes: [
           ...(await $operatorAdapter.listRoomTypes(
-            workspaceSlug.value,
+            slug,
             building.id,
           )),
         ],
       })),
     );
+    if (sequence !== loadSequence) return;
     rows.value = groups.flatMap(({ building, roomTypes }) =>
       roomTypes.map((roomType) => ({ building, roomType })),
     );
   } catch (error) {
+    if (sequence !== loadSequence) return;
     buildings.value = [];
     loadError.value = toErrorMessage(error);
   } finally {
-    isLoading.value = false;
+    if (sequence === loadSequence) isLoading.value = false;
   }
 }
 
 onMounted(loadRoomTypes);
 watch([workspaceSlug, scopedBuildingId], loadRoomTypes);
+watch(selectedBuildingId, (value) => {
+  if (isBuildingScoped.value) return;
+  const current = typeof route.query.building_id === "string" ? route.query.building_id : "all";
+  if (value === current) return;
+  void router.replace({ query: { ...route.query, building_id: value === "all" ? undefined : value } });
+});
+watch(() => route.query.building_id, (value) => {
+  if (!isBuildingScoped.value) selectedBuildingId.value = typeof value === "string" ? value : "all";
+});
 </script>
 
 <template>

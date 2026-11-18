@@ -3,8 +3,11 @@ import type { OperatorListingAdapter } from "~/adapters/operator/listing-adapter
 import { useOperatorWorkspaceRoute } from "../../composables/useOperatorWorkspaceRoute";
 import type { ListingReviewStatus, OperatorListing } from "../types";
 import { operatorRoutes } from "~/routes/operator-routes";
+import { managementBuildingId, managementDestination } from "~/routes/operator-management-navigation";
 
 const { workspaceSlug } = useOperatorWorkspaceRoute();
+const route = useRoute();
+const scopedBuildingId = computed(() => managementBuildingId(route.params, route.query));
 const { $listingAdapter } = useNuxtApp() as unknown as {
   $listingAdapter?: OperatorListingAdapter;
 };
@@ -21,6 +24,13 @@ const statusMeta: Record<
 };
 
 const listings = ref<OperatorListing[]>([]);
+const visibleListings = computed(() => scopedBuildingId.value
+  ? listings.value.filter((listing) => listing.buildingId === scopedBuildingId.value)
+  : listings.value);
+const submitDestination = computed(() => ({
+  path: operatorRoutes.listingSubmit(workspaceSlug.value),
+  query: managementDestination(workspaceSlug.value, "listings", scopedBuildingId.value).query,
+}));
 const isLoading = ref(true);
 const loadError = ref("");
 let loadSequence = 0;
@@ -47,10 +57,10 @@ const loadListings = async () => {
 };
 
 const approvedCount = computed(
-  () => listings.value.filter(({ status }) => status === "APPROVED").length,
+  () => visibleListings.value.filter(({ status }) => status === "APPROVED").length,
 );
 const reviewingCount = computed(
-  () => listings.value.filter(({ status }) => status === "IN_REVIEW").length,
+  () => visibleListings.value.filter(({ status }) => status === "IN_REVIEW").length,
 );
 
 onMounted(() => void loadListings());
@@ -64,10 +74,10 @@ watch(workspaceSlug, () => {
     <header class="page-head">
       <div>
         <p class="eyebrow">Marketplace listings</p>
-        <h1>숙소 등록 관리</h1>
+        <h1>공개·심사</h1>
         <p>고객에게 공개할 객실 정보를 준비하고 운영팀 검수 상태를 확인합니다.</p>
       </div>
-      <NuxtLink :to="operatorRoutes.listingSubmit(workspaceSlug)">
+      <NuxtLink :to="submitDestination">
         검수 요청 준비
       </NuxtLink>
     </header>
@@ -75,7 +85,7 @@ watch(workspaceSlug, () => {
     <section class="summary-grid" aria-label="숙소 등록 현황">
       <article>
         <span>전체 등록 항목</span>
-        <strong>{{ listings.length }}</strong>
+        <strong>{{ visibleListings.length }}</strong>
       </article>
       <article>
         <span>승인 완료</span>
@@ -114,7 +124,7 @@ watch(workspaceSlug, () => {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="listing in listings" :key="listing.id">
+            <tr v-for="listing in visibleListings" :key="listing.id">
               <td>
                 <strong>{{ listing.roomTypeName }}</strong>
                 <span>{{ listing.buildingName }}</span>
@@ -141,8 +151,8 @@ watch(workspaceSlug, () => {
                 </NuxtLink>
               </td>
             </tr>
-            <tr v-if="listings.length === 0">
-              <td colspan="5" class="empty-row">등록된 객실 타입이 없습니다.</td>
+            <tr v-if="visibleListings.length === 0">
+              <td colspan="5" class="empty-row">{{ scopedBuildingId ? '선택한 지점에 등록된 판매 상품이 없습니다.' : '등록된 판매 상품이 없습니다.' }}</td>
             </tr>
           </tbody>
         </table>
@@ -168,7 +178,7 @@ h1 { margin: 0; font-size: clamp(28px, 3.4vw, 40px); letter-spacing: -.05em; }
 .listing-state { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 22px; color: #71807b; font-size: 12px; }
 .listing-state.error { color: #9b463a; background: #fff8f6; }
 .listing-state button { min-height: 34px; padding: 0 12px; border: 1px solid #d7e0dd; border-radius: 9px; background: #fff; color: #176b5b; cursor: pointer; font: inherit; font-size: 11px; font-weight: 800; }
-.table-scroll { overflow-x: auto; }
+.table-scroll { position: relative; overflow-x: auto; }
 table { width: 100%; min-width: 740px; border-collapse: collapse; }
 th, td { padding: 15px 18px; border-bottom: 1px solid #edf1ef; text-align: left; font-size: 11px; }
 th { color: #7c8985; font-size: 9px; letter-spacing: .06em; text-transform: uppercase; }

@@ -14,14 +14,20 @@ import type {
 } from "~/adapters/operator/property-adapter";
 import { useOperatorWorkspaceRoute } from "../../composables/useOperatorWorkspaceRoute";
 import { operatorRoutes } from "~/routes/operator-routes";
+import { managementBuildingId } from "~/routes/operator-management-navigation";
 
 const { workspaceSlug } = useOperatorWorkspaceRoute();
+const route = useRoute();
+const scopedBuildingId = computed(() => managementBuildingId(route.params, route.query));
 const { $operatorAdapter } = useNuxtApp() as unknown as {
   $operatorAdapter?: OperatorPropertyAdapter;
 };
 const { replaceProperties } = useOperatorPropertyScope();
 
 const properties = ref<OperatorPropertySummary[]>([]);
+const visibleProperties = computed(() => scopedBuildingId.value
+  ? properties.value.filter((property) => property.id === scopedBuildingId.value)
+  : properties.value);
 const isLoading = ref(true);
 const loadError = ref("");
 const { open: openPropertyRegistration } = usePropertyRegistration();
@@ -90,9 +96,9 @@ watch(workspaceSlug, loadProperties);
       </button>
     </section>
 
-    <section v-else-if="properties.length" class="building-grid" aria-label="운영 지점 목록">
+    <section v-else-if="visibleProperties.length" class="building-grid" aria-label="운영 지점 목록">
       <article
-        v-for="property in properties"
+        v-for="property in visibleProperties"
         :key="property.id"
         class="building-card"
       >
@@ -125,7 +131,7 @@ watch(workspaceSlug, loadProperties);
               class="primary"
             >
               <DoorOpen :size="14" aria-hidden="true" />
-              객실 운영
+              객실 현황
             </NuxtLink>
           </div>
         </div>
@@ -134,9 +140,10 @@ watch(workspaceSlug, loadProperties);
 
     <section v-else class="empty-state">
       <Building2 :size="24" aria-hidden="true" />
-      <strong>등록된 지점이 없습니다.</strong>
-      <p>지점 정보를 등록한 뒤 객실과 요금을 설정해 운영을 시작하세요.</p>
-      <button type="button" class="primary-action" @click="registerProperty">지점 정보 입력하기</button>
+      <strong>{{ scopedBuildingId ? '선택한 지점을 찾을 수 없습니다.' : '등록된 지점이 없습니다.' }}</strong>
+      <p>{{ scopedBuildingId ? '전체 지점에서 등록된 지점을 확인해 주세요.' : '지점 정보를 등록한 뒤 객실과 요금을 설정해 운영을 시작하세요.' }}</p>
+      <NuxtLink v-if="scopedBuildingId" :to="operatorRoutes.buildings(workspaceSlug)">전체 지점 보기</NuxtLink>
+      <button v-else type="button" class="primary-action" @click="registerProperty">지점 정보 입력하기</button>
     </section>
   </div>
 </template>

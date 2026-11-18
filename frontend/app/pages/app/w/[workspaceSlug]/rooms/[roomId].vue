@@ -256,9 +256,9 @@ useHead(() => ({
     <header class="page-head">
       <div>
         <NuxtLink
-          :to="{ path: operatorRoutes.rooms(workspaceSlug), query: { date: selectedDate } }"
+          :to="{ path: operatorRoutes.rooms(workspaceSlug), query: { date: selectedDate, building_id: room?.buildingId } }"
         >
-          객실 운영으로 돌아가기
+          객실 현황으로 돌아가기
         </NuxtLink>
         <p class="eyebrow">Physical room inventory</p>
         <h1>{{ room ? `${room.roomNumber}호` : "객실 상세" }}</h1>
@@ -292,7 +292,7 @@ useHead(() => ({
         <article>
           <span>연결된 객실 타입</span>
           <strong>{{ room.roomTypeName }}</strong>
-          <NuxtLink :to="operatorRoutes.roomType(workspaceSlug, room.roomTypeId)">
+          <NuxtLink :to="{ path: operatorRoutes.roomType(workspaceSlug, room.roomTypeId), query: { buildingId: room.buildingId } }">
             판매 상품 정보 보기
           </NuxtLink>
         </article>

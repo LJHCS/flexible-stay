@@ -7,7 +7,10 @@ const settingsOpen = useState<boolean>("operator-settings-open", () => false);
   <div class="operator-shell" :inert="settingsOpen || undefined">
     <OperatorHeader />
     <div class="operator-workspace">
-      <main class="operator-content"><slot /></main>
+      <main class="operator-content">
+        <OperatorManagementBreadcrumb />
+        <slot />
+      </main>
     </div>
   </div>
   <OperatorSettingsPanel />

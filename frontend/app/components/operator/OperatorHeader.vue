@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import {
   BarChart3,
+  BedDouble,
   Building2,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   CircleDollarSign,
   ClipboardList,
   ClipboardCheck,
   DoorOpen,
+  Eye,
   FileSliders,
   LayoutDashboard,
   Layers3,
@@ -15,6 +19,7 @@ import {
   Menu,
   MessagesSquare,
   Plus,
+  Plug,
   Settings,
   ReceiptText,
   Wallet,
@@ -23,6 +28,15 @@ import {
 import type { OperatorPropertyAdapter } from "~/adapters/operator/property-adapter";
 import type { Component } from "vue";
 import { operatorRoutes } from "~/routes/operator-routes";
+import {
+  managementBuildingId,
+  managementDestination,
+  managementSection,
+  managementTab,
+  managementTabs,
+  type ManagementSection,
+  type ManagementTab,
+} from "~/routes/operator-management-navigation";
 
 interface NavigationItem {
   id: "home" | "operations" | "management" | "analytics";
@@ -34,11 +48,15 @@ interface NavigationItem {
 }
 
 type HeaderMenu = "operations" | "management" | "property" | "account";
+type ManagementFlyout = "properties" | "products";
 
 interface ManagementItem {
   label: string;
   to: string;
   icon: Component;
+  section?: ManagementSection;
+  tab?: ManagementTab;
+  disabled?: boolean;
 }
 
 const route = useRoute();
@@ -63,6 +81,11 @@ const slug = computed(
 const openMenu = ref<HeaderMenu | null>(null);
 const mobileMenuOpen = ref(false);
 const headerRoot = ref<HTMLElement | null>(null);
+const flyoutSection = ref<ManagementFlyout | null>(null);
+const isCompactNavigation = ref(false);
+let flyoutTimer: ReturnType<typeof setTimeout> | undefined;
+let compactNavigationMedia: MediaQueryList | undefined;
+let previousPointerX = 0;
 watch(
   () => route.path,
   () => closeMenus(),
@@ -123,15 +146,6 @@ const navigationItems = computed<NavigationItem[]>(() => [
   },
 ]);
 
-const managementPrefixes = computed(() => [
-  operatorRoutes.rooms(slug.value),
-  operatorRoutes.buildings(slug.value),
-  operatorRoutes.roomTypes(slug.value),
-  operatorRoutes.rateInventory(slug.value),
-  operatorRoutes.listings(slug.value),
-  operatorRoutes.operationPolicies(slug.value),
-]);
-
 const operationsItems = computed<ManagementItem[]>(() => [
   {
     label: "예약 관리",
@@ -169,31 +183,135 @@ const isOperationsRoute = computed(() =>
 
 const managementItems = computed<ManagementItem[]>(() => [
   {
-    label: "객실·작업",
-    to: operatorRoutes.rooms(slug.value),
-    icon: DoorOpen,
-  },
-  {
-    label: "지점·판매 상품",
+    label: "지점·객실",
     to: operatorRoutes.buildings(slug.value),
     icon: Building2,
+    section: "properties",
+    tab: "buildings",
+  },
+  {
+    label: "판매 상품·공개",
+    to: operatorRoutes.roomTypes(slug.value),
+    icon: BedDouble,
+    section: "products",
+    tab: "roomTypes",
   },
   {
     label: "요금·재고",
     to: operatorRoutes.rateInventory(slug.value),
     icon: CircleDollarSign,
+    section: "rates",
   },
   {
     label: "운영 정책·자동화",
     to: operatorRoutes.operationPolicies(slug.value),
     icon: FileSliders,
+    section: "policies",
+  },
+  {
+    label: "판매 채널·연동",
+    to: "",
+    icon: Plug,
+    disabled: true,
   },
 ]);
 
+const flyoutTitle = computed(() =>
+  managementItems.value.find((item) => item.section === flyoutSection.value)?.label ?? "",
+);
+const flyoutLinks = computed(() =>
+  managementTabs(slug.value).filter((tab) => tab.section === flyoutSection.value),
+);
+const managementTabIcons: Record<ManagementTab, Component> = {
+  buildings: Building2,
+  rooms: DoorOpen,
+  roomTypes: BedDouble,
+  listings: Eye,
+};
+
+function hasFlyout(section?: ManagementSection): section is ManagementFlyout {
+  return section === "properties" || section === "products";
+}
+
+function cancelFlyoutTimer() {
+  if (flyoutTimer) clearTimeout(flyoutTimer);
+  flyoutTimer = undefined;
+}
+
+async function closeFlyout(restoreFocus = false) {
+  cancelFlyoutTimer();
+  const section = flyoutSection.value;
+  flyoutSection.value = null;
+  if (restoreFocus && section) {
+    await nextTick();
+    headerRoot.value?.querySelector<HTMLButtonElement>(
+      `[data-flyout-trigger="${section}"]`,
+    )?.focus({ preventScroll: true });
+  }
+}
+
+async function showFlyout(section?: ManagementSection, focusChild = false) {
+  if (!hasFlyout(section)) return;
+  cancelFlyoutTimer();
+  flyoutSection.value = section;
+  if (focusChild) {
+    await nextTick();
+    headerRoot.value?.querySelector<HTMLAnchorElement>(
+      "#management-details a",
+    )?.focus({ preventScroll: true });
+  }
+}
+
+function toggleFlyout(section: ManagementSection | undefined, event: MouseEvent) {
+  const keyboardClick = event.detail === 0;
+  if (flyoutSection.value === section && (isCompactNavigation.value || keyboardClick)) void closeFlyout(true);
+  else void showFlyout(section, isCompactNavigation.value || keyboardClick);
+}
+
+function queueFlyout(section: ManagementSection | undefined, event: PointerEvent) {
+  if (isCompactNavigation.value || event.pointerType !== "mouse") return;
+  cancelFlyoutTimer();
+  const target = hasFlyout(section) ? section : null;
+  if (target === flyoutSection.value) return;
+  // Give diagonal travel toward the open panel time to cross another row.
+  const movingTowardPanel = flyoutSection.value && event.clientX > previousPointerX;
+  flyoutTimer = setTimeout(() => {
+    flyoutSection.value = target;
+    flyoutTimer = undefined;
+  }, movingTowardPanel || !target ? 280 : 120);
+}
+
+function leaveManagementMenu() {
+  cancelFlyoutTimer();
+  if (isCompactNavigation.value) return;
+  // Keyboard focus inside the panel keeps it available even if the pointer leaves.
+  if (headerRoot.value?.querySelector("#management-details")?.contains(document.activeElement)) return;
+  flyoutTimer = setTimeout(() => {
+    flyoutSection.value = null;
+    flyoutTimer = undefined;
+  }, 280);
+}
+
+function onManagementItemFocus(section?: ManagementSection) {
+  cancelFlyoutTimer();
+  if (flyoutSection.value !== section) closeFlyout();
+}
+
+function updateCompactNavigation() {
+  isCompactNavigation.value = compactNavigationMedia?.matches ?? false;
+  closeFlyout(true);
+}
+
+function flyoutDestination(tab: ManagementTab) {
+  return managementDestination(
+    slug.value,
+    tab,
+    managementBuildingId(route.params, route.query, selectedPropertyId.value),
+  );
+}
+
 const isManagementRoute = computed(() =>
-  managementPrefixes.value.some(
-    (prefix) => route.path === prefix || route.path.startsWith(`${prefix}/`),
-  ),
+  managementSection(route.path, slug.value) !== null,
 );
 
 function isActive(item: NavigationItem) {
@@ -214,20 +332,31 @@ function isActive(item: NavigationItem) {
 }
 
 function isManagementItemActive(item: ManagementItem) {
-  if (item.to === operatorRoutes.buildings(slug.value)) {
-    return [
-      operatorRoutes.buildings(slug.value),
-      operatorRoutes.roomTypes(slug.value),
-    ].some(
-      (prefix) => route.path === prefix || route.path.startsWith(`${prefix}/`),
-    );
-  }
+  if (item.disabled) return false;
+  if (item.section) return managementSection(route.path, slug.value) === item.section;
   return route.path === item.to || route.path.startsWith(`${item.to}/`);
 }
 
-function chooseProperty(propertyId: string) {
+function menuDestination(item: ManagementItem) {
+  return item.tab
+    ? managementDestination(
+        slug.value,
+        item.tab,
+        managementBuildingId(route.params, route.query, selectedPropertyId.value),
+      )
+    : item.to;
+}
+
+async function chooseProperty(propertyId: string) {
   selectProperty(propertyId);
   closeMenu(true);
+  const currentList = managementTabs(slug.value).find((tab) => tab.path === route.path);
+  if (currentList) {
+    const query = { ...route.query };
+    for (const key of ["buildingId", "building_id", "floor", "room_type", "setup"]) delete query[key];
+    Object.assign(query, managementDestination(slug.value, currentList.id, propertyId).query);
+    await navigateTo({ path: route.path, query }, { replace: true });
+  }
 }
 
 function openSettings() {
@@ -237,6 +366,7 @@ function openSettings() {
 }
 
 function closeMenu(restoreFocus = false) {
+  closeFlyout();
   const trigger = openMenu.value
     ? headerRoot.value?.querySelector<HTMLButtonElement>(
         `[data-menu-trigger="${openMenu.value}"]`,
@@ -252,6 +382,7 @@ function closeMenus() {
 }
 
 function toggleMenu(menu: HeaderMenu) {
+  closeFlyout();
   if (menu === "property" || menu === "account") mobileMenuOpen.value = false;
   openMenu.value = openMenu.value === menu ? null : menu;
 }
@@ -262,11 +393,12 @@ function toggleMobileMenu() {
 }
 
 async function openAndFocus(menu: HeaderMenu, last = false) {
+  closeFlyout();
   openMenu.value = menu;
   if (menu === "property" || menu === "account") mobileMenuOpen.value = false;
   await nextTick();
   const links = headerRoot.value?.querySelectorAll<HTMLElement>(
-    `[data-menu-panel="${menu}"] a, [data-menu-panel="${menu}"] button`,
+    `[data-menu-panel="${menu}"] a, [data-menu-panel="${menu}"] button:not(:disabled)`,
   );
   links?.[last ? links.length - 1 : 0]?.focus({ preventScroll: true });
 }
@@ -276,7 +408,10 @@ function onPopoverKeydown(event: KeyboardEvent) {
   const panel = event.currentTarget as HTMLElement;
   const items = [
     ...panel.querySelectorAll<HTMLElement>("a, button:not(:disabled)"),
-  ];
+  ].filter((item) =>
+    item.closest("[data-menu-panel]") === panel &&
+    !item.closest("[inert]") && item.getClientRects().length > 0,
+  );
   if (!items.length) return;
   event.preventDefault();
   const current = items.indexOf(document.activeElement as HTMLElement);
@@ -293,7 +428,8 @@ function onPopoverKeydown(event: KeyboardEvent) {
 function onHeaderKeydown(event: KeyboardEvent) {
   if (event.key !== "Escape") return;
   event.preventDefault();
-  if (openMenu.value) closeMenu(true);
+  if (flyoutSection.value) closeFlyout(true);
+  else if (openMenu.value) closeMenu(true);
   else if (mobileMenuOpen.value) {
     mobileMenuOpen.value = false;
     headerRoot.value
@@ -324,10 +460,15 @@ const signOut = async () => {
 };
 
 onMounted(() => {
+  compactNavigationMedia = window.matchMedia("(max-width: 1000px)");
+  updateCompactNavigation();
+  compactNavigationMedia.addEventListener("change", updateCompactNavigation);
   document.addEventListener("pointerdown", closeMenusOnOutsideClick);
   void loadPropertyScopes();
 });
 onBeforeUnmount(() => {
+  cancelFlyoutTimer();
+  compactNavigationMedia?.removeEventListener("change", updateCompactNavigation);
   propertyRequestSequence += 1;
   document.removeEventListener("pointerdown", closeMenusOnOutsideClick);
 });
@@ -390,30 +531,112 @@ watch(slug, () => {
                 aria-hidden="true"
               />
             </button>
+            <Transition name="header-menu">
             <div
               v-if="openMenu === item.id"
               :id="item.id + '-submenu'"
               class="header-popover navigation-submenu"
+              :class="{ 'management-popover': item.id === 'management' }"
               :data-menu-panel="item.id"
               :aria-label="item.label + ' 하위 메뉴'"
               @keydown="onPopoverKeydown"
+              @pointerenter="cancelFlyoutTimer"
+              @pointerleave="item.id === 'management' && leaveManagementMenu()"
+              @pointermove="previousPointerX = $event.clientX"
             >
-              <NuxtLink
+              <div
+                :class="{
+                  'management-menu-items': item.id === 'management',
+                  'is-covered': item.id === 'management' && isCompactNavigation && flyoutSection,
+                }"
+                :inert="item.id === 'management' && isCompactNavigation && flyoutSection ? true : undefined"
+                :aria-hidden="item.id === 'management' && isCompactNavigation && flyoutSection ? true : undefined"
+              >
+              <template
                 v-for="child in item.id === 'operations'
                   ? operationsItems
                   : managementItems"
-                :key="child.to"
-                :to="child.to"
-                :class="{ active: isManagementItemActive(child) }"
-                :aria-current="
-                  isManagementItemActive(child) ? 'page' : undefined
-                "
-                @click="closeMenus"
+                :key="child.label"
               >
-                <component :is="child.icon" :size="19" aria-hidden="true" />
-                <span>{{ child.label }}</span>
-              </NuxtLink>
+                <button
+                  v-if="child.disabled"
+                  type="button"
+                  disabled
+                  class="menu-unavailable"
+                  title="판매 채널 연동 기능을 준비 중입니다."
+                >
+                  <component :is="child.icon" :size="19" aria-hidden="true" />
+                  <span>{{ child.label }}</span>
+                  <small>준비 중</small>
+                </button>
+                <button
+                  v-else-if="item.id === 'management' && hasFlyout(child.section)"
+                  type="button"
+                  class="management-group-trigger"
+                  :class="{ active: isManagementItemActive(child), 'is-expanded': flyoutSection === child.section }"
+                  :data-flyout-trigger="child.section"
+                  :aria-expanded="flyoutSection === child.section"
+                  aria-controls="management-details"
+                  @pointerenter="queueFlyout(child.section, $event)"
+                  @focus="onManagementItemFocus(child.section)"
+                  @click="toggleFlyout(child.section, $event)"
+                  @keydown.right.prevent="showFlyout(child.section, true)"
+                >
+                  <component :is="child.icon" :size="19" aria-hidden="true" />
+                  <span>{{ child.label }}</span>
+                  <ChevronRight class="management-chevron" :size="14" aria-hidden="true" />
+                </button>
+                <NuxtLink
+                  v-else
+                  :to="menuDestination(child)"
+                  :class="{ active: isManagementItemActive(child) }"
+                  :aria-current="
+                    isManagementItemActive(child) ? 'page' : undefined
+                  "
+                  @click="closeMenus"
+                  @pointerenter="item.id === 'management' && queueFlyout(undefined, $event)"
+                  @focus="item.id === 'management' && onManagementItemFocus()"
+                >
+                  <component :is="child.icon" :size="19" aria-hidden="true" />
+                  <span>{{ child.label }}</span>
+                </NuxtLink>
+              </template>
+              </div>
+              <Transition name="management-flyout">
+                <nav
+                  v-if="item.id === 'management' && flyoutSection"
+                  id="management-details"
+                  class="header-popover management-flyout"
+                  data-menu-panel="management-details"
+                  :aria-label="flyoutTitle + ' 바로가기'"
+                  @pointerenter="cancelFlyoutTimer"
+                  @keydown.stop="onPopoverKeydown"
+                  @keydown.left.prevent="closeFlyout(true)"
+                  @keydown.esc.prevent="closeFlyout(true)"
+                >
+                  <div :key="flyoutSection" class="management-flyout-content">
+                    <div class="management-flyout-heading">
+                      <button type="button" class="management-flyout-back" aria-label="객실 관리 메뉴로 돌아가기" @click="closeFlyout(true)">
+                        <ChevronLeft :size="16" aria-hidden="true" />
+                        <span>객실 관리</span>
+                      </button>
+                    </div>
+                    <NuxtLink
+                      v-for="tab in flyoutLinks"
+                      :key="tab.id"
+                      :to="flyoutDestination(tab.id)"
+                      :class="{ active: managementTab(route.path, slug) === tab.id }"
+                      :aria-current="managementTab(route.path, slug) === tab.id ? 'page' : undefined"
+                      @click="closeMenus"
+                    >
+                      <component :is="managementTabIcons[tab.id]" :size="17" aria-hidden="true" />
+                      <span>{{ tab.label }}</span>
+                    </NuxtLink>
+                  </div>
+                </nav>
+              </Transition>
             </div>
+            </Transition>
           </div>
           <NuxtLink
             v-else

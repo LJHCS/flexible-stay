@@ -154,8 +154,8 @@ onBeforeUnmount(() => {
           <div><strong>관련 운영 화면</strong><span>정책의 결과를 실제 업무 화면에서 확인할 수 있습니다.</span></div>
           <nav aria-label="관련 운영 화면 바로가기">
             <NuxtLink :to="operatorRoutes.reservations(workspaceSlug)">예약 관리</NuxtLink>
-            <NuxtLink :to="operatorRoutes.exceptions(workspaceSlug)">예외·할 일</NuxtLink>
-            <NuxtLink :to="operatorRoutes.rooms(workspaceSlug)">객실·작업</NuxtLink>
+            <NuxtLink :to="operatorRoutes.exceptions(workspaceSlug)">요청·작업</NuxtLink>
+            <NuxtLink :to="operatorRoutes.rooms(workspaceSlug)">객실 현황</NuxtLink>
           </nav>
         </section>
       </template>

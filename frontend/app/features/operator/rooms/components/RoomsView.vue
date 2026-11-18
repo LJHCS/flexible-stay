@@ -519,7 +519,7 @@ async function closeDateAgenda() {
     <header class="page-header">
       <div class="page-heading">
         <span class="page-kicker">객실 재고 · 운영 보드</span>
-        <h1>객실 운영</h1>
+        <h1>객실 현황</h1>
         <p>날짜별 객실 상태를 확인하고 예약·현장 일정을 이어서 처리하세요.</p>
         <span class="data-badge">
           <Info :size="13" aria-hidden="true" />

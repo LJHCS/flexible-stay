@@ -401,7 +401,7 @@ watch([workspaceSlug, () => props.roomTypeId], () => {
   <section v-else-if="!roomType || !building" class="page-state empty-state">
     <BedDouble :size="24" aria-hidden="true" />
     <div><strong>객실 타입을 찾을 수 없습니다.</strong><span>삭제되었거나 현재 워크스페이스에 속하지 않은 객실 타입입니다.</span></div>
-    <NuxtLink :to="operatorRoutes.roomTypes(workspaceSlug)">객실 타입 목록</NuxtLink>
+    <NuxtLink :to="{ path: operatorRoutes.roomTypes(workspaceSlug), query: building ? { buildingId: building.id } : {} }">판매 상품 목록</NuxtLink>
   </section>
 
   <div v-else class="builder">

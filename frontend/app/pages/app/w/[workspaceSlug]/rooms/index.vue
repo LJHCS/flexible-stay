@@ -6,7 +6,7 @@ definePageMeta({
   middleware: ["operator-auth", "workspace-context"],
 });
 
-useHead({ title: "객실 운영 | Flexible Stay" });
+useHead({ title: "객실 현황 | Flexible Stay" });
 </script>
 
 <template>

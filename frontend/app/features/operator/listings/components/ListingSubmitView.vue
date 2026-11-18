@@ -3,8 +3,12 @@ import type { OperatorListingAdapter } from "~/adapters/operator/listing-adapter
 import { useOperatorWorkspaceRoute } from "../../composables/useOperatorWorkspaceRoute";
 import type { OperatorListing } from "../types";
 import { operatorRoutes } from "~/routes/operator-routes";
+import { managementBuildingId, managementDestination } from "~/routes/operator-management-navigation";
 
 const { workspaceSlug } = useOperatorWorkspaceRoute();
+const route = useRoute();
+const scopedBuildingId = computed(() => managementBuildingId(route.params, route.query));
+const listDestination = computed(() => managementDestination(workspaceSlug.value, "listings", scopedBuildingId.value));
 const { $listingAdapter } = useNuxtApp() as unknown as {
   $listingAdapter?: OperatorListingAdapter;
 };
@@ -20,7 +24,7 @@ const eligibleListings = computed(() =>
   listings.value.filter((listing) => listing.status !== "APPROVED"),
 );
 const selectedListing = computed(
-  () => listings.value.find((listing) => listing.id === listingId.value) ?? null,
+  () => eligibleListings.value.find((listing) => listing.id === listingId.value) ?? null,
 );
 const checklist = computed(() => selectedListing.value?.checks ?? []);
 const completedCount = computed(
@@ -44,7 +48,9 @@ const loadListings = async () => {
     if (!$listingAdapter) throw new Error("공개 관리 API 연결이 초기화되지 않았습니다.");
     const loaded = [...(await $listingAdapter.listListings(workspaceSlug.value))];
     if (sequence !== loadSequence) return;
-    listings.value = loaded;
+    listings.value = scopedBuildingId.value
+      ? loaded.filter((listing) => listing.buildingId === scopedBuildingId.value)
+      : loaded;
     listingId.value =
       eligibleListings.value.find((listing) => listing.status === "READY")?.id ??
       eligibleListings.value[0]?.id ??
@@ -85,7 +91,7 @@ const submit = async () => {
 };
 
 onMounted(() => void loadListings());
-watch(workspaceSlug, () => {
+watch([workspaceSlug, scopedBuildingId], () => {
   if (import.meta.client) void loadListings();
 });
 </script>
@@ -94,7 +100,7 @@ watch(workspaceSlug, () => {
   <div class="submit-page">
     <header class="page-head">
       <div>
-        <NuxtLink :to="operatorRoutes.listings(workspaceSlug)">숙소 등록 관리로 돌아가기</NuxtLink>
+        <NuxtLink :to="listDestination">공개·심사로 돌아가기</NuxtLink>
         <p class="eyebrow">Review submission</p>
         <h1>숙소 검수 요청</h1>
         <p>고객 공개 전 필수 정보를 마지막으로 확인합니다.</p>
