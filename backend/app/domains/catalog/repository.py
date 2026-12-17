@@ -43,6 +43,13 @@ class CatalogRepository:
             )
         )
 
+    def lock_building(self, organization_id: str, building_id: str) -> Building | None:
+        return self.db.scalar(
+            select(Building)
+            .where(Building.id == building_id, Building.organization_id == organization_id)
+            .with_for_update()
+        )
+
     def add_room_type(self, building_id: str, payload: RoomTypeCreate) -> RoomType:
         room_type = RoomType(
             building_id=building_id,

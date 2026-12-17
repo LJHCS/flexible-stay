@@ -276,6 +276,34 @@ def test_public_availability_and_booking_require_approved_listing() -> None:
     assert request_response.status_code == 404
 
 
+def test_append_inventory_to_existing_building_without_overwriting_rooms() -> None:
+    org = str(uuid4())
+    base = f"/api/v1/admin/organizations/{org}/buildings"
+    building = client.post(base, json={"name": "Seoul", "address": "Center"}).json()
+    path = f"{base}/{building['id']}"
+
+    def group(name, number):
+        return {
+            "name": name, "capacity": 2,
+            "rate_plan": {"name": "Daily", "base_daily_rent": "90000"},
+            "rooms": [{"room_number": number, "floor": "3"}],
+        }
+
+    payload = {"room_types": [group("A", "301"), group("B", "302")]}
+    assert client.post(path + "/inventory", json=payload).status_code == 201
+    rejected = {"room_types": [group("C", "303"), group("D", " 301 ")]}
+    assert client.post(path + "/inventory", json=rejected).status_code == 409
+    assert client.post(path.replace(org, str(uuid4())) + "/inventory", json=payload).status_code == 404
+    assert len(client.get(path + "/rooms").json()) == 2
+    assert len(client.get(path + "/room-types").json()) == 2
+    more = client.post(path + "/inventory", json={"room_types": [group("E", "304")]})
+    assert more.status_code == 201
+    assert more.json()["building"]["id"] == building["id"]
+    assert more.json()["room_count"] == 1
+    assert {r["room_number"] for r in client.get(path + "/rooms").json()} == {"301", "302", "304"}
+    assert len(client.get(base).json()) == 1
+
+
 def test_initial_catalog_rejects_duplicate_room_numbers() -> None:
     organization_id = str(uuid4())
     response = client.post(

@@ -27,6 +27,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: [];
   created: [rooms: OperatorRoom[]];
+  addProducts: [];
 }>();
 
 const { workspaceSlug } = useOperatorWorkspaceRoute();
@@ -339,6 +340,14 @@ async function submitRooms() {
   isSubmitting.value = false;
 }
 
+function startAnotherBatch() {
+  createdCount.value = 0;
+  quickNumbers.value = "";
+  quickFloor.value = "";
+  previewRooms.value = [];
+  returnToFloors();
+}
+
 function returnToFloors() {
   formError.value = "";
   failedRooms.value = [];
@@ -382,6 +391,7 @@ rebuildFloors();
       <div class="mode-choice">
         <button type="button" :aria-pressed="quick" @click="quick=true; formError=''">호수 붙여넣기</button>
         <button type="button" :aria-pressed="!quick" @click="quick=false; formError=''">여러 층 자동 생성</button>
+        <button type="button" @click="emit('addProducts')">새 상품·요금과 함께 등록</button>
       </div>
       <form v-if="quick" class="quick-input" @submit.prevent="quickPreview">
         <label>층<input v-model="quickFloor" maxlength="20" placeholder="예: 3, B1" required /></label>
@@ -485,6 +495,7 @@ rebuildFloors();
     <section v-else class="complete-panel" role="status">
       <CheckCircle2 :size="26" aria-hidden="true" />
       <div><strong>객실 {{ createdCount }}개를 등록했습니다.</strong><span>실제 객실 재고 목록에 생성 결과를 반영했습니다.</span></div>
+      <button type="button" class="primary" @click="startAnotherBatch">다른 객실 계속 등록</button>
       <button type="button" @click="emit('close')">재고 목록 확인</button>
     </section>
   </section>

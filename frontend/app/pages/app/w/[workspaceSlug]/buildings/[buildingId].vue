@@ -23,6 +23,7 @@ import type {
   OperatorRoomType,
 } from "~/adapters/operator/property-adapter";
 import { normalizeRoomNumber, nextRoomNumber } from "~/features/operator/buildings/room-numbers";
+import InitialInventorySetupView from "~/features/operator/buildings/components/InitialInventorySetupView.vue";
 import RoomBulkCreator from "~/features/operator/buildings/components/RoomBulkCreator.vue";
 import { useOperatorWorkspaceRoute } from "~/features/operator/composables/useOperatorWorkspaceRoute";
 import { operatorRoutes } from "~/routes/operator-routes";
@@ -48,6 +49,7 @@ const saveState = ref<"idle" | "saving" | "saved">("idle");
 const formError = ref("");
 const isRoomCreatorOpen = ref(false);
 const isBulkRoomCreatorOpen = ref(false);
+const isAddingProducts = ref(false);
 const isCreatingRoom = ref(false);
 const roomCreateError = ref("");
 
@@ -215,6 +217,7 @@ function parseJsonList(label: string, value: string): OperatorJsonList | null {
 }
 
 async function loadBuilding() {
+  isAddingProducts.value = false;
   isLoading.value = true;
   isRoomCreatorOpen.value = false;
   isBulkRoomCreatorOpen.value = false;
@@ -247,7 +250,10 @@ async function loadBuilding() {
     roomTypes.value = [...loadedRoomTypes];
     rooms.value = [...loadedRooms];
     fillForm(detail);
-    if (route.query.create_room === "1") {
+    if (route.query.create_room === "bulk") {
+      if (loadedRoomTypes.length) openBulkRoomCreator();
+      else addProducts();
+    } else if (route.query.create_room === "1") {
       if (loadedRoomTypes.length) openRoomCreator();
       else focusRoom();
     }
@@ -319,6 +325,24 @@ function openBulkRoomCreator() {
   roomSuccess.value = "";
   isRoomCreatorOpen.value = false;
   isBulkRoomCreatorOpen.value = true;
+  focusRoom();
+}
+
+function addProducts() {
+  isRoomCreatorOpen.value = false;
+  isBulkRoomCreatorOpen.value = false;
+  roomSuccess.value = "";
+  isAddingProducts.value = true;
+  focusRoom();
+}
+
+async function finishAdding(count: number) {
+  const query = { ...route.query };
+  delete query.create_room;
+  await navigateTo({ path: route.path, query }, { replace: true });
+  await loadBuilding();
+  roomSuccess.value = count + "개 객실과 새 상품을 등록했습니다.";
+  focusRoom();
 }
 
 function addCreatedRooms(createdRooms: OperatorRoom[]) {
@@ -528,16 +552,26 @@ useHead(() => ({
             <h2>객실 등록 및 관리</h2>
             <span>{{ building.name }} · 등록된 객실 {{ rooms.length }}개</span>
           </div>
-          <div v-if="roomTypes.length && !isBulkRoomCreatorOpen" class="inventory-header-actions">
-            <button type="button" class="secondary-action" :disabled="isCreatingRoom" @click="openBulkRoomCreator">
+          <div v-if="!isBulkRoomCreatorOpen && !isAddingProducts" class="inventory-header-actions">
+            <button type="button" class="secondary-action" :disabled="isCreatingRoom" @click="addProducts">
+              <Plus :size="15" aria-hidden="true" /> 상품·요금·객실 한 번에 등록
+            </button>
+            <button v-if="roomTypes.length" type="button" class="secondary-action" :disabled="isCreatingRoom" @click="openBulkRoomCreator">
               <Plus :size="15" aria-hidden="true" /> 객실 일괄 생성
             </button>
-            <button v-if="!isRoomCreatorOpen" type="button" class="secondary-action" @click="openRoomCreator">
+            <button v-if="roomTypes.length && !isRoomCreatorOpen" type="button" class="secondary-action" @click="openRoomCreator">
               <Plus :size="15" aria-hidden="true" /> 객실 1개 추가
             </button>
           </div>
         </header>
 
+        <InitialInventorySetupView
+          v-if="isAddingProducts"
+          :existing="building"
+          :taken-numbers="rooms.map(room => room.roomNumber)"
+          @close="isAddingProducts = false"
+          @added="finishAdding"
+        />
         <RoomBulkCreator
           v-if="isBulkRoomCreatorOpen && building"
           :building-id="building.id"
@@ -545,6 +579,7 @@ useHead(() => ({
           :existing-rooms="rooms"
           @close="isBulkRoomCreatorOpen = false"
           @created="addCreatedRooms"
+          @add-products="addProducts"
         />
 
         <p v-if="roomSuccess" class="room-success" role="status"><CheckCircle2 :size="16" />{{roomSuccess}}</p>
@@ -607,10 +642,10 @@ useHead(() => ({
             </tbody>
           </table>
         </div>
-        <div v-else-if="!isRoomCreatorOpen && !isBulkRoomCreatorOpen" class="inventory-empty">
+        <div v-else-if="!isRoomCreatorOpen && !isBulkRoomCreatorOpen && !isAddingProducts" class="inventory-empty">
           <strong>등록된 실제 객실이 없습니다.</strong>
           <p v-if="roomTypes.length">판매 상품을 선택해 첫 객실을 등록해 주세요.</p>
-          <p v-else>먼저 이 지점에 판매 상품을 등록해 주세요.</p>
+          <p v-else>위에서 판매 상품과 객실을 함께 등록하거나 상품부터 만들 수 있습니다.</p>
           <NuxtLink v-if="!roomTypes.length" :to="{ path: operatorRoutes.roomTypeNew(workspaceSlug), query: { buildingId } }">판매 상품 등록</NuxtLink>
         </div>
       </section>
@@ -729,7 +764,7 @@ h1 { color: var(--admin-ink); font-size: 32px; font-weight: 720; }
 .inventory-card > header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
 .inventory-card h2 { color: var(--admin-ink); font-size: 18px; }
 .inventory-card header span { display: block; margin-top: 5px; color: var(--admin-muted); font-size: 10px; }
-.inventory-header-actions { display: flex; gap: 7px; }
+.inventory-header-actions { display: flex; flex-wrap:wrap; gap: 7px; }
 .secondary-action,
 .room-create-actions button { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; gap: 7px; padding: 0 13px; border: 1px solid var(--admin-border); border-radius: var(--admin-radius-control); color: var(--admin-charcoal); background: var(--admin-canvas); font: inherit; font-size: 11px; font-weight: 750; cursor: pointer; }
 .room-success {display:flex; align-items:center; gap:8px; color:var(--admin-primary); font-size:14px; margin:0}

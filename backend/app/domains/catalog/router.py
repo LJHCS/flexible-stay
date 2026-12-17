@@ -14,6 +14,7 @@ from app.domains.catalog.schemas import (
     BuildingCreate,
     BuildingRead,
     BuildingUpdate,
+    CatalogInventoryCreate,
     InitialCatalogCreate,
     InitialCatalogRead,
     RateCalendarDayRead,
@@ -107,6 +108,22 @@ def create_initial_catalog(
     return catalog_service.create_initial_catalog(
         workspace_access.organization_id,
         payload,
+    )
+
+
+@router.post(
+    "/admin/organizations/{organization_id}/buildings/{building_id}/inventory",
+    response_model=InitialCatalogRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def append_inventory(
+    building_id: str,
+    payload: CatalogInventoryCreate,
+    catalog_service: CatalogServiceDep,
+    workspace_access: WorkspaceManagementAccessDep,
+):
+    return catalog_service.append_inventory(
+        workspace_access.organization_id, building_id, payload
     )
 
 

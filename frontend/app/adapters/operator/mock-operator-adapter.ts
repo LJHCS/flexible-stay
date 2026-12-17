@@ -244,42 +244,57 @@ export class MockOperatorAdapter
     ) {
       throw new Error("모든 객실 타입에 유효한 1박 기준가가 필요합니다.");
     }
-    const timestamp = Date.now();
-    const propertyId = `building-${timestamp}`;
-    const property: OperatorPropertyDetail = {
-      id: propertyId,
-      workspaceSlug: input.workspaceSlug,
-      name: input.building.name,
-      region: input.building.region,
-      neighborhood: input.building.region,
-      address: input.building.address,
-      roomCount: 0,
-      status: "ACTIVE",
-      timezone: input.building.timezone,
-      overview: "",
-      overviewImage: "",
-      location: { region: input.building.region },
-      infra: null,
-      spots: null,
-      accommodationPolicy: null,
-      precautions: "",
-    };
-
+    const timestamp = crypto.randomUUID();
+    let property: OperatorPropertyDetail;
+    if ("id" in input.building) {
+      const existing = findProperty(input.workspaceSlug, input.building.id);
+      if (!existing) throw new Error("지점을 찾을 수 없습니다.");
+      const seen = new Set(rooms.filter(r => r.buildingId === existing.id)
+        .map(r => r.roomNumber.trim().toUpperCase()));
+      for (const type of input.roomTypes) {
+        for (const room of type.rooms) {
+          const key = room.roomNumber.trim().toUpperCase();
+          if (!key || seen.has(key)) throw new Error("중복된 객실 번호를 확인해 주세요.");
+          seen.add(key);
+        }
+      }
+      property = existing;
+    } else {
+      property = {
+        id: `building-${timestamp}`,
+        workspaceSlug: input.workspaceSlug,
+        name: input.building.name,
+        region: input.building.region,
+        neighborhood: input.building.region,
+        address: input.building.address,
+        roomCount: 0,
+        status: "ACTIVE",
+        timezone: input.building.timezone,
+        overview: "",
+        overviewImage: "",
+        location: { region: input.building.region },
+        infra: null,
+        spots: null,
+        accommodationPolicy: null,
+        precautions: "",
+      };
+    }
+    const propertyId = property.id;
     input.roomTypes.forEach((draft, roomTypeIndex) => {
       const roomTypeId = `room-type-${timestamp}-${roomTypeIndex}`;
       const ratePlans: OperatorRatePlan[] = [
         {
           id: `rate-plan-${timestamp}-${roomTypeIndex}`,
           roomTypeId,
-          name: "Default",
+          name: draft.ratePlanName,
           baseDailyRent: Number(draft.baseDailyRent),
-          defaultDeposit: 0,
-          defaultCleaningFee: 0,
-          defaultCheckInTime: "15:00",
-          defaultCheckOutTime: "11:00",
-          status: "ACTIVE",
-          validFrom: null,
-          validTo: null,
+          defaultDeposit: draft.defaultDeposit,
+          defaultCleaningFee: draft.defaultCleaningFee,
+          defaultCheckInTime: draft.defaultCheckInTime,
+          defaultCheckOutTime: draft.defaultCheckOutTime,
+          status: draft.ratePlanStatus,
+          validFrom: draft.validFrom,
+          validTo: draft.validTo,
         },
       ];
       roomTypes.push({
@@ -287,13 +302,13 @@ export class MockOperatorAdapter
         buildingId: propertyId,
         name: draft.name,
         capacity: draft.capacity,
-        parking: "",
-        direction: "",
+        parking: draft.parking ?? "",
+        direction: draft.direction ?? "",
         area: draft.area,
-        furniture: null,
-        facility: null,
-        floorPlan: null,
-        roomInfo: { initial_registration: true },
+        furniture: draft.furniture,
+        facility: draft.facility,
+        floorPlan: draft.floorPlan,
+        roomInfo: draft.roomInfo,
         ratePlans,
       });
       draft.rooms.forEach((room, roomIndex) => {
@@ -303,19 +318,19 @@ export class MockOperatorAdapter
           roomTypeId,
           roomNumber: room.roomNumber,
           floor: room.floor,
-          status: "AVAILABLE",
+          status: room.status,
           isPublished: room.isPublished,
-          floorInformation: null,
+          floorInformation: room.floorInformation,
         });
       });
     });
 
     property.roomCount = rooms.filter((room) => room.buildingId === propertyId).length;
-    properties.unshift(property);
+    if (!("id" in input.building)) properties.unshift(property);
     return {
       building: copyPropertySummary(property),
       roomTypeCount: input.roomTypes.length,
-      roomCount: property.roomCount,
+      roomCount: input.roomTypes.reduce((sum, group) => sum + group.rooms.length, 0),
     };
   }
 

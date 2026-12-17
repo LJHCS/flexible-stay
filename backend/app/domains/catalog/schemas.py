@@ -218,9 +218,12 @@ class InitialCatalogRoomTypeCreate(RoomTypeCreate):
     rooms: list[InitialCatalogRoomCreate] = Field(min_length=1)
 
 
-class InitialCatalogCreate(BaseModel):
-    building: InitialCatalogBuildingCreate
+class CatalogInventoryCreate(BaseModel):
     room_types: list[InitialCatalogRoomTypeCreate] = Field(min_length=1)
+
+
+class InitialCatalogCreate(CatalogInventoryCreate):
+    building: InitialCatalogBuildingCreate
 
 
 class InitialCatalogRead(BaseModel):

@@ -98,3 +98,28 @@ test("property inventory exposes floor-based bulk room creation", () => {
   assert.match(bulkCreator, /existingRoomNumbers\.value\.has/);
   assert.match(bulkCreator, /await \$operatorAdapter\.createRoom/);
 });
+
+test("adding inventory twice keeps one property and protects its room numbers", async () => {
+  const workspaceSlug = "append-inventory";
+  const { id } = await mockOperatorAdapter.createProperty({
+    workspaceSlug, property: { name: "Seoul", address: "Seoul", status: "ACTIVE" },
+  });
+  const append = (roomNumber) => mockOperatorAdapter.createInitialInventory({
+    workspaceSlug, building: { id },
+    roomTypes: [{
+      name: "Studio " + roomNumber, capacity: 1, ratePlanName: "Standard",
+      ratePlanStatus: "ACTIVE", baseDailyRent: 99000,
+      rooms: [{ roomNumber, floor: "2", status: "AVAILABLE", isPublished: true }],
+    }],
+  });
+  await append("201");
+  await append("202");
+  await assert.rejects(append(" 201 "), /중복/);
+  const products = await mockOperatorAdapter.listRoomTypes(workspaceSlug, id);
+  assert.equal(products.length, 2);
+  assert.notEqual(products[0].id, products[1].id);
+  assert.equal(products[1].ratePlans[0].baseDailyRent, 99000);
+  const properties = await mockOperatorAdapter.listProperties(workspaceSlug);
+  assert.equal(properties.length, 1);
+  assert.equal(properties[0].roomCount, 2);
+});

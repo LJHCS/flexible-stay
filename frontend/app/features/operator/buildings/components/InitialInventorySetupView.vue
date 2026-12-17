@@ -21,6 +21,17 @@ import { useOperatorWorkspaceRoute } from "../../composables/useOperatorWorkspac
 import StayRuleEditor from "~/features/operator/room-types/components/StayRuleEditor.vue";
 import { operatorRoutes } from "~/routes/operator-routes";
 
+import { normalizeRoomNumber, parseRoomNumbers } from "../room-numbers";
+
+const props = defineProps<{
+  existing?: { id: string; name: string };
+  takenNumbers?: string[];
+}>();
+const emit = defineEmits<{
+  close: [];
+  added: [count: number];
+}>();
+
 type SaveState = "idle" | "saving" | "saved";
 type RegistrationMode = "building-only" | "with-inventory";
 
@@ -114,7 +125,7 @@ const buildingForm = reactive({
   accommodationPolicyJson: "",
   precautions: "",
 });
-const registrationMode = ref<RegistrationMode>("building-only");
+const registrationMode = ref<RegistrationMode>(props.existing ? "with-inventory" : "building-only");
 const roomTypeDrafts = ref<RoomTypeDraft[]>([createRoomTypeDraft()]);
 const saveState = ref<SaveState>("idle");
 const errorMessage = ref("");
@@ -126,8 +137,14 @@ const splitRoomNumbers = (value: string) =>
     .map((roomNumber) => roomNumber.trim())
     .filter(Boolean);
 
-const roomNumbersForDraft = (draft: RoomTypeDraft) =>
-  [...new Set(splitRoomNumbers(draft.roomNumbersText))];
+function roomNumbersForDraft(draft: RoomTypeDraft) {
+  if (!props.existing) return [...new Set(splitRoomNumbers(draft.roomNumbersText))];
+  try {
+    return parseRoomNumbers(draft.roomNumbersText);
+  } catch {
+    return [];
+  }
+}
 
 function parseJsonObject(label: string, value: string): OperatorJsonObject | null {
   if (!value.trim()) return null;
@@ -255,11 +272,11 @@ const totalStayRuleCount = computed(() =>
 );
 
 const duplicateRoomNumbers = computed(() => {
-  const seen = new Set<string>();
+  const seen = new Set((props.takenNumbers ?? []).map(normalizeRoomNumber));
   const duplicates = new Set<string>();
   for (const draft of roomTypeDrafts.value) {
     for (const roomNumber of roomNumbersForDraft(draft)) {
-      const key = `${draft.floor.trim()}:${roomNumber}`;
+      const key = props.existing ? normalizeRoomNumber(roomNumber) : `${draft.floor.trim()}:${roomNumber}`;
       if (seen.has(key)) duplicates.add(roomNumber);
       seen.add(key);
     }
@@ -270,8 +287,8 @@ const duplicateRoomNumbers = computed(() => {
 });
 
 const validationError = computed(() => {
-  if (!buildingForm.name.trim()) return "지점명을 입력해 주세요.";
-  if (!buildingForm.address.trim()) return "주소를 입력해 주세요.";
+  if (!props.existing && !buildingForm.name.trim()) return "지점명을 입력해 주세요.";
+  if (!props.existing && !buildingForm.address.trim()) return "주소를 입력해 주세요.";
   if (registrationMode.value === "building-only") {
     try {
       parseJsonObject("위치", buildingForm.locationJson);
@@ -283,7 +300,7 @@ const validationError = computed(() => {
     }
     return "";
   }
-  if (!buildingForm.region.trim()) return "초기 등록에는 지역을 입력해 주세요.";
+  if (!props.existing && !buildingForm.region.trim()) return "초기 등록에는 지역을 입력해 주세요.";
   if (!roomTypeDrafts.value.length) return "객실 타입을 1개 이상 등록해 주세요.";
 
   for (const [index, draft] of roomTypeDrafts.value.entries()) {
@@ -314,6 +331,13 @@ const validationError = computed(() => {
     const stayRuleError = stayRuleValidationError(draft.stayRules, label);
     if (stayRuleError) return stayRuleError;
     if (!draft.roomStatus.trim()) return `${label}의 객실 상태를 선택해 주세요.`;
+    if (props.existing) {
+      try {
+        parseRoomNumbers(draft.roomNumbersText);
+      } catch (error) {
+        return toErrorMessage(error);
+      }
+    }
     if (roomNumbersForDraft(draft).length < 1) {
       return `${label}에 객실 번호를 1개 이상 입력해 주세요.`;
     }
@@ -328,6 +352,7 @@ const validationError = computed(() => {
     }
   }
 
+  if (props.existing && totalRoomCount.value > 1000) return "한 번에 1,000개까지 등록할 수 있습니다.";
   if (duplicateRoomNumbers.value.length) {
     return `중복 객실 번호가 있습니다: ${duplicateRoomNumbers.value.join(", ")}`;
   }
@@ -344,13 +369,18 @@ function removeRoomType(id: string) {
 }
 
 function generateRoomNumbers(draft: RoomTypeDraft) {
-  const start = Number(draft.firstRoomNumber);
+  const first = draft.firstRoomNumber.trim();
+  const start = Number(first);
   const count = Math.max(1, Math.min(200, Math.trunc(Number(draft.roomCount) || 1)));
   draft.roomCount = count;
-  if (!Number.isInteger(start) || start < 0) return;
+  if (!/^\d+$/.test(first) || !Number.isSafeInteger(start + count - 1)) {
+    errorMessage.value = "첫 객실 번호를 숫자로 입력해 주세요.";
+    return;
+  }
+  errorMessage.value = "";
 
   draft.roomNumbersText = Array.from({ length: count }, (_, index) =>
-    String(start + index),
+    String(start + index).padStart(first.length, "0"),
   ).join(", ");
 }
 
@@ -368,11 +398,13 @@ function selectRegistrationMode(mode: RegistrationMode) {
 }
 
 function toErrorMessage(error: unknown) {
+  if ((error as {status?: number})?.status === 409) return "이미 등록된 객실 번호가 있습니다. 기존 호수를 확인해 주세요.";
   if (error instanceof Error && error.message) return error.message;
   return "초기 등록 저장 중 오류가 발생했습니다.";
 }
 
 async function submitSetup() {
+  if (saveState.value !== "idle") return;
   errorMessage.value = "";
   const error = validationError.value;
   if (error) {
@@ -415,7 +447,7 @@ async function submitSetup() {
     } else {
       createdResult.value = await $operatorAdapter.createInitialInventory({
         workspaceSlug: workspaceSlug.value,
-        building: {
+        building: props.existing ? { id: props.existing.id } : {
           name: buildingForm.name.trim(),
           region: buildingForm.region.trim(),
           address: buildingForm.address.trim(),
@@ -449,7 +481,7 @@ async function submitSetup() {
             roomNumber,
             floor: draft.floor.trim(),
             status: draft.roomStatus,
-            isPublished: draft.isPublished,
+            isPublished: draft.isPublished && draft.roomStatus === "AVAILABLE" && draft.ratePlanStatus === "ACTIVE",
             floorInformation: parseJsonObject(
               "층별 정보",
               draft.floorInformationJson,
@@ -459,6 +491,10 @@ async function submitSetup() {
       });
     }
     saveState.value = "saved";
+    if (props.existing) {
+      emit("added", createdResult.value.roomCount);
+      return;
+    }
     if (createdResult.value) {
       upsertProperty(createdResult.value.building);
       selectProperty(createdResult.value.building.id);
@@ -482,21 +518,21 @@ async function submitSetup() {
 </script>
 
 <template>
-  <div class="setup-page">
-    <header class="page-header">
+  <div class="setup-page" :class="{ appending: existing }">
+    <header v-if="!existing" class="page-header">
       <div>
         <h1>{{ isFirstProperty ? "첫 지점을 등록하세요" : "새 지점을 추가하세요" }}</h1>
         <p>필수 정보부터 입력하고 상세 설정은 이어서 완료할 수 있어요.</p>
       </div>
     </header>
 
-    <section class="setup-progress" aria-label="지점 등록 진행률">
+    <section v-if="!existing" class="setup-progress" aria-label="지점 등록 진행률">
       <progress :value="1" :max="3">1 / 3</progress>
       <strong>1 / 3 지점 정보</strong>
     </section>
 
     <div class="setup-workspace">
-      <aside class="setup-rail" aria-label="지점 등록 단계">
+      <aside v-if="!existing" class="setup-rail" aria-label="지점 등록 단계">
         <ol>
           <li class="done">
             <CheckCircle2 :size="26" aria-hidden="true" />
@@ -518,7 +554,7 @@ async function submitSetup() {
       </aside>
 
       <div class="setup-content">
-        <details class="mode-selector">
+        <details v-if="!existing" class="mode-selector">
           <summary>
             <Building2 v-if="registrationMode === 'building-only'" :size="21" aria-hidden="true" />
             <DoorOpen v-else :size="21" aria-hidden="true" />
@@ -575,14 +611,15 @@ async function submitSetup() {
         </section>
 
         <section v-if="registrationMode === 'with-inventory'" class="summary-grid" aria-label="등록 요약">
-          <article><span>지역</span><strong>{{ buildingForm.region || "미입력" }}</strong></article>
+          <article v-if="existing"><span>등록 지점</span><strong>{{ existing.name }}</strong></article>
+          <article v-else><span>지역</span><strong>{{ buildingForm.region || "미입력" }}</strong></article>
           <article><span>객실 타입</span><strong>{{ roomTypeDrafts.length }}개</strong></article>
           <article><span>객실 수</span><strong>{{ totalRoomCount }}개</strong></article>
           <article><span>1일 총 기준가</span><strong>{{ formattedTotalDailyRent }}원</strong></article>
         </section>
 
         <form class="setup-form" @submit.prevent="submitSetup">
-          <section class="form-panel">
+          <section v-if="!existing" class="form-panel">
             <header class="panel-header">
               <div>
                 <h2>지점 정보</h2>
@@ -679,8 +716,8 @@ async function submitSetup() {
           <div class="panel-title">
             <DoorOpen :size="19" aria-hidden="true" />
             <div>
-              <h2>객실 타입과 번호</h2>
-              <p>같은 타입으로 판매할 객실 번호를 묶어서 등록합니다.</p>
+              <h2>{{ existing ? "새 상품·요금·객실 함께 등록" : "객실 타입과 번호" }}</h2>
+              <p>같은 상품으로 판매할 객실 번호를 묶어 입력하세요. 상품을 더 만들려면 타입 추가를 누르세요.</p>
             </div>
           </div>
           <button type="button" class="icon-text-button" @click="addRoomType">
@@ -731,10 +768,10 @@ async function submitSetup() {
                 v-model.number="roomType.baseDailyRent"
                 type="number"
                 min="0"
-                step="1000"
+                step="1"
                 required
               />
-              <small>0원을 포함해 반드시 RatePlan을 생성합니다. 판매 전 실제 금액을 확인하세요.</small>
+              <small>입력한 금액으로 기본 요금제가 생성됩니다.</small>
             </label>
             <label>
               <span>층</span>
@@ -744,7 +781,7 @@ async function submitSetup() {
 
           <details class="advanced-fields">
             <summary>객실 타입 상세 필드</summary>
-            <p>초기 등록 API가 받는 주차·방향과 구조화된 가구·시설·평면도·추가 정보를 입력합니다.</p>
+            <p>필요한 항목만 입력하세요.</p>
             <div class="field-grid">
               <label><span>주차 안내</span><input v-model="roomType.parking" maxlength="240" placeholder="예: 사전 문의" /></label>
               <label><span>방향</span><input v-model="roomType.direction" maxlength="120" placeholder="예: 남향" /></label>
@@ -776,19 +813,19 @@ async function submitSetup() {
               <span>생성 객실 상태</span>
               <select v-model="roomType.roomStatus">
                 <option value="AVAILABLE">이용 가능</option>
-                <option value="OCCUPIED">투숙 중</option>
-                <option value="MAINTENANCE">정비 중</option>
-                <option value="BLOCKED">판매 중지</option>
+                <option value="OUT_OF_SERVICE">운영 제외</option>
+                <option value="RETIRED">사용 종료</option>
               </select>
             </label>
             <label class="publish-toggle">
               <span>판매 공개</span>
-              <span><input v-model="roomType.isPublished" type="checkbox" /> 생성 즉시 공개</span>
+              <span v-if="roomType.roomStatus === 'AVAILABLE' && roomType.ratePlanStatus === 'ACTIVE'"><input v-model="roomType.isPublished" type="checkbox" /> 판매 노출 허용</span>
+              <small v-else>운영 중인 요금제와 이용 가능한 객실만 노출됩니다.</small>
             </label>
-            <label class="full">
-              <span>층별 정보 JSON 객체</span>
+            <details class="full"><summary>층별 추가 정보 (선택)</summary>
+              <label><span>층별 정보 JSON 객체</span>
               <textarea v-model="roomType.floorInformationJson" rows="4" spellcheck="false" placeholder='{ "wing": "A", "elevator": "east" }' />
-            </label>
+            </label></details>
           </div>
 
           <div class="generator-row">
@@ -815,14 +852,15 @@ async function submitSetup() {
               v-model="roomType.roomNumbersText"
               rows="3"
               required
-              placeholder="401, 402, 403"
+              :placeholder="existing ? '401~405, 407' : '401, 402, 403'"
             />
           </label>
 
+          <p v-if="existing">쉼표나 줄바꿈으로 구분하세요. 401~405는 5개 객실로 등록됩니다.</p>
           <div class="room-preview" aria-label="객실 번호 미리보기">
             <span
-              v-for="roomNumber in roomNumbersForDraft(roomType).slice(0, 12)"
-              :key="roomNumber"
+              v-for="(roomNumber, i) in roomNumbersForDraft(roomType).slice(0, 12)"
+              :key="i"
             >
               {{ roomNumber }}호
             </span>
@@ -839,11 +877,13 @@ async function submitSetup() {
       </p>
 
           <footer class="submit-bar">
-            <span v-if="registrationMode === 'building-only'" class="submit-context">지점을 {{ buildingForm.status }} 상태로 만든 뒤 상세 설정 화면으로 이동합니다.</span>
+            <span v-if="existing" class="submit-context">기존 객실은 유지됩니다. 상품 {{roomTypeDrafts.length}}개와 객실 {{totalRoomCount}}개를 추가합니다.</span>
+            <span v-else-if="registrationMode === 'building-only'" class="submit-context">지점을 {{ buildingForm.status }} 상태로 만든 뒤 상세 설정 화면으로 이동합니다.</span>
             <span v-else class="submit-context">객실과 요금제를 함께 생성합니다. 체류 규칙은 전송되지만 조회 API에서 다시 확인할 수 없습니다.</span>
-            <NuxtLink :to="backRoute" class="submit-secondary">이전</NuxtLink>
+            <button v-if="existing" type="button" class="submit-secondary" :disabled="saveState === 'saving'" @click="emit('close')">취소</button>
+            <NuxtLink v-else :to="backRoute" class="submit-secondary">이전</NuxtLink>
             <button type="submit" :disabled="saveState === 'saving'">
-              {{ saveState === "saving" ? "저장 중" : registrationMode === "building-only" ? "지점 만들고 설정 계속" : "등록하고 설정 확인" }}
+              {{ saveState === "saving" ? "저장 중" : existing ? "상품·객실 추가" : registrationMode === "building-only" ? "지점 만들고 설정 계속" : "등록하고 설정 확인" }}
             </button>
           </footer>
         </form>
@@ -1789,4 +1829,6 @@ textarea:focus {
     width: 100%;
   }
 }
+.appending .setup-workspace {grid-template-columns:minmax(0,1fr)}
+.appending, .appending .setup-content, .appending .setup-form, .appending .form-panel, .appending .room-type-panel {min-width:0;box-sizing:border-box}
 </style>

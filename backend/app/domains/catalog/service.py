@@ -7,6 +7,7 @@ from app.domains.catalog.repository import CatalogRepository
 from app.domains.catalog.schemas import (
     BuildingCreate,
     BuildingUpdate,
+    CatalogInventoryCreate,
     InitialCatalogCreate,
     InitialCatalogRead,
     RateCalendarDayUpsert,
@@ -204,9 +205,47 @@ class CatalogService:
             precautions=payload.building.precautions,
         )
 
+        return self._save_inventory(organization_id, building_payload, payload)
+
+    def append_inventory(
+        self, organization_id: str, building_id: str, payload: CatalogInventoryCreate
+    ) -> InitialCatalogRead:
+        building = self.repository.lock_building(organization_id, building_id)
+        if building is None:
+            raise HTTPException(status_code=404, detail="Building not found")
+        if sum(len(group.rooms) for group in payload.room_types) > 1000:
+            raise HTTPException(status_code=422, detail="Maximum 1000 rooms per batch")
+        seen = {
+            r.room_number.strip().casefold() for r in self.repository.list_rooms(building_id)
+        }
+        for group in payload.room_types:
+            if not group.rate_plan:
+                raise HTTPException(status_code=422, detail="Rate plan is required")
+            for room in group.rooms:
+                number = room.room_number.strip().casefold()
+                if not number or len(room.room_number.strip()) > 80:
+                    raise HTTPException(status_code=422, detail="Invalid room number")
+                if number in seen:
+                    raise HTTPException(status_code=409, detail="Duplicate room number")
+                seen.add(number)
+                if room.is_published and (
+                    room.status != "AVAILABLE" or group.rate_plan.status not in {"ACTIVE", "PUBLISHED"}
+                ):
+                    raise HTTPException(status_code=422, detail="Room cannot be published")
+        return self._save_inventory(organization_id, building, payload)
+
+    def _save_inventory(
+        self,
+        organization_id: str,
+        target: BuildingCreate | Building,
+        payload: CatalogInventoryCreate,
+    ) -> InitialCatalogRead:
         try:
-            building = self.repository.add_building(organization_id, building_payload)
-            self.repository.flush()
+            if isinstance(target, BuildingCreate):
+                building = self.repository.add_building(organization_id, target)
+                self.repository.flush()
+            else:
+                building = target
 
             room_types: list[RoomType] = []
             rooms: list[Room] = []

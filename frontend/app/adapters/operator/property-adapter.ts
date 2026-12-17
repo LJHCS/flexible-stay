@@ -59,7 +59,7 @@ export type OperatorInitialRoomTypeInput = {
 
 export type CreateInitialInventoryInput = {
   workspaceSlug: string;
-  building: {
+  building: { id: string } | {
     name: string;
     region: string;
     address: string;

@@ -157,11 +157,13 @@ const selectedBuildingId = toRef(queryState, "buildingId");
 const { properties, selectedPropertyId } = useOperatorPropertyScope();
 const branches = computed(() => properties.value.filter(p => p.id !== "all"));
 const pickingBranch = ref(false);
+const registrationMode = ref<"1" | "bulk">("1");
 function registerRoom(id: string) {
   pickingBranch.value = false;
-  return router.push({ path: operatorRoutes.building(workspaceSlug.value, id), query: { create_room: "1" } });
+  return router.push({ path: operatorRoutes.building(workspaceSlug.value, id), query: { create_room: registrationMode.value } });
 }
-function startRegistration() {
+function startRegistration(mode: "1" | "bulk") {
+  registrationMode.value = mode;
   const id = selectedBuildingId.value || selectedPropertyId.value;
   const branch = branches.value.find(p => p.id === id);
   if (branch) return registerRoom(branch.id);
@@ -576,8 +578,11 @@ async function closeDateAgenda() {
           </button>
         </div>
 
-        <button class="register-room" @click="startRegistration">
+        <button class="register-room" @click="startRegistration('1')">
           <DoorOpen :size="16" aria-hidden="true"/> 객실 등록
+        </button>
+        <button v-if="branches.length" class="register-room" @click="startRegistration('bulk')">
+          <Plus :size="16" aria-hidden="true"/> 객실 일괄 등록
         </button>
         <NuxtLink
           :to="operatorRoutes.reservationNew(workspaceSlug)"
@@ -807,7 +812,7 @@ async function closeDateAgenda() {
         <DoorOpen :size="24" aria-hidden="true" />
         <strong>등록된 객실이 없습니다.</strong>
         <p>지점에 판매 상품을 만들고 객실 번호를 등록해 주세요.</p>
-        <button class="register-room" @click="startRegistration">{{ branches.length ? "객실 등록" : "지점 등록" }}</button>
+        <button class="register-room" @click="startRegistration('1')">{{ branches.length ? "객실 등록" : "지점 등록" }}</button>
       </section>
 
       <div

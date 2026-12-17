@@ -317,11 +317,13 @@ export class ApiOperatorAdapter
     }
     const organizationId = this.resolveOrganizationId(input.workspaceSlug);
     const response = await this.request<InitialInventoryApiResponse>(
-      `/admin/organizations/${organizationId}/catalog/initial-setup`,
+      "id" in input.building
+        ? `/admin/organizations/${organizationId}/buildings/${encodeURIComponent(input.building.id)}/inventory`
+        : `/admin/organizations/${organizationId}/catalog/initial-setup`,
       {
         method: "POST",
         body: {
-          building: {
+          building: "id" in input.building ? undefined : {
             name: input.building.name,
             region: input.building.region,
             address: input.building.address,
@@ -341,7 +343,7 @@ export class ApiOperatorAdapter
             floor_plan: roomType.floorPlan,
             room_info: {
               ...(roomType.roomInfo ?? {}),
-              initial_registration: true,
+              initial_registration: !("id" in input.building),
               registered_room_count: roomType.rooms.length,
             },
             rate_plan: this.toRatePlanBody({
