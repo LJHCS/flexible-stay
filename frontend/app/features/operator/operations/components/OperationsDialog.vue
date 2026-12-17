@@ -1,10 +1,23 @@
 <script setup lang="ts">
 import { X } from "@lucide/vue";
 
-const props = defineProps<{ open: boolean; title: string; busy?: boolean }>();
+const props = defineProps<{
+  open: boolean;
+  title: string;
+  busy?: boolean;
+  error?: string;
+}>();
 const emit = defineEmits<{ close: [] }>();
 const dialog = ref<HTMLDialogElement | null>(null);
 const titleId = useId();
+const alert = ref<HTMLElement | null>(null);
+watch(
+  () => props.error,
+  () => {
+    if (props.open && props.error) alert.value?.focus();
+  },
+  { flush: "post" },
+);
 
 watch(
   () => props.open,
@@ -36,11 +49,29 @@ onBeforeUnmount(() => dialog.value?.close());
         <X :size="20" />
       </button>
     </header>
-    <div class="ops-dialog-body"><slot /></div>
+    <div class="ops-dialog-body">
+      <fieldset :disabled="busy" :aria-busy="busy"><slot /></fieldset>
+      <p v-if="busy" role="status">저장 중…</p>
+      <p
+        v-else-if="error"
+        ref="alert"
+        class="ops-notice error"
+        role="alert"
+        tabindex="-1"
+      >
+        {{ error }}
+      </p>
+    </div>
   </dialog>
 </template>
 
 <style scoped>
+fieldset {
+  padding: 0;
+  border: 0;
+  margin: 0;
+  min-width: 0;
+}
 .ops-dialog {
   width: min(620px, calc(100vw - 32px));
   max-height: calc(100dvh - 48px);

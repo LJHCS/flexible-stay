@@ -9,8 +9,37 @@ import { useOperatorWorkspaceRoute } from "../../composables/useOperatorWorkspac
 
 export function useOperationsPreview() {
   const { workspaceSlug } = useOperatorWorkspaceRoute();
-  const { selectedPropertyId, selectedProperty } = useOperatorPropertyScope();
+  const { selectedPropertyId, selectedProperty, properties } =
+    useOperatorPropertyScope();
   const isPreview = String(useRuntimeConfig().public.dataMode) !== "api";
+  const { $operationsApi } = useNuxtApp();
+  const error = ref("");
+  const busy = ref(false);
+  const loaded = ref(false);
+  const branches = computed(() =>
+    properties.value.filter((p) => p.id !== "all"),
+  );
+  const branchId = ref("");
+  const ready = computed(() => isPreview || loaded.value);
+  const canCreate = computed(
+    () =>
+      ready.value && !busy.value && (isPreview || branches.value.length > 0),
+  );
+  function prepareCreation() {
+    branchId.value =
+      selectedPropertyId.value !== "all"
+        ? selectedPropertyId.value
+        : branches.value.length === 1
+          ? branches.value[0]!.id
+          : "";
+  }
+  function creationScope() {
+    const branch = branches.value.find((p) => p.id === branchId.value);
+    if (branch) return { buildingId: branch.id, buildingName: branch.name };
+    if (isPreview) return scope();
+    error.value = "등록할 지점을 선택해 주세요.";
+    return null;
+  }
   const identity = useIdentity();
   const previewKey = computed(
     () => `${identity.user.value?.id ?? "anonymous"}:${workspaceSlug.value}`,
@@ -22,7 +51,8 @@ export function useOperationsPreview() {
   watch(
     previewKey,
     (key) => {
-      workspaces.value[key] ??= {
+      if (isPreview && workspaces.value[key]) return;
+      workspaces.value[key] = {
         sampleLoaded: false,
         tasks: [],
         conversations: [],
@@ -33,6 +63,70 @@ export function useOperationsPreview() {
     { immediate: true, flush: "sync" },
   );
   const data = computed(() => workspaces.value[previewKey.value]!);
+  let sequence = 0;
+  async function request<T>(
+    path: string,
+    method: "GET" | "POST" | "PATCH",
+    body?: Record<string, unknown>,
+  ) {
+    if (!$operationsApi || busy.value) return;
+    const current = ++sequence;
+    busy.value = true;
+    error.value = "";
+    try {
+      const result = await $operationsApi.operations<T>(
+        workspaceSlug.value,
+        path,
+        { method, body },
+      );
+      if (current === sequence) return result;
+    } catch (cause) {
+      if (current !== sequence) return;
+      const status = (cause as { status?: number }).status;
+      error.value =
+        status === 409
+          ? "다른 변경이 있습니다. 새로고침 후 확인해 주세요."
+          : status === 422
+            ? path.endsWith("/payments")
+              ? "수납액은 미수금 이내의 정수로 입력해 주세요."
+              : "입력값을 확인한 뒤 다시 시도해 주세요."
+            : "운영 기록을 처리하지 못했습니다. 지점과 권한을 확인한 뒤 다시 시도해 주세요.";
+    } finally {
+      if (current === sequence) busy.value = false;
+    }
+  }
+  if (!isPreview && import.meta.client) {
+    watch(
+      previewKey,
+      async (key) => {
+        ++sequence;
+        busy.value = false;
+        loaded.value = false;
+        error.value = "";
+        if (!identity.user.value) return;
+        const result = await request<OperationsPreview>("", "GET");
+        if (result && key === previewKey.value) {
+          workspaces.value[key] = result;
+          loaded.value = true;
+        }
+      },
+      { immediate: true, flush: "sync" },
+    );
+    onBeforeUnmount(() => {
+      ++sequence;
+    });
+  }
+  async function update<T extends { id: string }>(
+    item: T,
+    path: string,
+    body: Record<string, unknown>,
+    method: "POST" | "PATCH" = "PATCH",
+  ) {
+    const result = await request<T>(path, method, body);
+    if (!result) return false;
+    Object.assign(item, result);
+    return true;
+  }
   const matchesScope = (record: { buildingId: string }) =>
     selectedPropertyId.value === "all" ||
     record.buildingId === selectedPropertyId.value;
@@ -62,8 +156,12 @@ export function useOperationsPreview() {
     data.value.sampleLoaded = true;
   }
 
-  function createTask(input: Omit<OperationTask, "id" | "notes">) {
-    if (!isPreview) throw new Error("작업 등록을 아직 사용할 수 없습니다.");
+  async function createTask(input: Omit<OperationTask, "id" | "notes">) {
+    if (!isPreview) {
+      const saved = await request<OperationTask>("/tasks", "POST", input);
+      if (saved) data.value.tasks.unshift(saved);
+      return saved;
+    }
     const task: OperationTask = {
       ...input,
       id: `work-${crypto.randomUUID()}`,
@@ -73,12 +171,12 @@ export function useOperationsPreview() {
     return task;
   }
 
-  function taskFromConversation(conversation: OperationConversation) {
+  async function taskFromConversation(conversation: OperationConversation) {
     const existing = data.value.tasks.find(
       (task) => task.id === conversation.taskId,
     );
     if (existing) return existing;
-    const task = createTask({
+    const task = await createTask({
       buildingId: conversation.buildingId,
       buildingName: conversation.buildingName,
       title: conversation.subject,
@@ -95,12 +193,23 @@ export function useOperationsPreview() {
       status: "open",
       conversationId: conversation.id,
     });
+    if (!task) return;
     conversation.taskId = task.id;
     return task;
   }
 
   return {
     isPreview,
+    error,
+    busy,
+    canCreate,
+    ready,
+    branches,
+    branchId,
+    prepareCreation,
+    creationScope,
+    request,
+    update,
     workspaceSlug,
     data,
     matchesScope,

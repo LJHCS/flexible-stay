@@ -32,8 +32,8 @@ test("operator room publication is guarded by an active rate plan", () => {
   assert.match(detail, /selectedRoomTypeHasActiveRate/);
   assert.match(detail, /\$operatorAdapter\.getRoomType\(/);
   assert.match(detail, /roomDraft\.isPublished && !selectedRoomTypeHasActiveRate\.value/);
-  assert.match(detail, /:disabled="!selectedRoomTypeHasActiveRate"/);
-  assert.match(detail, /ACTIVE RatePlan 필요/);
+  assert.match(detail, /:disabled="!selectedRoomTypeHasActiveRate \|\| roomDraft\.status !== 'AVAILABLE'"/);
+  assert.match(detail, /판매하려면 요금을 먼저 활성화하세요/);
   assert.match(roomDetail, /roomTypeHasActiveRate/);
   assert.match(roomDetail, /\$operatorAdapter\.getRoomType\(/);
   assert.match(roomDetail, /inventoryForm\.isPublished && !roomTypeHasActiveRate\.value/);

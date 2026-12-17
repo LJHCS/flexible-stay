@@ -94,3 +94,32 @@ NUXT_PUBLIC_ORGANIZATION_ID=<organization uuid>
 - `GET /api/v1/admin/organizations/{organization_id}/exceptions`
 - `POST /api/v1/admin/organizations/{organization_id}/exceptions/refresh`
 - `POST /api/v1/admin/organizations/{organization_id}/exceptions/{exception_id}/resolve`
+
+## Operator records
+
+Apply the PostgreSQL migration before enabling the operations endpoints.
+
+```powershell
+psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f app/db/migrations/20261217_operations.sql
+```
+
+Use GET `/api/v1/admin/organizations/{organization_id}/operations` with an optional
+`buildingId` UUID to load tasks, conversations, charges and settlements. Creation
+requires a real building ID even in the all-properties view. The server derives
+the building name and generates IDs and timestamps.
+
+| Relative path | Method | Purpose |
+| --- | --- | --- |
+| /tasks | POST | Create a task, optionally linking conversationId |
+| /tasks/{id} | PATCH | Change status, assignee, priority or dueDate |
+| /tasks/{id}/notes | POST | Append text |
+| /conversations | POST | Start a conversation with initial inbound text |
+| /conversations/{id} | PATCH | Update flags, assignee or reservationId |
+| /conversations/{id}/messages | POST | Record text with direction in, out or note |
+| /charges | POST | Create rent or deposit charge |
+| /charges/{id}/payments | POST | Record amount in whole won and optional note |
+| /settlements | POST | Create settlement or expense in review |
+| /settlements/{id} | PATCH | Edit note or advance to approved and then paid |
+
+These endpoints record activity only. They do not deliver messages or move funds.
+Reload after a 409 conflict before deciding whether to resubmit.

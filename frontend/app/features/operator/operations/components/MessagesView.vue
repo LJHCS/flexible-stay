@@ -14,6 +14,7 @@ import type { OperatorReservationSummary } from "~/features/operator/reservation
 import { operatorRoutes } from "~/routes/operator-routes";
 import { useOperationsPreview } from "../composables/useOperationsPreview";
 import type { ConversationKind, OperationConversation } from "../types";
+import OperationBranch from "./OperationBranch.vue";
 import OperationsDialog from "./OperationsDialog.vue";
 import OperationsPreviewNotice from "./OperationsPreviewNotice.vue";
 
@@ -48,20 +49,22 @@ const bookingId = ref("");
 let bookingSequence = 0;
 
 const scoped = computed(() =>
-  isPreview ? data.value.conversations.filter(preview.matchesScope) : [],
+  data.value.conversations.filter(preview.matchesScope),
 );
 const conversations = computed(() =>
-  scoped.value.filter(
-    (item) =>
-      item.kind === tab.value &&
-      (filter.value !== "pending" || item.needsReply) &&
-      (filter.value !== "unread" || item.unread) &&
-      (filter.value !== "mine" ||
-        item.assignee === identity.user.value?.name) &&
-      `${item.name} ${item.subject} ${item.context}`
-        .toLowerCase()
-        .includes(search.value.trim().toLowerCase()),
-  ),
+  scoped.value
+    .filter(
+      (item) =>
+        item.kind === tab.value &&
+        (filter.value !== "pending" || item.needsReply) &&
+        (filter.value !== "unread" || item.unread) &&
+        (filter.value !== "mine" ||
+          item.assignee === identity.user.value?.name) &&
+        `${item.name} ${item.subject} ${item.context}`
+          .toLowerCase()
+          .includes(search.value.trim().toLowerCase()),
+    )
+    .sort((a, b) => Number(b.needsReply) - Number(a.needsReply)),
 );
 const selected = computed(() =>
   scoped.value.find((item) => item.id === selectedId.value),
@@ -70,10 +73,21 @@ const linkedTask = computed(() =>
   data.value.tasks.find((task) => task.id === selected.value?.taskId),
 );
 
+async function toggleReply(item: OperationConversation) {
+  const needsReply = !item.needsReply;
+  if (isPreview) item.needsReply = needsReply;
+  else await preview.update(item, `/conversations/${item.id}`, { needsReply });
+}
+function markRead(item: OperationConversation) {
+  if (!item.unread) return;
+  if (isPreview) item.unread = false;
+  else
+    void preview.update(item, `/conversations/${item.id}`, { unread: false });
+}
 function chooseConversation(conversation: OperationConversation) {
   selectedId.value = conversation.id;
   tab.value = conversation.kind;
-  conversation.unread = false;
+  markRead(conversation);
   draft.value = "";
   composeMode.value = "out";
   void router.replace({
@@ -88,40 +102,55 @@ function switchTab(kind: ConversationKind) {
   delete query.conversation;
   void router.replace({ query });
 }
-function send() {
-  if (!isPreview || !selected.value || !draft.value.trim()) return;
-  selected.value.messages.push({
-    id: crypto.randomUUID(),
-    direction: composeMode.value,
-    text: draft.value.trim(),
-    at: new Date().toISOString(),
-  });
-  if (composeMode.value === "out") selected.value.needsReply = false;
+async function send() {
+  if (!selected.value || !draft.value.trim()) return;
+  if (!isPreview) {
+    if (
+      !(await preview.update(
+        selected.value,
+        `/conversations/${selected.value.id}/messages`,
+        { direction: composeMode.value, text: draft.value.trim() },
+        "POST",
+      ))
+    )
+      return;
+  } else {
+    selected.value.messages.push({
+      id: crypto.randomUUID(),
+      direction: composeMode.value,
+      text: draft.value.trim(),
+      at: new Date().toISOString(),
+    });
+    if (composeMode.value === "out") selected.value.needsReply = false;
+  }
   draft.value = "";
   notice.value =
     composeMode.value === "note"
-      ? "내부 메모를 미리보기에 저장했습니다."
-      : "답변을 미리보기에 추가했습니다. 실제 메시지는 발송되지 않습니다.";
+      ? "내부 메모를 저장했습니다."
+      : "답변을 추가했습니다. 실제 메시지는 발송되지 않습니다.";
   void nextTick(() =>
     messageList.value?.scrollTo({ top: messageList.value.scrollHeight }),
   );
 }
 const messageList = ref<HTMLElement | null>(null);
-function createWork() {
-  if (!selected.value || !isPreview) return;
-  const task = preview.taskFromConversation(selected.value);
+async function createWork() {
+  if (!selected.value) return;
+  const task = await preview.taskFromConversation(selected.value);
+  if (!task) return;
   notice.value = `요청·작업에 연결했습니다: ${task.title}`;
 }
-function createInquiry() {
+async function createInquiry() {
   if (
-    !isPreview ||
+    !preview.canCreate.value ||
     !newInquiry.name.trim() ||
     !newInquiry.subject.trim() ||
     !newInquiry.text.trim()
   )
     return;
-  const item: OperationConversation = {
-    ...preview.scope(),
+  const branch = preview.creationScope();
+  if (!branch) return;
+  let item: OperationConversation = {
+    ...branch,
     id: `conversation-${crypto.randomUUID()}`,
     kind: "inquiry",
     name: newInquiry.name.trim(),
@@ -141,6 +170,26 @@ function createInquiry() {
       },
     ],
   };
+  if (!isPreview) {
+    const { buildingId, kind, name, initials, subject, context, assignee } =
+      item;
+    const saved = await preview.request<OperationConversation>(
+      "/conversations",
+      "POST",
+      {
+        buildingId,
+        kind,
+        name,
+        initials,
+        subject,
+        context,
+        assignee,
+        text: newInquiry.text.trim(),
+      },
+    );
+    if (!saved) return;
+    item = saved;
+  }
   data.value.conversations.unshift(item);
   creating.value = false;
   search.value = "";
@@ -171,19 +220,30 @@ async function openLink() {
     if (sequence === bookingSequence) loadingBookings.value = false;
   }
 }
-function linkReservation() {
+async function linkReservation() {
   const booking = bookings.value.find((item) => item.id === bookingId.value);
-  if (!isPreview || !selected.value || !booking) return;
-  selected.value.reservationId = booking.id;
-  selected.value.kind = "customer";
-  selected.value.context = `${booking.roomName} · 예약 연결`;
-  selected.value.room = booking.roomNumber;
-  selected.value.messages.push({
-    id: crypto.randomUUID(),
-    direction: "note",
-    text: `예약 ${booking.id}에 연결했습니다. 기존 문의 이력을 유지합니다.`,
-    at: new Date().toISOString(),
-  });
+  if (!selected.value || !booking) return;
+  if (!isPreview) {
+    if (
+      !(await preview.update(
+        selected.value,
+        `/conversations/${selected.value.id}`,
+        { reservationId: booking.id },
+      ))
+    )
+      return;
+  } else {
+    selected.value.reservationId = booking.id;
+    selected.value.kind = "customer";
+    selected.value.context = `${booking.roomName} · 예약 연결`;
+    selected.value.room = booking.roomNumber;
+    selected.value.messages.push({
+      id: crypto.randomUUID(),
+      direction: "note",
+      text: `예약 ${booking.id}에 연결했습니다. 기존 문의 이력을 유지합니다.`,
+      at: new Date().toISOString(),
+    });
+  }
   tab.value = "customer";
   linking.value = false;
   notice.value = "기존 대화를 유지하고 고객 메시지로 연결했습니다.";
@@ -205,7 +265,7 @@ watch(
     if (item) {
       selectedId.value = item.id;
       tab.value = item.kind;
-      item.unread = false;
+      markRead(item);
       draft.value = "";
       composeMode.value = "out";
     }
@@ -223,6 +283,12 @@ watch([workspaceSlug, selectedPropertyId], () => {
 onBeforeUnmount(() => {
   bookingSequence += 1;
 });
+watch(creating, (open) => {
+  if (open) preview.prepareCreation();
+});
+watch([creating, linking], () => {
+  preview.error.value = "";
+});
 </script>
 
 <template>
@@ -237,7 +303,7 @@ onBeforeUnmount(() => {
       </div>
       <button
         class="ops-button primary"
-        :disabled="!isPreview"
+        :disabled="!preview.canCreate.value"
         @click="creating = true"
       >
         <Plus :size="16" />문의 등록
@@ -245,8 +311,10 @@ onBeforeUnmount(() => {
     </header>
     <OperationsPreviewNotice
       :is-preview="isPreview"
+      :error="preview.error.value"
+      :busy="preview.busy.value"
+      :can-create="preview.canCreate.value"
       :sample-loaded="data.sampleLoaded"
-      unavailable="메시지 수신 연결을 준비 중입니다. 연결 전에는 대화 조회와 발송을 사용할 수 없습니다."
       @sample="preview.loadSample"
     />
     <p v-if="notice" class="ops-notice" role="status">{{ notice }}</p>
@@ -293,8 +361,8 @@ onBeforeUnmount(() => {
               :aria-pressed="selectedId === item.id"
               @click="chooseConversation(item)"
             >
-              <span class="conversation-avatar">{{ item.initials }}</span
-              ><span class="conversation-copy"
+              <span class="conversation-avatar">{{ item.initials }}</span><span
+                class="conversation-copy"
                 ><span class="conversation-name"
                   ><strong>{{ item.name }}</strong
                   ><span
@@ -317,6 +385,13 @@ onBeforeUnmount(() => {
                     : "수신한 메시지와 등록한 문의가 여기에 표시됩니다."
                 }}
               </p>
+              <button
+                v-if="preview.canCreate.value"
+                class="ops-button"
+                @click="creating = true"
+              >
+                문의 등록
+              </button>
             </div>
           </div>
         </aside>
@@ -335,7 +410,8 @@ onBeforeUnmount(() => {
             </div>
             <button
               class="ops-button small"
-              @click="selected.needsReply = !selected.needsReply"
+              :disabled="preview.busy.value"
+              @click="toggleReply(selected)"
             >
               <Check :size="14" />{{
                 selected.needsReply ? "응답 완료 표시" : "답변 대기로 변경"
@@ -414,14 +490,14 @@ onBeforeUnmount(() => {
               maxlength="3000"
             />
             <div class="composer-footer">
-              <small>미리보기에서는 실제 메시지를 발송하지 않습니다.</small
+              <small>실제 메시지를 발송하지 않습니다.</small
               ><button
                 type="submit"
                 class="ops-button primary"
-                :disabled="!draft.trim()"
+                :disabled="!draft.trim() || preview.busy.value"
               >
                 <Send :size="14" />{{
-                  composeMode === "note" ? "메모 저장" : "답변 추가"
+                  composeMode === "note" ? "메모 저장" : "답변 기록"
                 }}
               </button>
             </div>
@@ -437,13 +513,18 @@ onBeforeUnmount(() => {
       </div>
     </section>
     <OperationsDialog
+      :busy="preview.busy.value"
+      :error="preview.error.value"
       :open="creating"
       title="문의 등록"
       @close="creating = false"
       ><form class="ops-form" @submit.prevent="createInquiry">
-        <p class="ops-help">
-          전화·방문으로 접수한 예약 전 문의를 미리보기에 기록합니다.
-        </p>
+        <OperationBranch
+          v-if="!isPreview"
+          v-model="preview.branchId.value"
+          :branches="preview.branches.value"
+        />
+        <p class="ops-help">전화·방문으로 접수한 예약 전 문의를 기록합니다.</p>
         <label
           >문의 고객<input
             v-model="newInquiry.name"
@@ -472,6 +553,8 @@ onBeforeUnmount(() => {
       </form></OperationsDialog
     >
     <OperationsDialog
+      :busy="preview.busy.value"
+      :error="preview.error.value"
       :open="linking"
       title="기존 예약에 문의 연결"
       @close="linking = false"

@@ -658,3 +658,14 @@ class ExceptionTask(Base, TimestampMixin):
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     resolved_by: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), index=True)
     resolution_note: Mapped[str | None] = mapped_column(Text)
+
+
+class OperationRecord(Base, TimestampMixin):
+    __tablename__ = "operation_record"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    building_id: Mapped[str] = mapped_column(ForeignKey("building.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    __mapper_args__ = {"version_id_col": version}

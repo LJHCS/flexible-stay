@@ -66,6 +66,9 @@ export default defineNuxtPlugin((nuxtApp) => {
     return memberships.length === 0 && organizationId ? organizationId : null;
   };
 
+  const apiOperator = dataMode === "api"
+    ? new ApiOperatorAdapter(apiBaseUrl, organizationId, authTokenProvider, resolveOrganizationId)
+    : null;
   return {
     provide: {
       consumerAdapter:
@@ -76,15 +79,8 @@ export default defineNuxtPlugin((nuxtApp) => {
         dataMode === "api"
           ? new ApiConsumerAccountAdapter(apiBaseUrl, authTokenProvider)
           : mockConsumerAccountAdapter,
-      operatorAdapter:
-        dataMode === "api"
-          ? new ApiOperatorAdapter(
-              apiBaseUrl,
-              organizationId,
-              authTokenProvider,
-              resolveOrganizationId,
-            )
-          : mockOperatorAdapter,
+      operatorAdapter: apiOperator ?? mockOperatorAdapter,
+      operationsApi: apiOperator,
       dashboardAdapter:
         dataMode === "api"
           ? new ApiDashboardAdapter(

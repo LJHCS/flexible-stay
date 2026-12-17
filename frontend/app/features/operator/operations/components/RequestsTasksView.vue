@@ -20,6 +20,7 @@ import {
   workStatusLabels,
 } from "../types";
 import type { OperationTask, TaskOrigin, WorkStatus } from "../types";
+import OperationBranch from "./OperationBranch.vue";
 import OperationsDialog from "./OperationsDialog.vue";
 import OperationsPreviewNotice from "./OperationsPreviewNotice.vue";
 
@@ -86,21 +87,19 @@ const exceptionLabels: Record<string, string> = {
 };
 const rows = computed<WorkRow[]>(() =>
   [
-    ...(isPreview
-      ? data.value.tasks.filter(preview.matchesScope).map((task) => ({
-          id: task.id,
-          title: task.title,
-          description: task.description,
-          origin: task.origin,
-          category: task.category,
-          location: `${task.buildingName}${task.room ? ` · ${task.room}` : ""}`,
-          assignee: task.assignee,
-          dueDate: task.dueDate,
-          urgent: task.priority === "urgent",
-          status: task.status,
-          task,
-        }))
-      : []),
+    ...data.value.tasks.filter(preview.matchesScope).map((task) => ({
+      id: task.id,
+      title: task.title,
+      description: task.description,
+      origin: task.origin,
+      category: task.category,
+      location: `${task.buildingName}${task.room ? ` · ${task.room}` : ""}`,
+      assignee: task.assignee,
+      dueDate: task.dueDate,
+      urgent: task.priority === "urgent",
+      status: task.status,
+      task,
+    })),
     ...exceptions.value
       .filter(
         (task) =>
@@ -213,26 +212,29 @@ function openCreation() {
   formError.value = "";
   creating.value = true;
 }
-function createTask() {
-  if (!isPreview) return;
+async function createTask() {
+  if (!preview.canCreate.value) return;
   if (!createForm.title.trim()) {
     formError.value = "작업 제목을 입력해 주세요.";
     return;
   }
-  const task = preview.createTask({
+  const branch = preview.creationScope();
+  if (!branch) return;
+  const task = await preview.createTask({
     ...createForm,
-    ...preview.scope(),
+    ...branch,
     title: createForm.title.trim(),
     assignee: createForm.assignee.trim(),
     status: "open",
   });
+  if (!task) return;
   creating.value = false;
   origin.value = "all";
   status.value = "active";
   assignment.value = "all";
   categoryFilter.value = "all";
   search.value = "";
-  notice.value = "작업을 미리보기에 등록했습니다.";
+  notice.value = "작업을 등록했습니다.";
   const row = rows.value.find((candidate) => candidate.id === task.id);
   if (row) openTask(row);
 }
@@ -250,7 +252,7 @@ async function saveTask() {
   saving.value = true;
   const slug = workspaceSlug.value;
   try {
-    if (row.task && isPreview) {
+    if (row.task) {
       const changes: string[] = [];
       if (row.task.assignee !== editAssignee.value.trim())
         changes.push(
@@ -260,14 +262,25 @@ async function saveTask() {
         changes.push(
           `상태: ${workStatusLabels[row.task.status]} → ${workStatusLabels[editStatus.value]}`,
         );
-      row.task.assignee = editAssignee.value.trim();
-      row.task.status = editStatus.value;
       const text = [...changes, note.value.trim()].filter(Boolean).join("\n");
-      if (text)
-        row.task.notes.push({
-          text: `${identity.user.value?.name ?? "운영자"} · ${text}`,
-          at: new Date().toISOString(),
-        });
+      const entry = text
+        ? `${identity.user.value?.name ?? "운영자"} · ${text}`
+        : undefined;
+      const patch = {
+        assignee: editAssignee.value.trim(),
+        status: editStatus.value,
+      };
+      if (isPreview) {
+        Object.assign(row.task, patch);
+        if (entry)
+          row.task.notes.push({ text: entry, at: new Date().toISOString() });
+      } else if (
+        !(await preview.update(row.task, `/tasks/${row.id}`, {
+          ...patch,
+          note: entry,
+        }))
+      )
+        return;
     } else if (row.exception && $exceptionAdapter) {
       await $exceptionAdapter.resolve(slug, row.id, note.value.trim());
       if (slug !== workspaceSlug.value) return;
@@ -276,7 +289,7 @@ async function saveTask() {
     selectedId.value = null;
     notice.value = row.exception
       ? "확인 기록을 저장했습니다. 예약 승인·수납·현장 작업은 해당 업무에서 처리해 주세요."
-      : "작업 변경사항을 미리보기에 반영했습니다.";
+      : "작업 변경사항을 반영했습니다.";
   } catch (error) {
     formError.value =
       error instanceof Error
@@ -328,6 +341,12 @@ onMounted(() => void loadQueue(true));
 onBeforeUnmount(() => {
   requestSequence += 1;
 });
+watch(creating, (open) => {
+  if (open) preview.prepareCreation();
+});
+watch([creating, selectedId], () => {
+  preview.error.value = "";
+});
 </script>
 
 <template>
@@ -345,7 +364,7 @@ onBeforeUnmount(() => {
           <RefreshCw :size="15" />새로고침</button
         ><button
           class="ops-button primary"
-          :disabled="!isPreview"
+          :disabled="!preview.canCreate.value"
           @click="openCreation"
         >
           <Plus :size="16" />작업 등록
@@ -354,6 +373,9 @@ onBeforeUnmount(() => {
     </header>
     <OperationsPreviewNotice
       :is-preview="isPreview"
+      :error="preview.error.value"
+      :busy="preview.busy.value"
+      :can-create="preview.canCreate.value"
       :sample-loaded="data.sampleLoaded"
       @sample="preview.loadSample"
     />
@@ -466,7 +488,13 @@ onBeforeUnmount(() => {
             ? "조건에 맞는 작업이 없습니다."
             : "등록된 요청·작업이 없습니다."
         }}</strong>
-        <p>새 요청을 등록하거나 검색·상태 조건을 바꿔 확인하세요.</p>
+        <button
+          v-if="preview.canCreate.value"
+          class="ops-button primary"
+          @click="openCreation"
+        >
+          작업 등록
+        </button>
         <button
           class="ops-button"
           @click="
@@ -481,7 +509,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <div v-else class="ops-table-scroll">
-        <table class="ops-table">
+        <table class="ops-table ops-responsive">
           <thead>
             <tr>
               <th>요청·작업</th>
@@ -494,31 +522,30 @@ onBeforeUnmount(() => {
           </thead>
           <tbody>
             <tr v-for="row in filtered" :key="row.id">
-              <td>
+              <td data-col="작업">
                 <button class="ops-row-link" @click="openTask(row)">
+                  <span v-if="row.urgent" class="ops-badge red">긴급</span>
                   {{ row.title }}</button
                 ><small>{{ row.location }}</small>
               </td>
-              <td>
+              <td data-col="유형">
                 <span class="ops-badge" :class="{ red: row.urgent }">{{
                   row.category
-                }}</span
-                ><small>{{ taskOriginLabels[row.origin] }}</small>
+                }}</span><small>{{ taskOriginLabels[row.origin] }}</small>
               </td>
-              <td>
+              <td data-col="담당자">
                 {{
                   row.assignee === null
                     ? "담당 정보 없음"
                     : row.assignee || "미배정"
                 }}
               </td>
-              <td>
+              <td data-col="처리 기한">
                 <span :class="{ 'overdue-text': overdue(row) }">{{
                   row.dueDate || "기한 없음"
-                }}</span
-                ><small v-if="overdue(row)">기한 초과</small>
+                }}</span><small v-if="overdue(row)">기한 초과</small>
               </td>
-              <td>
+              <td data-col="상태">
                 <span
                   class="ops-badge"
                   :class="{
@@ -528,7 +555,7 @@ onBeforeUnmount(() => {
                   >{{ workStatusLabels[row.status] }}</span
                 >
               </td>
-              <td>
+              <td data-col="상세">
                 <button
                   class="ops-button small"
                   :aria-label="`${row.title} 상세 보기`"
@@ -548,14 +575,18 @@ onBeforeUnmount(() => {
     </section>
 
     <OperationsDialog
+      :busy="preview.busy.value"
+      :error="preview.error.value"
       :open="creating"
       title="작업 등록"
       @close="creating = false"
     >
       <form class="ops-form" @submit.prevent="createTask">
-        <p class="ops-help">
-          {{ preview.scope().buildingName }}의 작업을 미리보기에 등록합니다.
-        </p>
+        <OperationBranch
+          v-if="!isPreview"
+          v-model="preview.branchId.value"
+          :branches="preview.branches.value"
+        />
         <label
           >작업 제목<input
             v-model="createForm.title"
@@ -630,9 +661,10 @@ onBeforeUnmount(() => {
       </form>
     </OperationsDialog>
     <OperationsDialog
+      :busy="saving || preview.busy.value"
+      :error="preview.error.value"
       :open="Boolean(selected)"
       :title="selected?.title ?? '작업 상세'"
-      :busy="saving"
       @close="selectedId = null"
     >
       <form v-if="selected" class="ops-form" @submit.prevent="saveTask">

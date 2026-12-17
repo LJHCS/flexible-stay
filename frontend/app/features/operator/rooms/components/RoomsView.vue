@@ -10,6 +10,7 @@ import {
   SlidersHorizontal,
   X,
 } from "@lucide/vue";
+import OperationsDialog from "../../operations/components/OperationsDialog.vue";
 import { useOperatorWorkspaceRoute } from "../../composables/useOperatorWorkspaceRoute";
 import { operatorRoutes } from "~/routes/operator-routes";
 import {
@@ -153,6 +154,21 @@ const queryState = reactive<RoomOperationsQueryState>(
 const activeView = toRef(queryState, "view");
 const selectedDate = toRef(queryState, "date");
 const selectedBuildingId = toRef(queryState, "buildingId");
+const { properties, selectedPropertyId } = useOperatorPropertyScope();
+const branches = computed(() => properties.value.filter(p => p.id !== "all"));
+const pickingBranch = ref(false);
+function registerRoom(id: string) {
+  pickingBranch.value = false;
+  return router.push({ path: operatorRoutes.building(workspaceSlug.value, id), query: { create_room: "1" } });
+}
+function startRegistration() {
+  const id = selectedBuildingId.value || selectedPropertyId.value;
+  const branch = branches.value.find(p => p.id === id);
+  if (branch) return registerRoom(branch.id);
+  if (branches.value.length === 1) return registerRoom(branches.value[0]!.id);
+  if (!branches.value.length) return router.push(operatorRoutes.buildingNew(workspaceSlug.value));
+  pickingBranch.value = true;
+}
 const selectedFloor = toRef(queryState, "floor");
 const selectedRoomTypeId = toRef(queryState, "roomTypeId");
 const selectedStatuses = toRef(queryState, "statuses");
@@ -560,6 +576,9 @@ async function closeDateAgenda() {
           </button>
         </div>
 
+        <button class="register-room" @click="startRegistration">
+          <DoorOpen :size="16" aria-hidden="true"/> 객실 등록
+        </button>
         <NuxtLink
           :to="operatorRoutes.reservationNew(workspaceSlug)"
           class="primary-action"
@@ -569,6 +588,14 @@ async function closeDateAgenda() {
         </NuxtLink>
       </div>
     </header>
+
+    <OperationsDialog :open="pickingBranch" title="객실을 등록할 지점 선택" @close="pickingBranch = false">
+      <div class="branch-picker">
+        <button v-for="branch in branches" :key="branch.id" class="register-room" @click="registerRoom(branch.id)">
+          {{ branch.name }} · {{ branch.description }}
+        </button>
+      </div>
+    </OperationsDialog>
 
     <section class="operations-section" aria-labelledby="operations-title">
       <header class="operations-header">
@@ -779,8 +806,8 @@ async function closeDateAgenda() {
       <section v-else-if="datedRooms.length === 0" class="data-state">
         <DoorOpen :size="24" aria-hidden="true" />
         <strong>등록된 객실이 없습니다.</strong>
-        <p>숙소 설정에서 객실 타입과 실제 객실 재고를 먼저 등록해 주세요.</p>
-        <NuxtLink :to="operatorRoutes.buildingNew(workspaceSlug)">숙소·객실 등록</NuxtLink>
+        <p>지점에 판매 상품을 만들고 객실 번호를 등록해 주세요.</p>
+        <button class="register-room" @click="startRegistration">{{ branches.length ? "객실 등록" : "지점 등록" }}</button>
       </section>
 
       <div
@@ -856,6 +883,10 @@ async function closeDateAgenda() {
 </template>
 
 <style scoped>
+.branch-picker {display:grid;gap:10px}
+.register-room {display:inline-flex; align-items:center; justify-content:center;gap:6px;min-height:44px;border:1px solid var(--admin-primary);background:var(--admin-canvas);color:var(--admin-primary);border-radius:var(--admin-radius-control);padding:0 14px;font:inherit;font-size:13px;font-weight:650;cursor:pointer}
+.page-actions {flex-wrap:wrap}
+@media(max-width:760px){.register-room{width:100%}}
 .room-operations-page {
   display: grid;
   min-width: 0;

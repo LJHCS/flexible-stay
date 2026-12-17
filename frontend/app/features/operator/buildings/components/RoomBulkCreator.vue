@@ -16,6 +16,8 @@ import type {
 } from "~/adapters/operator/property-adapter";
 import { useOperatorWorkspaceRoute } from "~/features/operator/composables/useOperatorWorkspaceRoute";
 
+import { normalizeRoomNumber, parseRoomNumbers } from "../room-numbers";
+
 const props = defineProps<{
   buildingId: string;
   roomTypes: OperatorRoomType[];
@@ -150,9 +152,29 @@ function splitRoomNumbers(value: string) {
     .filter(Boolean);
 }
 
-function normalizeRoomNumber(value: string) {
-  return value.trim().toLocaleUpperCase("ko-KR");
+const quick = ref(true);
+const quickFloor = ref("");
+const quickNumbers = ref("");
+function quickPreview() {
+  formError.value = "";
+  try {
+    const numbers = parseRoomNumbers(quickNumbers.value);
+    if (!numbers.length || !quickFloor.value.trim() || !applyRoomTypeId.value)
+      throw new Error("층과 객실 번호, 판매 상품을 모두 입력해 주세요.");
+    previewRooms.value = numbers.map(roomNumber => ({
+      key: nextPreviewKey++, roomNumber, floor: quickFloor.value.trim(),
+      roomTypeId: applyRoomTypeId.value, status: "AVAILABLE",
+      isPublished: hasActiveRatePlan(applyRoomTypeId.value),
+    }));
+    step.value = "preview";
+  } catch (error) {
+    formError.value = toErrorMessage(error);
+  }
 }
+function skipExisting() {
+  previewRooms.value = previewRooms.value.filter(room => !existingRoomNumbers.value.has(normalizeRoomNumber(room.roomNumber)));
+}
+const existingCount = computed(() => previewRooms.value.filter(room => existingRoomNumbers.value.has(normalizeRoomNumber(room.roomNumber))).length);
 
 function floorRoomNumbers(floor: FloorDraft) {
   if (!floor.enabled) return [];
@@ -343,7 +365,7 @@ rebuildFloors();
       <div>
         <p class="eyebrow">Bulk room creation</p>
         <h3 id="bulk-room-title">객실 일괄 생성</h3>
-        <span>층별 객실 수를 입력하고 실제 생성 목록을 확인한 뒤 등록합니다.</span>
+        <span>한 층의 호수를 붙여넣거나 여러 층의 번호를 자동으로 만들 수 있습니다.</span>
       </div>
       <button type="button" class="icon-button" aria-label="일괄 생성 닫기" :disabled="isSubmitting" @click="emit('close')">
         <X :size="17" aria-hidden="true" />
@@ -351,12 +373,25 @@ rebuildFloors();
     </header>
 
     <ol class="steps" aria-label="객실 일괄 생성 단계">
-      <li :class="{ active: step === 'floors', complete: step !== 'floors' }"><span>1</span>층별 입력</li>
+      <li :class="{ active: step === 'floors', complete: step !== 'floors' }"><span>1</span>{{ quick ? "호수 입력" : "층별 입력" }}</li>
       <li :class="{ active: step === 'preview', complete: step === 'complete' }"><span>2</span>객실 확인</li>
       <li :class="{ active: step === 'complete' }"><span>3</span>등록 완료</li>
     </ol>
 
     <template v-if="step === 'floors'">
+      <div class="mode-choice">
+        <button type="button" :aria-pressed="quick" @click="quick=true; formError=''">호수 붙여넣기</button>
+        <button type="button" :aria-pressed="!quick" @click="quick=false; formError=''">여러 층 자동 생성</button>
+      </div>
+      <form v-if="quick" class="quick-input" @submit.prevent="quickPreview">
+        <label>층<input v-model="quickFloor" maxlength="20" placeholder="예: 3, B1" required /></label>
+        <label>판매 상품<select v-model="applyRoomTypeId" required><option v-for="roomType in roomTypes" :key="roomType.id" :value="roomType.id">{{roomType.name}}</option></select></label>
+        <label>객실 번호<textarea v-model="quickNumbers" rows="3" placeholder="301~305, 307, 309" required /></label>
+        <span>같은 층의 호수를 쉼표, 공백, 줄바꿈으로 구분하세요. 301~305는 5개 객실로 펼쳐집니다.</span>
+        <p v-if="formError" class="bulk-error" role="alert">{{formError}}</p>
+        <button class="primary" type="submit">객실 미리보기</button>
+      </form>
+      <template v-else>
       <div class="floor-builder">
         <label><span>지상층 수</span><input v-model.number="floorCount" type="number" min="1" max="100" /></label>
         <button type="button" @click="rebuildFloors"><Layers3 :size="15" aria-hidden="true" />층 목록 만들기</button>
@@ -401,12 +436,13 @@ rebuildFloors();
         <span>{{ enabledFloorCount }}개 층을 설정했습니다.</span>
         <div><button type="button" @click="emit('close')">취소</button><button type="button" class="primary" @click="createPreview">객실 미리보기</button></div>
       </footer>
+      </template>
     </template>
 
     <template v-else-if="step === 'preview'">
       <div class="api-notice">
         <AlertCircle :size="17" aria-hidden="true" />
-        <span>현재 백엔드는 단건 생성 API만 제공하므로 객실을 순서대로 등록합니다. 일부 실패 시 성공한 객실은 유지되고 실패 객실만 다시 표시됩니다.</span>
+        <span>호수와 판매 노출 여부를 확인하세요. 등록 중 오류가 발생하면 실패한 객실만 다시 시도할 수 있습니다.</span>
       </div>
 
       <div class="preview-summary">
@@ -420,22 +456,23 @@ rebuildFloors();
         <span v-for="failed in failedRooms.slice(0, 5)" :key="failed.room.key">{{ failed.room.roomNumber }}: {{ failed.message }}</span>
       </div>
 
-      <div class="preview-table-wrap">
+      <button v-if="existingCount" type="button" :disabled="isSubmitting" @click="skipExisting">이미 등록된 객실 {{ existingCount }}개 제외</button>
+      <fieldset :disabled="isSubmitting" class="preview-table-wrap">
         <table class="preview-table">
           <thead><tr><th>층</th><th>객실 번호</th><th>판매 상품</th><th>상태</th><th>판매 노출</th><th>확인</th><th><span class="sr-only">삭제</span></th></tr></thead>
           <tbody>
             <tr v-for="room in previewRooms" :key="room.key" :class="{ invalid: previewIssue(room) }">
-              <td><input v-model="room.floor" maxlength="20" aria-label="층" /></td>
-              <td><input v-model="room.roomNumber" maxlength="80" aria-label="객실 번호" /></td>
-              <td><select v-model="room.roomTypeId" @change="handleRoomTypeChange(room)"><option v-for="roomType in roomTypes" :key="roomType.id" :value="roomType.id">{{ roomType.name }}</option></select></td>
-              <td><select v-model="room.status" @change="handleRoomStatusChange(room)"><option value="AVAILABLE">운영 가능</option><option value="OUT_OF_SERVICE">운영 제외</option><option value="RETIRED">사용 종료</option></select></td>
-              <td><label class="publish-check"><input v-model="room.isPublished" type="checkbox" :disabled="room.status !== 'AVAILABLE' || !hasActiveRatePlan(room.roomTypeId)" /><span>{{ room.isPublished ? "노출" : "중지" }}</span></label></td>
-              <td><span v-if="previewIssue(room)" class="row-error">{{ previewIssue(room) }}</span><span v-else class="row-valid"><CheckCircle2 :size="14" aria-hidden="true" />정상</span></td>
-              <td><button type="button" class="remove-button" :aria-label="`${room.roomNumber} 객실 제외`" @click="removePreviewRoom(room.key)"><Trash2 :size="14" aria-hidden="true" /></button></td>
+              <td data-field="층"><input v-model="room.floor" maxlength="20" aria-label="층" /></td>
+              <td data-field="객실 번호"><input v-model="room.roomNumber" maxlength="80" aria-label="객실 번호" /></td>
+              <td data-field="판매 상품"><select v-model="room.roomTypeId" aria-label="판매 상품" @change="handleRoomTypeChange(room)"><option v-for="roomType in roomTypes" :key="roomType.id" :value="roomType.id">{{ roomType.name }}</option></select></td>
+              <td data-field="상태"><select v-model="room.status" aria-label="상태" @change="handleRoomStatusChange(room)"><option value="AVAILABLE">운영 가능</option><option value="OUT_OF_SERVICE">운영 제외</option><option value="RETIRED">사용 종료</option></select></td>
+              <td data-field="판매 노출"><label class="publish-check"><input v-model="room.isPublished" type="checkbox" :disabled="room.status !== 'AVAILABLE' || !hasActiveRatePlan(room.roomTypeId)" /><span>{{ room.isPublished ? "노출" : "중지" }}</span></label></td>
+              <td data-field="확인"><span v-if="previewIssue(room)" class="row-error">{{ previewIssue(room) }}</span><span v-else class="row-valid"><CheckCircle2 :size="14" aria-hidden="true" />정상</span></td>
+              <td data-field="제외"><button type="button" class="remove-button" :aria-label="`${room.roomNumber} 객실 제외`" @click="removePreviewRoom(room.key)"><Trash2 :size="14" aria-hidden="true" /></button></td>
             </tr>
           </tbody>
         </table>
-      </div>
+      </fieldset>
 
       <p v-if="formError" class="bulk-error" role="alert"><AlertCircle :size="15" aria-hidden="true" />{{ formError }}</p>
       <div v-if="isSubmitting" class="submit-progress" role="status"><LoaderCircle class="spin" :size="17" aria-hidden="true" /><span>{{ submitProgress }}/{{ submitTotal }} 객실을 처리하고 있습니다.</span></div>
@@ -539,5 +576,29 @@ tr.disabled { opacity: .52; }
   .bulk-apply strong { margin-right: 0; }
   .bulk-actions > div { display: grid; grid-template-columns: 1fr 1fr; }
   .preview-summary { display: grid; grid-template-columns: repeat(2, 1fr); }
+}
+.mode-choice {display:flex;gap:8px;flex-wrap:wrap}
+.mode-choice [aria-pressed=true] {background:var(--admin-primary);color:white}
+.quick-input {display:grid; gap:14px; grid-template-columns:1fr 2fr}
+.quick-input > :nth-child(n+3) {grid-column:1/-1}
+.quick-input label {display:grid;gap:6px;min-width:0;font-size:14px}
+.quick-input textarea {font:inherit;padding:10px;border:1px solid var(--admin-border);border-radius:8px;resize:vertical;min-width:0}
+.quick-input span {font-size:13px;color:var(--admin-muted)}
+fieldset.preview-table-wrap {margin:0;padding:0;min-width:0}
+
+.quick-input input, .quick-input select, .quick-input textarea {width:100%; min-width:0; box-sizing:border-box; font-size:14px;}
+.bulk-creator {min-width:0}
+.bulk-creator button {font-size:12px;min-height:40px}
+@media(max-width:760px) {
+  .bulk-creator {padding:12px}
+  .preview-table, .preview-table tbody {display:block}
+  .preview-table thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .preview-table tr {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:12px;gap:10px;border-bottom:1px solid var(--admin-border)}
+  .preview-table td {padding:0;white-space:normal;border:0;overflow-wrap:anywhere}
+  .preview-table td:not(:last-child)::before {content:attr(data-field);display:block;font-size:12px;margin-bottom:4px;color:var(--admin-muted)}
+  .preview-table td:nth-child(3) {grid-column:1/-1}
+  .preview-table td:last-child {grid-column:2;display:flex;justify-content:flex-end;align-items:center}
+  .preview-table td input:not([type=checkbox]), .preview-table td select {min-width:0;width:100%;box-sizing:border-box;font-size:13px}
+  .preview-table td input[type=checkbox] {min-width:16px}
 }
 </style>

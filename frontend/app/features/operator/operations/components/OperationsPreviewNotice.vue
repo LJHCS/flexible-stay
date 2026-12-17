@@ -2,20 +2,21 @@
 defineProps<{
   isPreview: boolean;
   sampleLoaded: boolean;
-  unavailable?: string;
+  error: string;
+  busy: boolean;
+  canCreate: boolean;
 }>();
 defineEmits<{ sample: [] }>();
 </script>
 <template>
-  <aside class="ops-preview">
+  <aside v-if="isPreview || error || busy || !canCreate" class="ops-preview">
     <span v-if="isPreview"
       ><strong>화면 미리보기</strong> · 등록과 변경은 현재 브라우저 세션에만
       반영됩니다.</span
     >
-    <span v-else>{{
-      unavailable ??
-      "현재 자동 감지된 업무를 확인할 수 있습니다. 일반 작업 등록과 배정 기능은 준비 중입니다."
-    }}</span>
+    <span v-else-if="busy" role="status">처리 중…</span>
+    <span v-else-if="error" role="alert">{{ error }}</span>
+    <span v-else>지점을 먼저 등록해 주세요.</span>
     <button
       v-if="isPreview && !sampleLoaded"
       type="button"

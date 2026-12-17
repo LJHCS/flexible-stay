@@ -191,6 +191,11 @@ export class ApiOperatorAdapter
     return encodeURIComponent(organizationId);
   }
 
+  operations<T>(slug: string, path: string, options: OperatorApiRequestOptions) {
+    const org = this.resolveOrganizationId(slug);
+    return this.request<T>(`/admin/organizations/${org}/operations${path}`, options);
+  }
+
   private async request<T>(
     path: string,
     options: OperatorApiRequestOptions = {},

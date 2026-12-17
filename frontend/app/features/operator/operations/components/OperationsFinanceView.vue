@@ -10,6 +10,7 @@ import {
   won,
 } from "../types";
 import type { OperationCharge, OperationSettlement } from "../types";
+import OperationBranch from "./OperationBranch.vue";
 import OperationsDialog from "./OperationsDialog.vue";
 import OperationsPreviewNotice from "./OperationsPreviewNotice.vue";
 
@@ -28,6 +29,7 @@ const selectedChargeId = ref<string | null>(null);
 const selectedSettlementId = ref<string | null>(null);
 const paymentAmount = ref<number | string>(0);
 const memo = ref("");
+const paymentVerified = ref(false);
 const formError = ref("");
 const notice = ref("");
 const createForm = reactive({
@@ -68,18 +70,14 @@ const tabs = computed(() =>
 const inPeriod = (item: { dueDate: string }) =>
   !month.value || item.dueDate.startsWith(month.value);
 const charges = computed(() =>
-  isPreview
-    ? data.value.charges.filter(
-        (item) => preview.matchesScope(item) && inPeriod(item),
-      )
-    : [],
+  data.value.charges.filter(
+    (item) => preview.matchesScope(item) && inPeriod(item),
+  ),
 );
 const settlements = computed(() =>
-  isPreview
-    ? data.value.settlements.filter(
-        (item) => preview.matchesScope(item) && inPeriod(item),
-      )
-    : [],
+  data.value.settlements.filter(
+    (item) => preview.matchesScope(item) && inPeriod(item),
+  ),
 );
 const filteredCharges = computed(() =>
   charges.value.filter((item) => {
@@ -192,8 +190,8 @@ function openCreate() {
   formError.value = "";
   creating.value = true;
 }
-function createRecord() {
-  if (!isPreview) return;
+async function createRecord() {
+  if (!preview.canCreate.value) return;
   if (!createForm.title.trim() || !createForm.customer.trim()) {
     formError.value = "제목과 대상을 입력해 주세요.";
     return;
@@ -205,15 +203,43 @@ function createRecord() {
     formError.value = "금액은 1원 이상의 정수로 입력해 주세요.";
     return;
   }
+  const branch = preview.creationScope();
+  if (!branch) return;
   const base = {
-    ...preview.scope(),
-    id: crypto.randomUUID(),
+    ...branch,
+
     title: createForm.title.trim(),
     amount: Number(createForm.amount),
     dueDate: createForm.dueDate,
   };
-  if (isCharges.value)
+  if (!isPreview) {
+    if (isCharges.value) {
+      const saved = await preview.request<OperationCharge>("/charges", "POST", {
+        ...base,
+        customer: createForm.customer.trim(),
+        room: createForm.room,
+        kind: createForm.kind,
+      });
+      if (!saved) return;
+      data.value.charges.unshift(saved);
+    } else {
+      const saved = await preview.request<OperationSettlement>(
+        "/settlements",
+        "POST",
+        {
+          ...base,
+          counterparty: createForm.customer.trim(),
+          category: createForm.category,
+          kind: createForm.kind,
+          note: createForm.note,
+        },
+      );
+      if (!saved) return;
+      data.value.settlements.unshift(saved);
+    }
+  } else if (isCharges.value)
     data.value.charges.unshift({
+      id: crypto.randomUUID(),
       ...base,
       customer: createForm.customer.trim(),
       room: createForm.room,
@@ -222,6 +248,7 @@ function createRecord() {
     });
   else
     data.value.settlements.unshift({
+      id: crypto.randomUUID(),
       ...base,
       counterparty: createForm.customer.trim(),
       kind: createForm.kind === "expense" ? "expense" : "settlement",
@@ -234,7 +261,7 @@ function createRecord() {
   statusFilter.value = "all";
   if (isCharges.value) tab.value = "all";
   creating.value = false;
-  notice.value = "새 내역을 미리보기에 등록했습니다.";
+  notice.value = "새 내역을 등록했습니다.";
 }
 function openCharge(item: OperationCharge) {
   selectedChargeId.value = item.id;
@@ -242,17 +269,27 @@ function openCharge(item: OperationCharge) {
   memo.value = "";
   formError.value = "";
 }
-function recordPayment() {
-  if (!isPreview || !selectedCharge.value) return;
+async function recordPayment() {
+  if (!selectedCharge.value) return;
   try {
-    recordPreviewPayment(
-      selectedCharge.value,
-      Number(paymentAmount.value),
-      memo.value,
-      new Date().toISOString(),
-    );
-    notice.value =
-      "수납 기록을 미리보기에 반영했습니다. 실제 결제는 진행되지 않습니다.";
+    if (!isPreview) {
+      if (
+        !(await preview.update(
+          selectedCharge.value,
+          `/charges/${selectedCharge.value.id}/payments`,
+          { amount: Number(paymentAmount.value), note: memo.value },
+          "POST",
+        ))
+      )
+        return;
+    } else
+      recordPreviewPayment(
+        selectedCharge.value,
+        Number(paymentAmount.value),
+        memo.value,
+        new Date().toISOString(),
+      );
+    notice.value = "수납 기록을 반영했습니다. 실제 결제는 진행되지 않습니다.";
     selectedChargeId.value = null;
   } catch (cause) {
     formError.value =
@@ -260,19 +297,26 @@ function recordPayment() {
   }
 }
 function openSettlement(item: OperationSettlement) {
+  paymentVerified.value = false;
   selectedSettlementId.value = item.id;
   memo.value = item.note;
   formError.value = "";
 }
-function advanceSettlement() {
-  if (!isPreview || !selectedSettlement.value) return;
+async function advanceSettlement() {
+  if (!selectedSettlement.value) return;
   const item = selectedSettlement.value;
-  if (item.status === "paid") return;
-  item.status = item.status === "review" ? "approved" : "paid";
-  item.note = memo.value.trim();
+  if (
+    item.status === "paid" ||
+    (item.status === "approved" && !paymentVerified.value)
+  )
+    return;
+  const status = item.status === "review" ? "approved" : "paid";
+  const patch = { status, note: memo.value.trim() };
+  if (isPreview) Object.assign(item, patch);
+  else if (!(await preview.update(item, `/settlements/${item.id}`, patch)))
+    return;
   selectedSettlementId.value = null;
-  notice.value =
-    "처리 결과를 미리보기에 반영했습니다. 실제 송금은 진행되지 않습니다.";
+  notice.value = "처리 결과를 반영했습니다. 실제 송금은 진행되지 않습니다.";
 }
 function downloadCsv() {
   const rows = isCharges.value
@@ -325,7 +369,7 @@ function downloadCsv() {
   );
   const link = document.createElement("a");
   link.href = url;
-  link.download = `${title.value}-${month.value || "전체"}-미리보기.csv`;
+  link.download = `${title.value}-${month.value || "전체"}${isPreview ? "-미리보기" : ""}.csv`;
   link.click();
   URL.revokeObjectURL(url);
 }
@@ -337,6 +381,12 @@ watch([workspaceSlug, selectedPropertyId], () => {
   selectedSettlementId.value = null;
   creating.value = false;
   notice.value = "";
+});
+watch(creating, (open) => {
+  if (open) preview.prepareCreation();
+});
+watch([creating, selectedChargeId, selectedSettlementId], () => {
+  preview.error.value = "";
 });
 </script>
 
@@ -365,7 +415,7 @@ watch([workspaceSlug, selectedPropertyId], () => {
           <Download :size="15" />내역 내려받기</button
         ><button
           class="ops-button primary"
-          :disabled="!isPreview"
+          :disabled="!preview.canCreate.value"
           @click="openCreate"
         >
           <Plus :size="16" />{{ registrationLabel }}
@@ -374,8 +424,10 @@ watch([workspaceSlug, selectedPropertyId], () => {
     </header>
     <OperationsPreviewNotice
       :is-preview="isPreview"
+      :error="preview.error.value"
+      :busy="preview.busy.value"
+      :can-create="preview.canCreate.value"
       :sample-loaded="data.sampleLoaded"
-      :unavailable="`${title} 연결을 준비 중입니다. 연결 전에는 실제 거래 조회와 처리를 사용할 수 없습니다.`"
       @sample="preview.loadSample"
     />
     <p v-if="notice" class="ops-notice" role="status">{{ notice }}</p>
@@ -383,7 +435,7 @@ watch([workspaceSlug, selectedPropertyId], () => {
       <div v-for="item in summary" :key="item.label">
         <dt>{{ item.label }}</dt>
         <dd :class="{ danger: item.danger }">
-          {{ isPreview ? won(item.amount) : "—" }}<small>원</small>
+          {{ preview.ready.value ? won(item.amount) : "—" }}<small>원</small>
         </dd>
       </div>
     </dl>
@@ -450,12 +502,19 @@ watch([workspaceSlug, selectedPropertyId], () => {
           {{
             isPreview
               ? "새 내역을 등록하거나 샘플 데이터로 화면을 둘러보세요."
-              : "거래 정보가 연결되면 이곳에서 확인할 수 있습니다."
+              : "조회 기간과 지점을 확인해 주세요."
           }}
         </p>
+        <button
+          v-if="preview.canCreate.value"
+          class="ops-button"
+          @click="openCreate"
+        >
+          {{ registrationLabel }}
+        </button>
       </div>
       <div v-else-if="isCharges" class="ops-table-scroll">
-        <table class="ops-table">
+        <table class="ops-table ops-responsive">
           <thead>
             <tr>
               <th>고객·객실</th>
@@ -465,35 +524,37 @@ watch([workspaceSlug, selectedPropertyId], () => {
               <th class="amount">미수금</th>
               <th>납부 기한</th>
               <th>상태</th>
+              <th>처리</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="item in filteredCharges" :key="item.id">
-              <td>
+              <td data-col="고객·객실">
                 <button class="ops-row-link" @click="openCharge(item)">
-                  {{ item.customer }}</button
-                ><small
+                  {{ item.customer }}</button><small
                   >{{ item.buildingName }} ·
                   {{ item.room || "객실 미지정" }}</small
                 >
               </td>
-              <td>
+              <td data-col="청구 항목">
                 <button class="ops-row-link" @click="openCharge(item)">
-                  {{ item.title }}</button
-                ><small>{{
+                  {{ item.title }}</button><small>{{
                   item.kind === "deposit" ? "보증금" : "이용료·비용"
                 }}</small>
               </td>
-              <td class="amount">{{ won(item.amount) }}</td>
-              <td class="amount">{{ won(chargePaid(item)) }}</td>
+              <td data-col="청구액" class="amount">{{ won(item.amount) }}</td>
+              <td data-col="수납액" class="amount">
+                {{ won(chargePaid(item)) }}
+              </td>
               <td
+                data-col="미수금"
                 class="amount"
                 :class="{ 'amount-due': chargeBalance(item) > 0 }"
               >
                 {{ won(chargeBalance(item)) }}
               </td>
-              <td>{{ item.dueDate }}</td>
-              <td>
+              <td data-col="납부 기한">{{ item.dueDate }}</td>
+              <td data-col="상태">
                 <span
                   class="ops-badge"
                   :class="{
@@ -503,12 +564,17 @@ watch([workspaceSlug, selectedPropertyId], () => {
                   >{{ chargeLabels[chargeStatus(item, dateInSeoul())] }}</span
                 >
               </td>
+              <td data-col="처리">
+                <button class="ops-button small" @click="openCharge(item)">
+                  {{ chargeBalance(item) ? "수납 기록" : "상세" }}
+                </button>
+              </td>
             </tr>
           </tbody>
         </table>
       </div>
       <div v-else class="ops-table-scroll">
-        <table class="ops-table">
+        <table class="ops-table ops-responsive">
           <thead>
             <tr>
               <th>내역·지점</th>
@@ -522,16 +588,17 @@ watch([workspaceSlug, selectedPropertyId], () => {
           </thead>
           <tbody>
             <tr v-for="item in filteredSettlements" :key="item.id">
-              <td>
+              <td data-col="내역·지점">
                 <button class="ops-row-link" @click="openSettlement(item)">
-                  {{ item.title }}</button
-                ><small>{{ item.buildingName }}</small>
+                  {{ item.title }}</button><small>{{
+                  item.buildingName
+                }}</small>
               </td>
-              <td>{{ item.counterparty }}</td>
-              <td>{{ item.category }}</td>
-              <td class="amount">{{ won(item.amount) }}</td>
-              <td>{{ item.dueDate }}</td>
-              <td>
+              <td data-col="대상">{{ item.counterparty }}</td>
+              <td data-col="분류">{{ item.category }}</td>
+              <td data-col="금액" class="amount">{{ won(item.amount) }}</td>
+              <td data-col="예정일">{{ item.dueDate }}</td>
+              <td data-col="상태">
                 <span
                   class="ops-badge"
                   :class="{
@@ -541,7 +608,7 @@ watch([workspaceSlug, selectedPropertyId], () => {
                   >{{ settlementLabels[item.status] }}</span
                 >
               </td>
-              <td>
+              <td data-col="처리">
                 <button class="ops-button small" @click="openSettlement(item)">
                   {{ item.status === "review" ? "검토" : "상세" }}
                 </button>
@@ -561,14 +628,17 @@ watch([workspaceSlug, selectedPropertyId], () => {
       </footer>
     </section>
     <OperationsDialog
+      :busy="preview.busy.value"
+      :error="preview.error.value"
       :open="creating"
       :title="registrationLabel"
       @close="creating = false"
       ><form class="ops-form" @submit.prevent="createRecord">
-        <p class="ops-help">
-          {{ preview.scope().buildingName }} · 실제 거래가 아닌 화면 미리보기에
-          등록합니다.
-        </p>
+        <OperationBranch
+          v-if="!isPreview"
+          v-model="preview.branchId.value"
+          :branches="preview.branches.value"
+        />
         <label
           >{{ isCharges ? "청구 항목" : "내역"
           }}<input v-model="createForm.title" required maxlength="120"
@@ -631,6 +701,8 @@ watch([workspaceSlug, selectedPropertyId], () => {
       </form></OperationsDialog
     >
     <OperationsDialog
+      :busy="preview.busy.value"
+      :error="preview.error.value"
       :open="Boolean(selectedCharge)"
       title="청구·수납 상세"
       @close="selectedChargeId = null"
@@ -642,7 +714,10 @@ watch([workspaceSlug, selectedPropertyId], () => {
         <dl class="ops-detail">
           <div>
             <dt>고객</dt>
-            <dd>{{ selectedCharge.customer }} · {{ selectedCharge.room }}</dd>
+            <dd>
+              {{ selectedCharge.customer
+              }}{{ selectedCharge.room ? " · " + selectedCharge.room : "" }}
+            </dd>
           </div>
           <div>
             <dt>청구 항목</dt>
@@ -657,6 +732,17 @@ watch([workspaceSlug, selectedPropertyId], () => {
             <dd>{{ won(chargeBalance(selectedCharge)) }}원</dd>
           </div>
         </dl>
+        <div class="paid-progress">
+          <span
+            >수납 {{ won(chargePaid(selectedCharge)) }}원 /
+            {{ won(selectedCharge.amount) }}원</span
+          >
+          <progress
+            aria-label="수납 진행률"
+            :max="selectedCharge.amount"
+            :value="chargePaid(selectedCharge)"
+          />
+        </div>
         <div v-if="selectedCharge.payments.length" class="payment-history">
           <strong>수납 이력</strong>
           <p v-for="(payment, index) in selectedCharge.payments" :key="index">
@@ -679,8 +765,8 @@ watch([workspaceSlug, selectedPropertyId], () => {
             >확인 메모<textarea v-model="memo" rows="2" maxlength="1000" />
           </label>
           <p class="ops-help">
-            부분 수납도 기록할 수 있습니다. 미리보기에서 실제 결제나 환불은
-            진행되지 않습니다.
+            부분 수납도 기록할 수 있습니다. 실제 결제나 환불은 진행되지
+            않습니다.
           </p></template
         >
         <p v-else class="ops-notice">청구 금액이 모두 수납되었습니다.</p>
@@ -705,6 +791,8 @@ watch([workspaceSlug, selectedPropertyId], () => {
       </form></OperationsDialog
     >
     <OperationsDialog
+      :busy="preview.busy.value"
+      :error="preview.error.value"
       :open="Boolean(selectedSettlement)"
       :title="selectedSettlement?.title ?? '정산·지출 상세'"
       @close="selectedSettlementId = null"
@@ -731,6 +819,17 @@ watch([workspaceSlug, selectedPropertyId], () => {
             <dd>{{ settlementLabels[selectedSettlement.status] }}</dd>
           </div>
         </dl>
+        <ol class="settlement-steps" aria-label="정산 진행 단계">
+          <li
+            v-for="(label, key) in settlementLabels"
+            :key="key"
+            :aria-current="
+              selectedSettlement.status === key ? 'step' : undefined
+            "
+          >
+            {{ label }}
+          </li>
+        </ol>
         <label
           >검토·처리 메모<textarea
             v-model="memo"
@@ -739,9 +838,12 @@ watch([workspaceSlug, selectedPropertyId], () => {
             :readonly="selectedSettlement.status === 'paid'"
           />
         </label>
-        <p class="ops-help">
-          미리보기의 처리 상태만 변경합니다. 실제 송금은 진행되지 않습니다.
-        </p>
+        <p class="ops-help">실제 송금은 별도로 진행해 주세요.</p>
+        <label v-if="selectedSettlement.status === 'approved'" class="checkbox">
+          <input v-model="paymentVerified" type="checkbox" required />
+          {{ selectedSettlement.counterparty }}에게
+          {{ won(selectedSettlement.amount) }}원을 지급한 사실을 확인했습니다.
+        </label>
         <div class="ops-actions">
           <button
             type="button"
@@ -750,6 +852,9 @@ watch([workspaceSlug, selectedPropertyId], () => {
           >
             닫기</button
           ><button
+            :disabled="
+              selectedSettlement.status === 'approved' && !paymentVerified
+            "
             v-if="selectedSettlement.status !== 'paid'"
             type="submit"
             class="ops-button primary"
@@ -796,5 +901,36 @@ watch([workspaceSlug, selectedPropertyId], () => {
   background: var(--op-surface);
   font: inherit;
   font-size: 13px;
+}
+</style>
+
+<style scoped>
+.paid-progress {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+.paid-progress progress {
+  width: 100%;
+  accent-color: var(--op-primary);
+}
+.settlement-steps {
+  display: flex;
+  list-style: none;
+  gap: 4px;
+  padding: 0;
+  margin: 0;
+  font-size: 12px;
+}
+.settlement-steps li {
+  flex: 1;
+  text-align: center;
+  background: var(--op-paper);
+  padding: 10px 4px;
+}
+.settlement-steps [aria-current] {
+  background: var(--op-primary);
+  color: white;
+  font-weight: 700;
 }
 </style>
