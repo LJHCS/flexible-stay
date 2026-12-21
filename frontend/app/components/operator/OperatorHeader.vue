@@ -13,6 +13,7 @@ import {
   DoorOpen,
   Eye,
   FileSliders,
+  KeyRound,
   LayoutDashboard,
   Layers3,
   LogOut,
@@ -26,6 +27,7 @@ import {
   X,
 } from "@lucide/vue";
 import type { OperatorPropertyAdapter } from "~/adapters/operator/property-adapter";
+import ChangePasswordDialog from "~/features/identity/components/ChangePasswordDialog.vue";
 import type { Component } from "vue";
 import { operatorRoutes } from "~/routes/operator-routes";
 import {
@@ -62,6 +64,7 @@ interface ManagementItem {
 const route = useRoute();
 const { open: openPropertyRegistration } = usePropertyRegistration();
 const identity = useIdentity();
+const passwordOpen = ref(false);
 const operatorWorkspace = useOperatorWorkspace();
 const settingsOpen = useState<boolean>("operator-settings-open", () => false);
 const {
@@ -779,6 +782,14 @@ watch(slug, () => {
             <button type="button" @click="openSettings">
               <Settings :size="18" aria-hidden="true" />설정 열기
             </button>
+            <button
+              v-if="identity.canChangePassword"
+              type="button"
+              aria-haspopup="dialog"
+              @click="closeMenu(true); passwordOpen = true"
+            >
+              <KeyRound :size="18" aria-hidden="true" />비밀번호 변경
+            </button>
             <button type="button" class="logout-item" @click="signOut">
               <LogOut :size="18" aria-hidden="true" />로그아웃
             </button>
@@ -801,6 +812,7 @@ watch(slug, () => {
       </div>
     </div>
   </header>
+  <ChangePasswordDialog v-if="passwordOpen" @close="passwordOpen = false" />
 </template>
 
 <style scoped src="../../assets/css/operator-workspace/header.css"></style>

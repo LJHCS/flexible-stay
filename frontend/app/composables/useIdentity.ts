@@ -2,6 +2,7 @@ import type {
   IdentityAdapter,
   IdentitySession,
   IdentityViewState,
+  PasswordChange,
   SignInCredentials,
   SignUpInput,
 } from "~/types/identity";
@@ -94,6 +95,18 @@ export const useIdentity = () => {
     }
   };
 
+  const canChangePassword =
+    String(useRuntimeConfig().public.authMode).toLowerCase() === "api";
+  const changePassword = async (input: PasswordChange) => {
+    const adapter = resolveAdapter();
+    if (!adapter.changePassword || !state.value.session) {
+      throw new Error("로그인 상태를 확인해 주세요.");
+    }
+    setSession(
+      await adapter.changePassword(input, state.value.session.user.id),
+    );
+  };
+
   const signOut = async () => {
     try {
       await resolveAdapter().signOut();
@@ -119,6 +132,8 @@ export const useIdentity = () => {
     bootstrap,
     signIn,
     signUp,
+    canChangePassword,
+    changePassword,
     refresh,
     signOut,
   };

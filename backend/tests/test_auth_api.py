@@ -136,6 +136,49 @@ def test_signup_uses_postgresql_ready_identity_models_and_camel_case_contract() 
     assert duplicate.status_code == 409
 
 
+def test_password_change_checks_both_proofs_and_rotates_all_sessions() -> None:
+    path = "/api/v1/auth/change-password"
+    csrf = {"X-CSRF-Token": csrf_token()}
+    signup = signup_payload()
+    signup["portal"] = "operator"
+    first = client.post("/api/v1/auth/signup", json=signup, headers=csrf).json()
+    bearer = {"Authorization": f"Bearer {first['accessToken']}"}
+    headers = {**csrf, **bearer}
+    update = {"currentPassword": signup["password"], "newPassword": "new-test-secret!"}
+    assert client.post(path, json=update, headers=bearer).status_code == 403
+    assert client.post(path, json=update, headers=csrf).status_code == 401
+    for invalid in ("short", "        ", signup["password"], "x" * 1025, None):
+        body = {**update, "newPassword": invalid} if invalid else {"currentPassword": signup["password"]}
+        response = client.post(path, json=body, headers=headers)
+        assert response.status_code == 422
+        assert signup["password"] not in response.text
+    wrong = client.post(path, json={**update, "currentPassword": "wrong"}, headers=headers)
+    assert wrong.status_code == 400
+    with TestingSessionLocal() as db:
+        assert db.scalar(select(LocalCredential.failed_attempts)) == 1
+
+    other = TestClient(test_app)
+    other_csrf = {"X-CSRF-Token": csrf_token(other)}
+    login = {"identifier": signup["email"], "password": signup["password"], "portal": "consumer"}
+    second = other.post("/api/v1/auth/login", json=login, headers=other_csrf).json()
+    old_cookie = client.cookies[settings.auth_refresh_cookie_name]
+    changed = client.post(path, json=update, headers=headers)
+    assert changed.status_code == 200
+    assert changed.headers["cache-control"] == "no-store"
+    assert client.cookies[settings.auth_refresh_cookie_name] != old_cookie
+    token = changed.json()["accessToken"]
+    assert decode_access_token(token)["portal"] == "operator"
+    for session in (first, second):
+        old = {"Authorization": f"Bearer {session['accessToken']}"}
+        assert client.get("/api/v1/auth/me", headers=old).status_code == 401
+    assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 200
+    assert other.post("/api/v1/auth/refresh", headers=other_csrf).status_code == 401
+    assert client.post("/api/v1/auth/refresh", headers=csrf).status_code == 200
+    assert other.post("/api/v1/auth/login", json=login, headers=other_csrf).status_code == 401
+    login["password"] = update["newPassword"]
+    assert other.post("/api/v1/auth/login", json=login, headers=other_csrf).status_code == 200
+
+
 def test_refresh_rotates_opaque_cookie_and_reuse_revokes_the_family() -> None:
     token = csrf_token()
     signup = client.post(

@@ -37,21 +37,26 @@ export type SignUpInput = {
   privacyAccepted: true;
 };
 
+export type PasswordChange = {
+  currentPassword: string;
+  newPassword: string;
+};
+
 export type IdentityAdapter = {
   bootstrap: () => Promise<IdentitySession | null>;
   signIn: (credentials: SignInCredentials) => Promise<IdentitySession>;
   signUp: (input: SignUpInput) => Promise<IdentitySession>;
+  changePassword?: (
+    input: PasswordChange,
+    userId: string,
+  ) => Promise<IdentitySession>;
   refresh: () => Promise<IdentitySession | null>;
   signOut: () => Promise<void>;
   getAccessToken: () => string | null;
 };
 
 export type IdentityStatus =
-  | "idle"
-  | "loading"
-  | "authenticated"
-  | "anonymous"
-  | "error";
+  "idle" | "loading" | "authenticated" | "anonymous" | "error";
 
 export type IdentityViewState = {
   status: IdentityStatus;

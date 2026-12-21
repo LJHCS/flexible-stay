@@ -6,6 +6,7 @@ export const FASTAPI_AUTH_ENDPOINTS = {
   csrf: "auth/csrf",
   login: "auth/login",
   signup: "auth/signup",
+  changePassword: "auth/change-password",
   refresh: "auth/refresh",
   me: "auth/me",
   logout: "auth/logout",

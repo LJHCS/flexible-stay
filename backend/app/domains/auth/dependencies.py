@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Annotated, Any, cast
 from uuid import UUID
 
@@ -67,7 +68,8 @@ def get_current_principal(
     except InvalidTokenError as exc:
         raise unauthorized() from exc
 
-    user = AuthRepository(db).get_user(claims["sub"])
+    issued_at = datetime.fromtimestamp(claims["iat"], timezone.utc)
+    user = AuthRepository(db).get_user_for_token(claims["sub"], issued_at)
     if user is None or not user_authentication_allowed(user):
         raise unauthorized()
 

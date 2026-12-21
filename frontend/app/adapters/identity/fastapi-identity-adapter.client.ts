@@ -3,6 +3,7 @@ import type {
   IdentitySession,
   IdentityUser,
   OpsAccess,
+  PasswordChange,
   SignInCredentials,
   SignUpInput,
 } from "~/types/identity";
@@ -18,7 +19,11 @@ import {
 
 type AuthRequestOptions = {
   method?: "GET" | "POST";
-  body?: FastApiLoginRequest | FastApiSignupRequest | Record<string, never>;
+  body?:
+    | FastApiLoginRequest
+    | FastApiSignupRequest
+    | PasswordChange
+    | Record<string, never>;
   headers?: Record<string, string>;
 };
 
@@ -107,6 +112,7 @@ const mapOpsAccess = (opsAccess: OpsAccess | null): OpsAccess | null =>
 export class FastApiIdentityAdapter implements IdentityAdapter {
   private readonly apiBaseUrl: string;
   private accessToken: string | null = null;
+  private activeUserId: string | null = null;
   private accessTokenExpiresAt = 0;
   private csrfToken: string | null = null;
   private refreshPromise: Promise<IdentitySession | null> | null = null;
@@ -124,6 +130,7 @@ export class FastApiIdentityAdapter implements IdentityAdapter {
 
   private clearAccessToken() {
     this.accessToken = null;
+    this.activeUserId = null;
     this.accessTokenExpiresAt = 0;
   }
 
@@ -155,12 +162,20 @@ export class FastApiIdentityAdapter implements IdentityAdapter {
   private async requestWithCsrf<T>(
     endpoint: string,
     body: AuthRequestOptions["body"] = {},
+    expectedUserId?: string,
   ) {
     const csrfToken = await this.loadCsrfToken();
     const headers: Record<string, string> = {
       "X-CSRF-Token": csrfToken,
     };
     const accessToken = this.getAccessToken();
+    // A different account may have signed in via the shared cookie in another tab.
+    if (
+      expectedUserId &&
+      (!accessToken || this.activeUserId !== expectedUserId)
+    ) {
+      throw new FastApiIdentityError("", 401);
+    }
     if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
 
     return this.request<T>(endpoint, {
@@ -184,6 +199,7 @@ export class FastApiIdentityAdapter implements IdentityAdapter {
 
   private openSession(response: FastApiAccessResponse) {
     this.accessToken = response.accessToken;
+    this.activeUserId = response.identity.id;
     this.accessTokenExpiresAt = Date.now() + response.expiresIn * 1000;
     return this.toSession(response.identity);
   }
@@ -237,6 +253,40 @@ export class FastApiIdentityAdapter implements IdentityAdapter {
       request,
     );
     return this.openSession(response);
+  }
+
+  async changePassword(
+    input: PasswordChange,
+    userId: string,
+  ): Promise<IdentitySession> {
+    try {
+      if (this.refreshPromise || !this.getAccessToken()) {
+        const session = await this.refresh();
+        if (!session) throw new FastApiIdentityError("", 401);
+      }
+      const response = await this.requestWithCsrf<FastApiAccessResponse>(
+        FASTAPI_AUTH_ENDPOINTS.changePassword,
+        {
+          currentPassword: input.currentPassword,
+          newPassword: input.newPassword,
+        },
+        userId,
+      );
+      return this.openSession(response);
+    } catch (error) {
+      if (error instanceof FastApiIdentityError) {
+        if (error.statusCode === 400 || error.statusCode === 422) throw error;
+        if (error.statusCode === 401)
+          throw new Error("로그인이 만료됐습니다. 다시 로그인해 주세요.");
+        if (error.statusCode === 403)
+          throw new Error(
+            "인증을 확인하지 못했습니다. 새로고침 후 다시 시도해 주세요.",
+          );
+      }
+      throw new Error(
+        "변경 결과를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+      );
+    }
   }
 
   async refresh(): Promise<IdentitySession | null> {

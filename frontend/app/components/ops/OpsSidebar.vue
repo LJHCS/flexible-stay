@@ -2,14 +2,17 @@
 import {
   Building2,
   ClipboardCheck,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Users,
 } from "@lucide/vue";
 import { opsRoutes } from "~/routes/ops-routes";
+import ChangePasswordDialog from "~/features/identity/components/ChangePasswordDialog.vue";
 
 const route = useRoute();
 const identity = useIdentity();
+const passwordOpen = ref(false);
 const navigation = [
   { label: "운영 현황", to: opsRoutes.dashboard, icon: LayoutDashboard },
   { label: "워크스페이스", to: opsRoutes.workspaces, icon: Building2 },
@@ -47,12 +50,16 @@ const signOut = async () => {
 
     <div class="ops-sidebar-foot">
       <p>내부 직원 전용</p>
+      <button v-if="identity.canChangePassword" type="button" aria-haspopup="dialog" @click="passwordOpen = true">
+        <KeyRound :size="17" aria-hidden="true" />비밀번호 변경
+      </button>
       <button type="button" @click="signOut">
         <LogOut :size="17" aria-hidden="true" />
         로그아웃
       </button>
     </div>
   </aside>
+  <ChangePasswordDialog v-if="passwordOpen" @close="passwordOpen = false" />
 </template>
 
 <style scoped>
@@ -128,6 +135,7 @@ button:hover { border-color: #57786e; color: #fff; }
 @media (max-width: 900px) {
   .ops-sidebar { position: static; width: 100%; min-height: auto; gap: 18px; }
   nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ops-sidebar-foot { display: none; }
+  .ops-sidebar-foot { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ops-sidebar-foot p { display: none; }
 }
 </style>

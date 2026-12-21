@@ -6,10 +6,11 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.db.session import get_db
-from app.domains.auth.dependencies import CurrentUser, require_csrf
+from app.domains.auth.dependencies import CurrentPrincipal, CurrentUser, require_csrf
 from app.domains.auth.repository import AuthRepository
 from app.domains.auth.schemas import (
     AccessResponse,
+    ChangePasswordRequest,
     CsrfResponse,
     IdentityResponse,
     LoginRequest,
@@ -161,6 +162,36 @@ def refresh(
     except AuthenticationError:
         return _unauthorized_response(clear_refresh_cookie=True)
     _set_refresh_cookie(response, new_refresh_token)
+    response.headers["Cache-Control"] = "no-store"
+    return access
+
+
+@router.post("/change-password", dependencies=[Depends(require_csrf)])
+def change_password(
+    payload: ChangePasswordRequest,
+    response: Response,
+    principal: CurrentPrincipal,
+    db: Annotated[Session, Depends(get_db)],
+    user_agent: Annotated[str | None, Header(alias="User-Agent")] = None,
+) -> AccessResponse:
+    current = payload.current_password.get_secret_value()
+    new = payload.new_password.get_secret_value()
+    minimum = settings.auth_min_password_length
+    if not 1 <= len(current) <= 1024:
+        raise HTTPException(422, "현재 비밀번호를 확인해 주세요.")
+    if not minimum <= len(new) <= 1024 or not new.strip():
+        raise HTTPException(422, f"새 비밀번호는 {minimum}자 이상 1024자 이하로 입력해 주세요.")
+    if current == new:
+        raise HTTPException(422, "현재 비밀번호와 다른 비밀번호를 입력해 주세요.")
+    try:
+        access, refresh_token = AuthService(AuthRepository(db)).change_password(
+            principal.user, principal.portal, current, new, user_agent,
+        )
+    except AuthenticationError as exc:
+        raise HTTPException(
+            400, "현재 비밀번호를 확인해 주세요. 여러 번 틀리면 잠시 변경이 제한됩니다."
+        ) from exc
+    _set_refresh_cookie(response, refresh_token)
     response.headers["Cache-Control"] = "no-store"
     return access
 

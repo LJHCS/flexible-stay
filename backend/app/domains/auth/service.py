@@ -138,7 +138,6 @@ class AuthService:
         payload: LoginRequest,
         user_agent: str | None,
     ) -> tuple[AccessResponse, str]:
-        now = utcnow()
         normalized_email = self._resolve_identifier(payload.identifier)
         user = (
             self.repository.get_user_by_normalized_email(normalized_email)
@@ -149,14 +148,21 @@ class AuthService:
             verify_dummy_password(payload.password)
             raise AuthenticationError
 
+        self._verify_password(user, payload.password)
+        if not self._portal_allowed(user.id, payload.portal):
+            raise AuthenticationError
+        return self._open_session(user.id, payload.portal, user_agent)
+
+    def _verify_password(self, user: User, password: str) -> LocalCredential:
         credential = self.repository.get_credential_for_update(user.id)
         if credential is None:
-            verify_dummy_password(payload.password)
+            verify_dummy_password(password)
             raise AuthenticationError
 
         # Verify even while locked or disabled so those states are not exposed
         # through a noticeably faster request path.
-        password_valid = verify_password(payload.password, credential.password_hash)
+        now = utcnow()
+        password_valid = verify_password(password, credential.password_hash)
         lock_active = (
             credential.locked_until is not None
             and as_utc(credential.locked_until) > now
@@ -177,19 +183,35 @@ class AuthService:
             self.repository.commit()
             raise AuthenticationError
 
-        if not self._portal_allowed(user.id, payload.portal):
-            raise AuthenticationError
-
         credential.failed_attempts = 0
         credential.locked_until = None
+        return credential
+
+    def change_password(
+        self,
+        user: User,
+        portal: Portal,
+        current_password: str,
+        new_password: str,
+        user_agent: str | None,
+    ) -> tuple[AccessResponse, str]:
+        credential = self._verify_password(user, current_password)
+        credential.password_hash = hash_password(new_password)
+        credential.password_updated_at = utcnow()
+        self.repository.revoke_user_sessions(user.id, credential.password_updated_at)
+        return self._open_session(user.id, portal, user_agent)
+
+    def _open_session(
+        self, user_id: str, portal: Portal, user_agent: str | None
+    ) -> tuple[AccessResponse, str]:
         refresh_token, refresh_session = self._new_refresh_session(
-            user.id,
-            payload.portal,
+            user_id,
+            portal,
             user_agent,
         )
         self.repository.add_refresh_session(refresh_session)
         self.repository.flush()
-        access = self._access_response(user.id, payload.portal)
+        access = self._access_response(user_id, portal)
         self.repository.commit()
         return access, refresh_token
 

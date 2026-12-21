@@ -44,7 +44,8 @@ def create_access_token(
         "sub": user_id,
         "iss": settings.auth_jwt_issuer,
         "aud": settings.auth_jwt_audience,
-        "iat": issued_at,
+        # Keep sub-second precision for changes made within one JWT second.
+        "iat": issued_at.timestamp(),
         "exp": expires_at,
         "jti": str(uuid4()),
         "token_type": "access",

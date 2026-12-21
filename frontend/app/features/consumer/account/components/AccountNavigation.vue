@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { consumerRoutes } from "~/routes/consumer-routes";
+import ChangePasswordDialog from "~/features/identity/components/ChangePasswordDialog.vue";
 
 const route = useRoute();
 const identity = useIdentity();
+const passwordOpen = ref(false);
 const isClientReady = ref(false);
 const links = [
   { to: consumerRoutes.account, label: "계정 홈", exact: true },
@@ -46,8 +48,10 @@ async function signOut() {
         :aria-current="isActive(link) ? 'page' : undefined"
       >{{ link.label }}</NuxtLink>
     </nav>
+    <button v-if="identity.canChangePassword" type="button" aria-haspopup="dialog" @click="passwordOpen = true">비밀번호 변경</button>
     <button type="button" @click="signOut">로그아웃</button>
   </aside>
+  <ChangePasswordDialog v-if="passwordOpen" @close="passwordOpen = false" />
 </template>
 
 <style scoped>

@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal, TypeAlias
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from pydantic.alias_generators import to_camel
 
 from app.core.config import settings
@@ -31,6 +31,11 @@ class LoginRequest(CamelCaseModel):
         if not value:
             raise ValueError("identifier must not be blank")
         return value
+
+
+class ChangePasswordRequest(CamelCaseModel):
+    current_password: SecretStr
+    new_password: SecretStr
 
 
 class SignupRequest(CamelCaseModel):
