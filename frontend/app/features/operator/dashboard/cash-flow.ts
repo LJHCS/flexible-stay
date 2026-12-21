@@ -31,7 +31,7 @@ export interface BankPreference {
   days: number;
 }
 
-export interface PopbillAccount {
+export interface BankAccount {
   id: string;
   label: string;
   enabled: boolean;
@@ -40,7 +40,8 @@ export interface PopbillAccount {
 }
 
 export interface BankStatus {
-  provider: "popbill";
+  provider: "popbill" | "h6s";
+  banks: Record<string, string>;
   partnerReady: boolean;
   preferences: BankPreference[];
   configured: boolean;

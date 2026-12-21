@@ -15,7 +15,8 @@ from app.db.base import Base, utcnow
 from app.db.models import BankConnection, Building, User, Workspace, WorkspaceMembership
 from app.db.session import get_db
 from app.domains.auth.dependencies import require_workspace_access
-from app.domains.operations import bank_sync
+from app.domains.operations import bank_links, bank_sync
+from app.domains.operations import h6s_bank as h6s
 from app.domains.operations import popbill_bank as bank
 from app.main import create_app
 
@@ -329,3 +330,198 @@ def test_zero_balance_and_lost_membership(bank_app, monkeypatch):
     due(factory, key)
     assert not client.get(url).json()["connections"][0]["active"]
     assert sdk.jobs == 1
+
+
+class FakeH6S:
+    status = "PENDING"
+    number = "123456789012"
+    balance = "5000.00"
+    mismatched = False
+    empty = False
+    jobs = 0
+
+    def __call__(self, corp, path, body=None):
+        assert corp == "1234567890"
+        if path == "registration-sessions":
+            assert body["originAllowlist"] == ["https://site.example"]
+            assert body["registrationOptions"] == [{"kind": "CERTIFICATE"}]
+            return {
+                "sessionId": "session",
+                "status": "PENDING",
+                "sessionToken": "one-time",
+                "expiresAt": (utcnow() + timedelta(minutes=5)).isoformat(),
+            }
+        if path == "registration-sessions/session":
+            return {
+                "sessionId": "session",
+                "status": self.status,
+                "consumedConnectionId": "server-id",
+            }
+        if path == "data-jobs":
+            assert body["connectionId"] == "server-id"
+            assert body["providerCode"] == "CB_KB"
+            self.schema = body["schema"]
+            self.jobs += 1
+            if self.schema == h6s.TRANSACTIONS:
+                assert body["params"]["accountNumber"] == self.number
+                self.day = body["params"]["dateRangeEnd"]
+            return {"id": "job", "kind": "InProgress", "suggestedPollIntervalMs": 5000}
+        if path == "data-jobs/job":
+            return {"kind": "Succeeded"}
+        assert path == "data-jobs/job/results"
+        common = {
+            "accountType": "CHECKING",
+            "currencyCode": "KRW",
+            "accountNumber": self.number,
+        }
+        if self.schema == h6s.ACCOUNTS:
+            rows = [
+                {**common, "balance": self.balance},
+                {**common, "accountType": "LOAN"},
+                {**common, "currencyCode": "USD"},
+            ]
+        else:
+            rows = [
+                {
+                    **common,
+                    "transactionAt": self.day + "T01:00:00+09:00",
+                    "amount": amt,
+                    "identifier": str(i),
+                    "description": "입금자",
+                    "balance": None,
+                }
+                for i, amt in enumerate(["5000.00", "-700"])
+            ]
+            if self.mismatched:
+                rows[-1]["accountNumber"] = "99999999"
+            if self.empty:
+                rows = []
+        return {
+            "jobId": "job",
+            "schema": self.schema,
+            "data": rows,
+            "totalCount": len(rows),
+        }
+
+
+def h6s_connect(bank_app, monkeypatch):
+    from pydantic import SecretStr
+
+    client, base, branch, actor, factory = bank_app
+    fake = FakeH6S()
+    monkeypatch.setattr(settings, "h6s_api_key", SecretStr("example"))
+    monkeypatch.setattr(
+        settings, "h6s_vault_key", SecretStr(Fernet.generate_key().decode())
+    )
+    monkeypatch.setattr(settings, "h6s_origin", "https://site.example")
+    monkeypatch.setattr(h6s, "request", fake)
+    clock = [utcnow()]
+    monkeypatch.setattr(bank_links, "utcnow", lambda: clock[0])
+    monkeypatch.setattr(bank_sync, "utcnow", lambda: clock[0])
+    url = base + "/connections/h6s"
+    setup = {
+        "corpNum": "1234567890",
+        "buildingId": branch,
+        "code": "CB_KB",
+        "confirm": True,
+    }
+    assert client.get(base + "/connections").json()["configured"]
+    for patch in (
+        {"confirm": False},
+        {"code": "CB_UNKNOWN"},
+        {"connectionId": "injected"},
+    ):
+        assert (
+            client.post(url + "/register", json={**setup, **patch}).status_code == 422
+        )
+    session = client.post(url + "/register", json=setup)
+    assert session.headers["cache-control"] == "no-store"
+    assert session.json()["sessionToken"] == "one-time"
+    ticket = {"ticket": session.json()["ticket"]}
+    original = actor.id
+    actor.id = str(uuid4())
+    assert client.post(url + "/accounts", json=ticket).status_code == 409
+    actor.id = original
+    assert "retryMs" in client.post(url + "/accounts", json=ticket).json()
+    assert not fake.jobs
+    fake.status = "CONSUMED"
+    assert "retryMs" in client.post(url + "/accounts", json=ticket).json()
+    clock[0] += timedelta(seconds=6)
+    result = client.post(url + "/accounts", json=ticket)
+    assert fake.number not in result.text and "server-id" not in result.text
+    [choice] = result.json()["accounts"]
+    assert choice["label"].endswith("9012")
+    body = {
+        **ticket,
+        "alias": "주계좌",
+        "buildingId": branch,
+        "days": 7,
+        "choice": choice["id"],
+        "confirm": True,
+    }
+    assert (
+        client.post(url + "/activate", json={**body, "choice": "0" * 64}).status_code
+        == 409
+    )
+    assert (
+        client.post(url + "/activate", json={**body, "confirm": False}).status_code
+        == 409
+    )
+    other = str(uuid4())
+    with factory() as db:
+        db.add(
+            Building(
+                id=other,
+                organization_id=db.get(Building, branch).organization_id,
+                name="Other",
+                address="Seoul",
+            )
+        )
+        db.commit()
+    assert (
+        client.post(url + "/activate", json={**body, "buildingId": other}).status_code
+        == 409
+    )
+    key = client.post(url + "/activate", json=body).json()["id"]
+    assert client.post(url + "/activate", json=body).status_code == 409
+    with factory() as db:
+        sealed = db.get(BankConnection, key).sealed
+        assert fake.number not in sealed and "1234567890" not in sealed
+
+    def cycle():
+        for _ in range(3):
+            clock[0] += timedelta(seconds=15)
+            due(factory, key)
+
+    return fake, key, cycle
+
+
+def test_h6s_registration_sync_and_disconnect(bank_app, monkeypatch):
+    client, base, _, _, _ = bank_app
+    fake, key, cycle = h6s_connect(bank_app, monkeypatch)
+    cycle()
+    cycle()
+    assert fake.jobs == 5
+    rows = client.get(base).json()
+    assert sorted(r["amount"] for r in rows) == [-700, 5000]
+    link = client.get(base + "/connections").json()["connections"][0]
+    assert link["balance"] == 5000 and not link["problem"]
+    assert client.post(base + "/connections/" + key + "/disconnect").status_code == 200
+    assert client.get(base + "/connections").json()["connections"][0]["balance"] is None
+    assert len(client.get(base).json()) == 2
+
+
+def test_h6s_no_transactions_and_wrong_account(bank_app, monkeypatch):
+    client, base, _, _, _ = bank_app
+    fake, _, cycle = h6s_connect(bank_app, monkeypatch)
+    fake.empty = True
+    fake.balance = 0
+    cycle()
+    assert client.get(base + "/connections").json()["connections"][0]["balance"] == 0
+    fake.empty = False
+    fake.balance = 200
+    fake.mismatched = True
+    cycle()
+    link = client.get(base + "/connections").json()["connections"][0]
+    assert link["balance"] == 0 and link["problem"] == "invalid"
+    assert not client.get(base).json()

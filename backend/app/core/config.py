@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./flexible_stay_dev.db"
     cors_origins: list[str] = Field(default_factory=list)
     auto_create_tables: bool = False
+    h6s_api_key: SecretStr = SecretStr("")
+    h6s_vault_key: SecretStr = SecretStr("")
+    h6s_origin: str = ""
+    h6s_interval_minutes: int = Field(default=60, ge=15, le=1440)
     popbill_link_id: str = ""
     popbill_secret_key: SecretStr = SecretStr("")
     popbill_vault_key: SecretStr = SecretStr("")

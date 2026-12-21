@@ -12,7 +12,7 @@ from app.core.config import settings
 from app.db.base import Base
 from app.db.session import SessionLocal, engine
 from app.domains.booking.jobs import HoldExpirationWorker
-from app.domains.operations import bank_sync, popbill_bank
+from app.domains.operations import bank_sync, h6s_bank, popbill_bank
 
 
 @asynccontextmanager
@@ -23,7 +23,7 @@ async def lifespan(app: FastAPI):
     )
     if settings.enable_hold_expiration_worker:
         await worker.start()
-    bank_task = asyncio.create_task(bank_sync.worker()) if popbill_bank.configured() else None
+    bank_task = asyncio.create_task(bank_sync.worker()) if h6s_bank.configured() or popbill_bank.configured() else None
     try:
         yield
     finally:

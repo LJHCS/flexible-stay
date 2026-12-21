@@ -18,6 +18,7 @@ from app.db.models import (
 )
 from app.db.session import SessionLocal
 from app.domains.auth.dependencies import WORKSPACE_MANAGEMENT_ROLES
+from app.domains.operations import h6s_bank
 from app.domains.operations import popbill_bank as bank
 
 logger = logging.getLogger(__name__)
@@ -122,6 +123,10 @@ def collect(db, link, now):
         link.synced_at = datetime.fromtimestamp(job["requested"], UTC)
         link.problem = None
     link.sealed = bank.seal(state)
+    return save_rows(db, link, rows)
+
+
+def save_rows(db, link, rows):
     existing = set()
     ids = list(rows)
     for i in range(0, len(ids), 500):
@@ -153,12 +158,23 @@ def collect(db, link, now):
 def sync(db, link):
     # Caller holds a row lock, shared by manual sync, worker and disconnect.
     now = utcnow()
-    link.next_sync = now + timedelta(minutes=settings.popbill_interval_minutes)
+    h6s = link.sealed.startswith("h6s:")
+    interval = (
+        settings.h6s_interval_minutes if h6s else settings.popbill_interval_minutes
+    )
+    link.next_sync = now + timedelta(minutes=interval)
     if not still_authorized(db, link):
         link.sealed = link.next_sync = None
         link.problem = "consent"
         return 0
     try:
+        if h6s:
+            details = h6s_bank.collect(link, now)
+            rows = {
+                str(uuid5(UUID(link.id), "h6s:" + tid)): row
+                for tid, row in details.items()
+            }
+            return save_rows(db, link, rows)
         return collect(db, link, now)
     except bank.BankError as error:
         link.problem = str(error)
