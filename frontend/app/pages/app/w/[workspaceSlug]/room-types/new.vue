@@ -275,10 +275,12 @@ async function submit() {
 
 onMounted(loadBuildings);
 watch([workspaceSlug, scopedBuildingId], loadBuildings);
+const { warning: policyWarning } = useRatePlanDefaults(workspaceSlug, () => [form]);
 </script>
 
 <template>
   <div class="new-type-page">
+    <p v-if="policyWarning" role="alert">{{ policyWarning }}</p>
     <header class="page-head">
       <div>
         <NuxtLink :to="roomTypeListRoute">

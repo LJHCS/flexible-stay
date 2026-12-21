@@ -24,5 +24,7 @@ test("operation policy lives under integrated management instead of the settings
 
   assert.match(policy, /예약·입퇴실 기준/);
   assert.match(policy, /운영 자동화/);
-  assert.match(policy, /현재는 프런트 UI 단계/);
+  assert.doesNotMatch(policy, /현재는 프런트 UI 단계/);
+  assert.match(policy, /await api.getPolicy/);
+  assert.match(policy, /await api.savePolicy/);
 });

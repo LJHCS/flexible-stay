@@ -2,6 +2,12 @@
 import type { WorkspaceKind } from "~/types/workspace";
 import { operatorRoutes } from "~/routes/operator-routes";
 
+import type { OperatorWorkspaceAdapter } from "~/adapters/operator/workspace-adapter";
+const identity = useIdentity();
+const { selectWorkspace } = useOperatorWorkspace();
+const { $workspaceAdapter: api } = useNuxtApp() as unknown as { $workspaceAdapter?: OperatorWorkspaceAdapter };
+const error = ref("");
+const pending = ref(false);
 const config = useRuntimeConfig();
 const isApiMode = computed(() => String(config.public.authMode) === "api");
 
@@ -9,22 +15,32 @@ const form = reactive({
   name: "",
   kind: "PERSONAL" as WorkspaceKind,
   buildingName: "",
+  address: "",
 });
 const submitted = ref(false);
 
-const suggestedSlug = computed(() => {
-  const normalized = form.name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9가-힣]+/g, "-")
-    .replace(/^-|-$/g, "");
-  return normalized || "my-stay";
-});
-
-const submit = () => {
-  if (isApiMode.value) return;
-  if (!form.name.trim() || !form.buildingName.trim()) return;
-  submitted.value = true;
+const submit = async () => {
+  if (pending.value || !form.name.trim() || !form.buildingName.trim() || !form.address.trim()) return;
+  if (!isApiMode.value) {
+    submitted.value = true;
+    return;
+  }
+  pending.value = true;
+  error.value = "";
+  try {
+    if (!api?.createFirstWorkspace) throw new Error();
+    const created = await api.createFirstWorkspace({ ...form });
+    submitted.value = true;
+    await identity.refresh();
+    if (!selectWorkspace(created.slug)) throw new Error();
+    await navigateTo(operatorRoutes.building(created.slug, created.buildingId));
+  } catch (cause) {
+    error.value = submitted.value || (cause as {status?: number}).status === 409
+      ? "이미 운영 공간이 만들어졌습니다. 새로고침 후 운영 공간 목록을 확인해 주세요."
+      : "운영 공간을 만들지 못했습니다. 입력값과 로그인 상태를 확인해 주세요.";
+  } finally {
+    pending.value = false;
+  }
 };
 </script>
 
@@ -36,23 +52,11 @@ const submit = () => {
       <p>회사뿐 아니라 개인 집주인도 동일한 워크스페이스에서 숙소를 운영할 수 있습니다.</p>
     </header>
 
-    <section v-if="isApiMode" class="unsupported" role="status">
-      <span class="unsupported-icon" aria-hidden="true">!</span>
-      <div>
-        <strong>워크스페이스 생성 API가 아직 없습니다.</strong>
-        <p>API 모드에서는 서버에 저장되지 않는 가짜 워크스페이스를 만들지 않습니다. 관리자 초기 설정으로 멤버십을 부여받은 뒤 기존 워크스페이스를 선택해 주세요.</p>
-        <NuxtLink :to="operatorRoutes.workspaces">워크스페이스 목록 확인</NuxtLink>
-      </div>
-    </section>
-
-    <section v-else-if="submitted" class="success" role="status">
-      <div>
-        <strong>{{ form.name }} 설정이 준비되었습니다.</strong>
-        <p>Mock 단계에서는 서버에 저장하지 않습니다. 워크스페이스 목록에서 기존 데모 공간을 계속 확인할 수 있습니다.</p>
-      </div>
+    <p v-if="error" role="alert">{{ error }}</p>
+    <section v-if="identity.workspaceMemberships.value.length || submitted" class="success" role="status">
+      <strong v-if="!isApiMode">데모 환경에서는 새 공간이 저장되지 않습니다.</strong>
       <NuxtLink :to="operatorRoutes.workspaces">워크스페이스 목록 보기</NuxtLink>
     </section>
-
     <form v-else class="onboarding-card" @submit.prevent="submit">
       <fieldset>
         <legend>운영 주체</legend>
@@ -75,7 +79,7 @@ const submit = () => {
         <label class="field">
           <span>워크스페이스 이름</span>
           <input v-model="form.name" required maxlength="40" placeholder="예: 진성 스테이" />
-          <small>예상 주소: /app/w/{{ suggestedSlug }}</small>
+          <small>첫 지점은 비공개 초안으로 등록됩니다.</small>
         </label>
         <label class="field">
           <span>첫 지점 또는 건물 이름</span>
@@ -83,7 +87,8 @@ const submit = () => {
         </label>
       </fieldset>
 
-      <button type="submit">운영 공간 만들기</button>
+      <label class="field"><span>첫 지점 주소</span><input v-model="form.address" required maxlength="500" placeholder="도로명 주소" /></label>
+      <button type="submit" :disabled="pending || !form.name.trim() || !form.address.trim() || !form.buildingName.trim()">{{ pending ? "저장 중…" : "운영 공간 만들기" }}</button>
     </form>
   </div>
 </template>

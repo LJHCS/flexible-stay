@@ -10,8 +10,6 @@ useSeoMeta({
 });
 
 const route = useRoute();
-const dataMode = String(useRuntimeConfig().public.dataMode ?? "mock");
-const supportsLocationSearch = dataMode !== "api";
 const defaultPeriod = createDefaultStayPeriod();
 const { $consumerAdapter } = useNuxtApp() as unknown as {
   $consumerAdapter: {
@@ -28,11 +26,7 @@ const { $consumerAdapter } = useNuxtApp() as unknown as {
 const firstQueryValue = (value: unknown, fallback: string) =>
   typeof value === "string" && value.trim() ? value : fallback;
 
-const location = computed(() =>
-  supportsLocationSearch
-    ? firstQueryValue(route.query.location, "서울 전체")
-    : "서울 전체",
-);
+const location = computed(() => firstQueryValue(route.query.location, "전체 지역"));
 const guestCount = computed(() =>
   Number(firstQueryValue(route.query.guests, "1")),
 );
@@ -55,11 +49,10 @@ const loadStays = async () => {
   loadError.value = null;
   try {
     const loaded = await $consumerAdapter.listStays({
-        location: location.value,
         checkIn: queryForCards.value.checkIn,
         checkOut: queryForCards.value.checkOut,
         guests: guestCount.value,
-        availability: activeAvailability.value,
+
       });
     if (sequence !== loadSequence) return;
     stayResults.value = [...loaded];
@@ -77,11 +70,11 @@ const loadStays = async () => {
 
 onMounted(loadStays);
 watch(() => route.fullPath, loadStays);
-watch(activeAvailability, loadStays);
+
 
 const matchesLocation = (stay: Stay) => {
-  if (!supportsLocationSearch) return true;
-  if (location.value === "서울 전체") {
+
+  if (["전체 지역", "서울 전체"].includes(location.value)) {
     return true;
   }
 
@@ -116,7 +109,7 @@ const filteredStays = computed(() =>
             실제 재고와 최종 금액은 예약 단계에서 다시 확인됩니다.
           </p>
         </div>
-        <StaySearch variant="compact" />
+        <StaySearch :stays="stayResults" variant="compact" />
       </div>
     </section>
 

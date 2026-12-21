@@ -251,6 +251,14 @@ class BookingRepository:
             )
         )
 
+    def lock_for_checkout(self, organization_id: str, reservation_id: str) -> Reservation | None:
+        return self.db.scalar(
+            select(Reservation).where(
+                Reservation.id == reservation_id,
+                Reservation.organization_id == organization_id,
+            ).with_for_update()
+        )
+
     def find_reservation_by_idempotency_key(
         self,
         organization_id: str,

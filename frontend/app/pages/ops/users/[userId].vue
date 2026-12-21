@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { mockOpsAdapter } from "~/adapters/ops/mock-ops-adapter";
+import type { OpsAdapter } from "~/adapters/ops/mock-ops-adapter";
+const { $opsAdapter } = useNuxtApp() as unknown as { $opsAdapter: OpsAdapter };
 import type { SupportUserStatus } from "~/features/ops/user-support/types";
 import { opsRoutes } from "~/routes/ops-routes";
 
@@ -7,7 +8,7 @@ definePageMeta({ layout: "ops", middleware: ["ops-auth"] });
 
 const route = useRoute();
 const userId = String(route.params.userId);
-const { data: user } = await useAsyncData(`ops-user-${userId}`, () => mockOpsAdapter.getUser(userId));
+const { error, pending, data: user } = await useAsyncData(`ops-user-${userId}`, () => $opsAdapter.getUser(userId), { server: false });
 useHead({ title: computed(() => `${user.value?.name ?? "사용자"} | Flexible Stay Ops`) });
 
 const statusLabel: Record<SupportUserStatus, string> = { ACTIVE: "활성", INVITED: "초대", BLOCKED: "차단" };
@@ -18,6 +19,9 @@ const formatDateTime = (value: string | null) => value
 
 <template>
   <section class="ops-page">
+    <p v-if="pending" role="status">불러오는 중입니다.</p>
+    <p v-else-if="error" role="alert">조회하지 못했습니다. 내부 운영 권한과 연결을 확인해 주세요.</p>
+    <template v-else>
     <NuxtLink :to="opsRoutes.users" class="ops-back">← 사용자 목록</NuxtLink>
     <template v-if="user">
       <header class="ops-page-heading">
@@ -37,14 +41,13 @@ const formatDateTime = (value: string | null) => value
           </dl>
         </article>
         <aside class="ops-card ops-panel">
-          <h2>지원 현황</h2>
-          <p class="ticket-count">{{ user.openTicketCount }}<small>열린 요청</small></p>
-          <p class="helper">상담 이력과 계정 제어 기능은 고객 지원 API 연결 후 제공됩니다.</p>
-          <button class="ops-button secondary" type="button" disabled>지원 이력 열기</button>
+          <h2>운영 공간</h2>
+          <p class="ticket-count">{{ user.workspaceCount }}<small>활성 멤버십</small></p>
         </aside>
       </div>
     </template>
     <div v-else class="ops-card ops-empty">사용자를 찾을 수 없습니다.</div>
+    </template>
   </section>
 </template>
 

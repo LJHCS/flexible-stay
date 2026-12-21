@@ -7,6 +7,7 @@ from fastapi import HTTPException, status
 from app.db.base import utcnow
 from app.db.models import ExceptionTask
 from app.domains.exceptions.repository import ExceptionRepository, ExceptionTaskFactory
+from app.domains.workspace.policy import read_policy
 
 
 class ExceptionQueueService:
@@ -23,7 +24,8 @@ class ExceptionQueueService:
         created_or_updated = 0
         created_or_updated += self._ensure_reservation_approval_exceptions(organization_id, now)
         created_or_updated += self._ensure_hold_expiring_exceptions(organization_id, now)
-        created_or_updated += self._ensure_payment_exceptions(organization_id, now)
+        if read_policy(self.repository.db, organization_id).paymentReminder:
+            created_or_updated += self._ensure_payment_exceptions(organization_id, now)
         created_or_updated += self._ensure_field_operation_exceptions(organization_id, now)
         self.repository.commit()
         return created_or_updated

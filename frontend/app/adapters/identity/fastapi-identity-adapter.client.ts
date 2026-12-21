@@ -190,6 +190,7 @@ export class FastApiIdentityAdapter implements IdentityAdapter {
     expiresAt = this.accessTokenExpiresAt,
   ): IdentitySession {
     return {
+      portal: identity.portal,
       user: mapUser(identity),
       workspaceMemberships: mapMemberships(identity.workspaceMemberships),
       opsAccess: mapOpsAccess(identity.opsAccess),

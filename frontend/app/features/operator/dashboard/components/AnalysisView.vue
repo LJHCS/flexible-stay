@@ -14,6 +14,7 @@ import type {
 } from "../types";
 import ConfirmedInventoryChart from "./ConfirmedInventoryChart.vue";
 import MoveActivityChart from "./MoveActivityChart.vue";
+import MonthlyReport from "./MonthlyReport.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -168,7 +169,7 @@ onBeforeUnmount(() => {
     <header class="analysis-heading">
       <div>
         <h1>분석·보고서</h1>
-        <p>선택한 지점의 확정 재고와 입퇴실 일정을 확인합니다.</p>
+        <p>선택한 지점의 월별 수납과 지급, 객실 재고와 입퇴실 일정을 확인합니다.</p>
       </div>
       <NuxtLink class="home-link" :to="homeLocation">운영 홈으로</NuxtLink>
     </header>
@@ -191,10 +192,7 @@ onBeforeUnmount(() => {
         <div><dt>기준일</dt><dd>{{ reportAsOf ?? '확인 중' }}</dd></div>
       </dl>
 
-      <section class="financial-pending" aria-labelledby="financial-report-title">
-        <h2 id="financial-report-title">월별 매출·비용·운영이익</h2>
-        <p>월별 매출·비용 보고서는 집계 연결 후 제공됩니다.</p>
-      </section>
+      <MonthlyReport :slug="workspaceSlug" :building-id="selectedBuildingId" :as-of="reportAsOf" />
 
       <ConfirmedInventoryChart
         :key="`inventory-${workspaceSlug}-${selectedBuildingId ?? 'all'}-${selectedAsOf ?? 'today'}`"

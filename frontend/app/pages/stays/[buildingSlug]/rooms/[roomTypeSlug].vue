@@ -204,12 +204,11 @@ useSeoMeta({
           </template>
 
           <section v-else class="room-content-section room-policy-summary">
-            <p class="eyebrow">API information</p>
-            <h2>현재 공개 API가 제공하는 범위</h2>
-            <p>
-              위치, 면적, 욕실, 사진, 편의시설과 상세 운영 정책은 현재 공개 응답에
-              포함되지 않아 임의 정보로 채우지 않습니다.
+            <h2>입주·퇴실 안내</h2>
+            <p v-if="stay.checkInTime || stay.checkOutTime">
+              입주 {{ stay.checkInTime || "별도 문의" }} · 퇴실 {{ stay.checkOutTime || "별도 문의" }}
             </p>
+            <p>예약 요청 후 운영자가 승인하면 예약이 확정됩니다.</p>
             <div class="room-policy-summary__items">
               <div>
                 <strong>선택 숙박 기간</strong>

@@ -5,6 +5,7 @@ import type {
 import type { WorkspaceMember } from "../../features/operator/members/types";
 import type {
   OperatorWorkspaceProfile,
+  OperatingPolicy,
   WorkspaceNotificationPreference,
 } from "../../features/operator/workspace/types";
 import type {
@@ -175,6 +176,27 @@ export class ApiWorkspaceAdapter implements OperatorWorkspaceAdapter {
       if (!session || !this.authTokenProvider.getAccessToken()) throw error;
       return fetchOnce();
     }
+  }
+
+  createFirstWorkspace(input: Pick<OperatorWorkspaceProfile, "name" | "kind"> & {
+    buildingName: string; address: string;
+  }) {
+    return this.request<{slug: string; buildingId: string}>("/admin/workspaces/first", {
+      method: "POST", body: { ...input },
+    });
+  }
+
+  getPolicy(slug: string) {
+    return this.request<OperatingPolicy>(
+      `/admin/organizations/${this.resolveOrganizationId(slug)}/workspace/policy`,
+    );
+  }
+
+  savePolicy(slug: string, policy: OperatingPolicy) {
+    return this.request<OperatingPolicy>(
+      `/admin/organizations/${this.resolveOrganizationId(slug)}/workspace/policy`,
+      { method: "PATCH", body: { ...policy } },
+    );
   }
 
   async getProfile(workspaceSlug: string) {

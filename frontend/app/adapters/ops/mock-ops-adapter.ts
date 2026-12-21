@@ -10,6 +10,7 @@ import { supportUsers } from "~/features/ops/user-support/mocks/users.mock";
 import type { SupportUser } from "~/features/ops/user-support/types";
 
 export interface OpsAdapter extends ReviewAdapter {
+  summary(): Promise<{workspaces: number; users: number; active: number; onboarding: number}>;
   listWorkspaces(): Promise<readonly ManagedWorkspace[]>;
   getWorkspace(workspaceId: string): Promise<ManagedWorkspace | null>;
   listUsers(): Promise<readonly SupportUser[]>;
@@ -46,6 +47,15 @@ export class MockOpsAdapter implements OpsAdapter {
     };
     this.reviews.splice(reviewIndex, 1, updated);
     return updated;
+  }
+
+  async summary() {
+    return {
+      workspaces: managedWorkspaces.length,
+      users: supportUsers.length,
+      active: managedWorkspaces.filter((w) => w.status === "ACTIVE").length,
+      onboarding: managedWorkspaces.filter((w) => w.status === "ONBOARDING").length,
+    };
   }
 
   async listWorkspaces(): Promise<readonly ManagedWorkspace[]> {

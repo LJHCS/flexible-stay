@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { mockOpsAdapter } from "~/adapters/ops/mock-ops-adapter";
+import type { OpsAdapter } from "~/adapters/ops/mock-ops-adapter";
+const { $opsAdapter } = useNuxtApp() as unknown as { $opsAdapter: OpsAdapter };
 import type { SupportUserStatus } from "~/features/ops/user-support/types";
 import { opsRoutes } from "~/routes/ops-routes";
 
 definePageMeta({ layout: "ops", middleware: ["ops-auth"] });
 useHead({ title: "사용자 지원 | Flexible Stay Ops" });
 
-const { data: users } = await useAsyncData("ops-users", () => mockOpsAdapter.listUsers());
+const { error, pending, data: users } = await useAsyncData("ops-users", () => $opsAdapter.listUsers(), { server: false });
 const search = ref("");
 const status = ref<SupportUserStatus | "ALL">("ALL");
 const filteredUsers = computed(() => {
@@ -25,6 +26,9 @@ const formatLastSeen = (value: string | null) => value
 
 <template>
   <section class="ops-page">
+    <p v-if="pending" role="status">불러오는 중입니다.</p>
+    <p v-else-if="error" role="alert">조회하지 못했습니다. 내부 운영 권한과 연결을 확인해 주세요.</p>
+    <template v-else>
     <header class="ops-page-heading">
       <div><h1>사용자 지원</h1><p>일반회원과 운영자 계정을 검색하고 지원 상태를 확인합니다.</p></div>
       <span class="ops-badge">총 {{ users?.length ?? 0 }}명</span>
@@ -37,20 +41,20 @@ const formatLastSeen = (value: string | null) => value
     </div>
     <div class="ops-card ops-table-wrap">
       <table class="ops-table">
-        <thead><tr><th>사용자</th><th>접근 포털</th><th>워크스페이스</th><th>지원 요청</th><th>상태</th><th>최근 접속</th></tr></thead>
+        <thead><tr><th>사용자</th><th>접근 포털</th><th>워크스페이스</th><th>상태</th><th>최근 접속</th></tr></thead>
         <tbody>
           <tr v-for="user in filteredUsers" :key="user.id">
             <td><NuxtLink :to="opsRoutes.user(user.id)">{{ user.name }}</NuxtLink><br /><small>{{ user.email }}</small></td>
             <td>{{ user.portalAccess.join(" · ") }}</td>
             <td>{{ user.workspaceCount }}개</td>
-            <td>{{ user.openTicketCount }}건</td>
             <td><span class="ops-badge" :data-tone="tone(user.status)">{{ statusLabel[user.status] }}</span></td>
             <td>{{ formatLastSeen(user.lastSeenAt) }}</td>
           </tr>
-          <tr v-if="filteredUsers.length === 0"><td colspan="6" class="ops-empty">조건에 맞는 사용자가 없습니다.</td></tr>
+          <tr v-if="filteredUsers.length === 0"><td colspan="5" class="ops-empty">조건에 맞는 사용자가 없습니다.</td></tr>
         </tbody>
       </table>
     </div>
+    </template>
   </section>
 </template>
 

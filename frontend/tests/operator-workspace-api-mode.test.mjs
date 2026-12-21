@@ -57,7 +57,16 @@ test("API onboarding never pretends to create a workspace", () => {
   );
 
   assert.match(onboarding, /config\.public\.authMode/);
-  assert.match(onboarding, /if \(isApiMode\.value\) return/);
-  assert.match(onboarding, /워크스페이스 생성 API가 아직 없습니다/);
-  assert.match(onboarding, /v-else-if="submitted"/);
+  assert.match(onboarding, /await api\.createFirstWorkspace/);
+  assert.match(onboarding, /await identity\.refresh/);
+  assert.match(onboarding, /selectWorkspace\(created.slug\)/);
+  assert.doesNotMatch(onboarding, /워크스페이스 생성 API가 아직 없습니다/);
+});
+
+test("operator settings read and persist using the current workspace", () => {
+  const panel = source("app/components/operator/OperatorSettingsPanel.vue");
+  for (const method of ["getProfile", "updateProfile", "listMembers", "getBilling", "getNotificationPreferences", "updateNotificationPreferences"]) {
+    assert.ok(panel.includes("await api." + method));
+  }
+  assert.doesNotMatch(panel, /admin@flexiblestay.kr|프런트 UI 시안/);
 });

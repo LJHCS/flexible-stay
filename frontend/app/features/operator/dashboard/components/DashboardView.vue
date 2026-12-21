@@ -30,6 +30,7 @@ import { getDashboardMetricValues } from "../metric-values";
 import { buildDashboardScheduleGroups } from "../schedule-groups";
 import { createDashboardPreview } from "../mocks/dashboard-preview.mock";
 import CashOverview from "./CashOverview.vue";
+import type { OperationTask } from "../../operations/types";
 import DashboardFinanceCard from "./DashboardFinanceCard.vue";
 import DashboardScheduleGroups from "./DashboardScheduleGroups.vue";
 
@@ -52,6 +53,7 @@ const scheduleLoadState = ref<"loading" | "ready" | "error">("loading");
 const scheduleLoadError = ref("");
 const scheduleReservations = ref<OperatorReservationSummary[]>([]);
 const scheduleRooms = ref<OperatorRoom[]>([]);
+const operationsTasks = ref<OperationTask[] | null>();
 
 function toSingleQueryValue(value: unknown) {
   const candidate = Array.isArray(value) ? value[0] : value;
@@ -379,6 +381,7 @@ const scheduleGroupLinks = computed(() => ({
   // 객실 대표 상태로 필터링하면 같은 날 입퇴실하는 예약이 숨겨질 수 있습니다.
   arrival: allScheduleRoute.value,
   departure: allScheduleRoute.value,
+    cleaning: operatorRoutes.exceptions(workspaceSlug.value),
 }));
 
 const reportRoute = computed(() => ({
@@ -394,6 +397,7 @@ const scheduleGroups = computed(() => dashboardPreview.value?.groups ?? buildDas
   asOf: overview.value.asOf,
   reservations: scheduleReservations.value,
   rooms: scheduleRooms.value,
+  tasks: operationsTasks.value,
   buildingId: selectedBuildingId.value,
 }));
 
@@ -486,7 +490,7 @@ function handleException(id: string) {
       </div>
     </header>
 
-    <CashOverview v-if="!isMockDashboard" :key="workspaceSlug" :slug="workspaceSlug" :building-id="selectedBuildingId" :properties="properties" :as-of="overview.asOf" />
+    <CashOverview v-if="!isMockDashboard" :key="workspaceSlug" :slug="workspaceSlug" :building-id="selectedBuildingId" :properties="properties" :as-of="overview.asOf" @tasks="operationsTasks = $event" />
     <section class="metrics-grid" aria-label="오늘의 운영 지표">
       <article v-for="metric in metrics" :key="metric.label" class="metric-card" :data-tone="metric.tone">
 

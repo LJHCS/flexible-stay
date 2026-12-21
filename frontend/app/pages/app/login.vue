@@ -49,7 +49,7 @@ const handleSubmit = async () => {
 
 onMounted(async () => {
   if (
-    identity.isAuthenticated.value &&
+    identity.signedInFor("operator") &&
     identity.workspaceMemberships.value.length > 0
   ) {
     await navigateTo(redirectPath.value);

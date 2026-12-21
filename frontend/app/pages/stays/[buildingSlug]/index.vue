@@ -209,13 +209,7 @@ useSeoMeta({
         </ul>
       </div>
     </section>
-    <section v-else class="section section--tinted">
-      <div class="container section-heading">
-        <p class="eyebrow">API information</p>
-        <h2>위치·편의시설·운영 정책 정보는 아직 제공되지 않습니다</h2>
-        <p>현재 화면은 공개 API의 건물명, 객실 타입, 기간별 재고와 서버 견적만 표시합니다.</p>
-      </div>
-    </section>
+
   </div>
 
   <div v-else class="container empty-state">

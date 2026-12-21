@@ -25,7 +25,7 @@ async function handleSuccess() {
 
 onMounted(async () => {
   await identity.bootstrap();
-  if (identity.isAuthenticated.value) await navigateTo(redirectPath.value);
+  if (identity.signedInFor("consumer")) await navigateTo(redirectPath.value);
 });
 </script>
 

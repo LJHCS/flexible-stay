@@ -34,6 +34,12 @@ class AvailabilityRoom(BaseModel):
 
 
 class AvailabilityItem(BaseModel):
+    neighborhood: str | None = None
+    overview: str | None = None
+    overview_image: str | None = None
+    area: float | None = None
+    check_in_time: str | None = None
+    check_out_time: str | None = None
     building_id: str
     building_name: str
     room_type_id: str

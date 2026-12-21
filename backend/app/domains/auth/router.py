@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.db.session import get_db
-from app.domains.auth.dependencies import CurrentPrincipal, CurrentUser, require_csrf
+from app.domains.auth.dependencies import CurrentPrincipal, require_csrf
 from app.domains.auth.repository import AuthRepository
 from app.domains.auth.schemas import (
     AccessResponse,
@@ -199,11 +199,11 @@ def change_password(
 @router.get("/me", response_model=IdentityResponse)
 def me(
     response: Response,
-    current_user: CurrentUser,
+    principal: CurrentPrincipal,
     db: Annotated[Session, Depends(get_db)],
 ) -> IdentityResponse:
     response.headers["Cache-Control"] = "no-store"
-    return AuthService(AuthRepository(db)).get_identity(current_user.id)
+    return AuthService(AuthRepository(db)).get_identity(principal.user.id, principal.portal)
 
 
 @router.post(

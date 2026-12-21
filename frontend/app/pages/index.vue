@@ -1,19 +1,39 @@
 <script setup lang="ts">
 import StayCard from "~/features/consumer/stays/components/StayCard.vue";
 import StaySearch from "~/features/consumer/stays/components/StaySearch.vue";
-import {
-  buildings,
-  heroImage,
-  stays,
-} from "~/features/consumer/stays/mocks/public-stays.mock";
+import type { StayAdapter } from "~/adapters/consumer/stay-adapter";
+import type { Stay } from "~/features/consumer/stays/types";
+
+const { $consumerAdapter } = useNuxtApp() as unknown as { $consumerAdapter: StayAdapter };
+const stays = ref<readonly Stay[]>([]);
+const loading = ref(true);
+const failed = ref(false);
+async function load() {
+  loading.value = true;
+  failed.value = false;
+  try {
+    stays.value = await $consumerAdapter.listStays();
+  } catch {
+    failed.value = true;
+  } finally {
+    loading.value = false;
+  }
+}
+onMounted(load);
+const buildings = computed(() => [...new Map(stays.value.map(stay => [stay.buildingSlug, {
+  slug: stay.buildingSlug, name: stay.buildingName, hero: stay.image, district: stay.district,
+  tagline: stay.tagline,
+}])).values()]);
+const heroImage = computed(() => stays.value.find(s => s.image !== "/og.png")?.image
+  ?? "https://images.unsplash.com/photo-1600566753190-17f0baa2a6c3?auto=format&fit=crop&w=1800&q=88");
 
 useSeoMeta({
   title: "Flexible Stay | 한 달부터 시작하는 코리빙",
   description:
-    "서울의 성수, 연남, 신림에서 한 달부터 머물 수 있는 코리빙 공간을 찾아보세요.",
+    "한 달부터 머물 수 있는 코리빙 공간의 재고와 요금을 확인하세요.",
 });
 
-const recommendedStays = stays.filter((stay) => stay.availability !== "closed").slice(0, 3);
+const recommendedStays = computed(() => stays.value.filter((stay) => stay.availability !== "closed").slice(0, 3));
 </script>
 
 <template>
@@ -22,7 +42,7 @@ const recommendedStays = stays.filter((stay) => stay.availability !== "closed").
       <img
         class="home-hero__image"
         :src="heroImage"
-        alt="햇살이 드는 Flexible Stay의 거실"
+        alt="Flexible Stay 공간"
       />
       <div class="home-hero__shade" />
       <div class="container home-hero__content">
@@ -35,7 +55,7 @@ const recommendedStays = stays.filter((stay) => stay.availability !== "closed").
           가구와 생활 서비스가 준비된 집에서<br />
           계약 부담 없이 오늘의 생활을 시작하세요.
         </p>
-        <StaySearch />
+        <StaySearch :stays="stays" />
       </div>
     </section>
 
@@ -52,7 +72,10 @@ const recommendedStays = stays.filter((stay) => stay.availability !== "closed").
           </p>
         </div>
 
-        <div class="stay-grid stay-grid--featured">
+        <p v-if="loading" role="status">예약 가능한 공간을 찾고 있어요.</p>
+        <p v-else-if="failed" role="alert">공간 목록을 불러오지 못했어요. <button type="button" @click="load">다시 시도</button></p>
+        <p v-else-if="!recommendedStays.length">현재 기본 일정에 예약 가능한 공간이 없습니다. 날짜를 바꿔 검색해 주세요.</p>
+        <div v-else class="stay-grid stay-grid--featured">
           <StayCard v-for="stay in recommendedStays" :key="stay.id" :stay="stay" />
         </div>
 
@@ -65,12 +88,12 @@ const recommendedStays = stays.filter((stay) => stay.availability !== "closed").
       </div>
     </section>
 
-    <section id="locations" class="section section--tinted">
+    <section v-if="buildings.length" id="locations" class="section section--tinted">
       <div class="container">
         <div class="section-heading">
           <p class="eyebrow">Our neighborhoods</p>
           <h2>내 생활과 닮은 동네를 고르세요</h2>
-          <p>일과 취향, 이동 방식에 따라 세 가지 서울 생활을 준비했습니다.</p>
+          <p>현재 예약 가능한 지점의 위치와 객실을 확인하세요.</p>
         </div>
 
         <div class="location-grid">

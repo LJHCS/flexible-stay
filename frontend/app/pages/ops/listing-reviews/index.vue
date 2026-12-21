@@ -9,7 +9,7 @@ useHead({ title: "숙소 공개 심사 | Flexible Stay Ops" });
 const { $opsAdapter } = useNuxtApp() as unknown as {
   $opsAdapter: ReviewAdapter;
 };
-const { data: reviews, error, refresh } = await useAsyncData("ops-listing-reviews", () => $opsAdapter.listListingReviews());
+const { data: reviews, error, refresh } = await useAsyncData("ops-listing-reviews", () => $opsAdapter.listListingReviews(), { server: false });
 const status = ref<ListingReviewStatus | "ALL">("ALL");
 const filteredReviews = computed(() => (reviews.value ?? []).filter(
   (review) => status.value === "ALL" || review.status === status.value,

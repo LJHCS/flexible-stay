@@ -69,6 +69,25 @@ export function monthlyFlow(
   return { received, deposit, outgoing, net: received + deposit - outgoing };
 }
 
+export function monthlyReport(
+  charges: OperationCharge[],
+  settlements: OperationSettlement[],
+  asOf: string,
+) {
+  const end = new Date(asOf + "T00:00:00Z");
+  const bills = charges.map((charge) => ({
+    ...charge,
+    payments: charge.payments.filter((payment) => dateKey(payment.at) <= asOf),
+  }));
+  const paid = settlements.filter((item) => item.paidAt && dateKey(item.paidAt) <= asOf);
+  return Array.from({ length: 6 }, (_, i) => {
+    const month = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - i, 1))
+      .toISOString().slice(0, 7);
+    const flow = monthlyFlow(bills, paid, month);
+    return { month, ...flow, profit: flow.received - flow.outgoing };
+  });
+}
+
 export function matchingCharges(row: BankEntry, charges: OperationCharge[]) {
   const normalize = (s: string) => s.replace(/\s/g, "").toLowerCase();
   if (row.amount <= 0 || row.chargeId || row.reviewed) return [];

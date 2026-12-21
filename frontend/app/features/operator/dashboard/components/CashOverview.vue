@@ -16,6 +16,7 @@ import {
   type BankEntry,
 } from "../cash-flow";
 
+const emit = defineEmits<{ tasks: [tasks: OperationsPreview["tasks"] | null | undefined] }>();
 const props = defineProps<{
   slug: string;
   buildingId?: string;
@@ -136,6 +137,7 @@ async function load() {
     ? "?buildingId=" + encodeURIComponent(props.buildingId)
     : "";
   ledger.value = undefined;
+  emit("tasks", undefined);
   entries.value = [];
   failure.value = "";
   loadedBank.value = false;
@@ -147,6 +149,7 @@ async function load() {
     );
     if (id !== seq) return;
     ledger.value = data;
+    emit("tasks", data.tasks);
     if (management.value) {
       const rows = await api.operations<BankEntry[]>(
         props.slug,
@@ -158,6 +161,7 @@ async function load() {
       loadedBank.value = true;
     }
   } catch {
+    if (id === seq && !ledger.value) emit("tasks", null);
     if (id === seq)
       failure.value = ledger.value
         ? "거래내역을 불러오지 못했습니다."
@@ -165,7 +169,7 @@ async function load() {
   }
 }
 watch(
-  [() => props.buildingId, management],
+  [() => props.slug, () => props.buildingId, management],
   () => {
     panel.value = null;
     message.value = "";

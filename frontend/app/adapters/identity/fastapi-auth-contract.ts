@@ -27,6 +27,7 @@ export type FastApiSignupRequest = {
 };
 
 export type FastApiIdentityResponse = {
+  portal: Portal;
   id: string;
   email: string;
   name: string;

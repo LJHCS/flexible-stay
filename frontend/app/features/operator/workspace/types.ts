@@ -28,3 +28,19 @@ export interface WorkspaceSummary {
   roomCount: number;
 }
 
+export interface OperatingPolicy {
+  checkInTime: string;
+  checkOutTime: string;
+  exceptionRefresh: boolean;
+  cleaningTaskAutomation: boolean;
+  paymentReminder: boolean;
+}
+
+export const defaultPolicy: OperatingPolicy = {
+  checkInTime: "15:00",
+  checkOutTime: "11:00",
+  exceptionRefresh: true,
+  cleaningTaskAutomation: false,
+  paymentReminder: true,
+};
+

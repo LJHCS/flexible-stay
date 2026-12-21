@@ -14,6 +14,10 @@ import {
 import { useOperatorWorkspaceRoute } from "~/features/operator/composables/useOperatorWorkspaceRoute";
 import { operatorRoutes } from "~/routes/operator-routes";
 
+import { defaultPolicy } from "../../workspace/types";
+import { canManageWorkspace } from "~/types/workspace";
+import type { OperatorWorkspaceAdapter } from "~/adapters/operator/workspace-adapter";
+
 type PolicyTab = "booking" | "automation";
 
 const { workspaceSlug } = useOperatorWorkspaceRoute();
@@ -21,40 +25,66 @@ const activeTab = ref<PolicyTab>("booking");
 const savedNotice = ref("");
 let savedNoticeTimer: ReturnType<typeof setTimeout> | undefined;
 
-const defaults = {
-  checkInTime: "15:00",
-  checkOutTime: "11:00",
-  approvalMode: "review" as "review" | "auto",
-  requireRefundApproval: true,
-  exceptionRefresh: true,
-  cleaningTaskAutomation: true,
-  paymentReminder: true,
-};
-
-const form = reactive({ ...defaults });
+const { $workspaceAdapter: api } = useNuxtApp() as unknown as { $workspaceAdapter?: OperatorWorkspaceAdapter };
+const { activeMembership } = useOperatorWorkspace();
+const canEdit = computed(() => !!activeMembership.value && canManageWorkspace(activeMembership.value.role));
+const form = reactive({ ...defaultPolicy });
 const savedSnapshot = ref(JSON.stringify(form));
 const isDirty = computed(() => JSON.stringify(form) !== savedSnapshot.value);
+const loading = ref(true);
+const saving = ref(false);
+const error = ref("");
+const loaded = ref(false);
+let sequence = 0;
 
-function toggle(field: "requireRefundApproval" | "exceptionRefresh" | "cleaningTaskAutomation" | "paymentReminder") {
+function toggle(field: "exceptionRefresh" | "cleaningTaskAutomation" | "paymentReminder") {
   form[field] = !form[field];
 }
-
 function resetPolicy() {
-  Object.assign(form, defaults);
+  Object.assign(form, JSON.parse(savedSnapshot.value));
+  error.value = savedNotice.value = "";
 }
-
-function savePolicy() {
-  savedSnapshot.value = JSON.stringify(form);
-  savedNotice.value = "운영 정책 변경사항을 프런트 시안에 반영했습니다.";
-  if (savedNoticeTimer) clearTimeout(savedNoticeTimer);
-  savedNoticeTimer = setTimeout(() => {
-    savedNotice.value = "";
-  }, 2600);
+async function loadPolicy() {
+  const id = ++sequence;
+  error.value = savedNotice.value = "";
+  loaded.value = false;
+  loading.value = true;
+  saving.value = false;
+  try {
+    if (!api?.getPolicy) throw new Error();
+    const result = await api.getPolicy(workspaceSlug.value);
+    if (id !== sequence) return;
+    Object.assign(form, result);
+    savedSnapshot.value = JSON.stringify(form);
+    loaded.value = true;
+  } catch {
+    if (id === sequence) error.value = api?.getPolicy ? "정책을 불러오지 못했습니다." : "운영 정책은 API 연결 환경에서 관리할 수 있습니다.";
+  } finally {
+    if (id === sequence) loading.value = false;
+  }
 }
-
-onBeforeUnmount(() => {
-  if (savedNoticeTimer) clearTimeout(savedNoticeTimer);
-});
+async function savePolicy() {
+  if (!api?.savePolicy || !loaded.value || !canEdit.value || saving.value || !isDirty.value) return;
+  const id = sequence;
+  error.value = savedNotice.value = "";
+  saving.value = true;
+  try {
+    const result = await api.savePolicy(workspaceSlug.value, { ...form });
+    if (id !== sequence) return;
+    Object.assign(form, result);
+    savedSnapshot.value = JSON.stringify(form);
+    savedNotice.value = "운영 정책을 저장했습니다.";
+    clearTimeout(savedNoticeTimer);
+    savedNoticeTimer = setTimeout(() => { savedNotice.value = ""; }, 2600);
+  } catch {
+    if (id === sequence) error.value = "정책을 저장하지 못했습니다. 시간과 권한을 확인해 주세요.";
+  } finally {
+    if (id === sequence) saving.value = false;
+  }
+}
+onMounted(loadPolicy);
+watch(workspaceSlug, loadPolicy);
+onBeforeUnmount(() => { ++sequence; clearTimeout(savedNoticeTimer); });
 </script>
 
 <template>
@@ -65,11 +95,11 @@ onBeforeUnmount(() => {
         <h1>운영 정책·자동화</h1>
         <p>예약 승인부터 입퇴실, 반복 업무 자동화까지 실제 운영에 적용할 기준을 관리합니다.</p>
       </div>
-      <div class="header-actions">
-        <button type="button" class="reset-button" :disabled="!isDirty" @click="resetPolicy">
-          <RotateCcw :size="15" aria-hidden="true" /> 초기화
+      <div v-if="loaded && canEdit" class="header-actions">
+        <button type="button" class="reset-button" :disabled="!isDirty || saving" @click="resetPolicy">
+          <RotateCcw :size="15" aria-hidden="true" /> 변경 취소
         </button>
-        <button type="button" class="save-button" :disabled="!isDirty" @click="savePolicy">
+        <button type="button" class="save-button" :disabled="!isDirty || saving" @click="savePolicy">
           <Save :size="16" aria-hidden="true" /> 변경사항 적용
         </button>
       </div>
@@ -79,7 +109,7 @@ onBeforeUnmount(() => {
       <ShieldCheck :size="19" aria-hidden="true" />
       <div>
         <strong>운영 업무에 직접 적용되는 기준입니다.</strong>
-        <span>계정, 구성원, 알림 수신, 외부 연동과 구독 정보는 왼쪽 하단의 톱니바퀴에서 관리합니다.</span>
+        <span>기본 시간은 새 요금제에 적용됩니다. 기존 요금제와 예약은 변경되지 않습니다.</span>
       </div>
     </aside>
 
@@ -94,12 +124,14 @@ onBeforeUnmount(() => {
       </button>
     </nav>
 
-    <main class="policy-content">
+    <p v-if="loading" role="status">운영 정책을 불러오는 중입니다.</p>
+    <p v-if="error" role="alert">{{ error }} <button v-if="!loaded" type="button" @click="loadPolicy">다시 시도</button></p>
+    <fieldset v-if="loaded" class="policy-content" :disabled="!canEdit || saving" style="border:0;padding:0;margin:0;min-width:0">
       <template v-if="activeTab === 'booking'">
         <section class="policy-card">
           <header>
             <span class="section-icon"><CalendarClock :size="19" /></span>
-            <div><h2>입실·퇴실 시간</h2><p>새 예약과 현장 일정에 표시할 기본 운영 시간입니다.</p></div>
+            <div><h2>입실·퇴실 시간</h2><p>새 객실 요금제에 사용할 기본 시간입니다.</p></div>
           </header>
           <div class="field-grid">
             <label><span>기본 입실 시간</span><input v-model="form.checkInTime" type="time" /></label>
@@ -112,22 +144,7 @@ onBeforeUnmount(() => {
             <span class="section-icon"><ClipboardCheck :size="19" /></span>
             <div><h2>예약 승인 방식</h2><p>새 예약 요청이 접수됐을 때의 기본 처리 흐름입니다.</p></div>
           </header>
-          <div class="choice-grid">
-            <button type="button" :class="{ selected: form.approvalMode === 'review' }" @click="form.approvalMode = 'review'">
-              <span><strong>관리자 확인 후 승인</strong><small>예외·할 일에서 검토한 뒤 예약을 확정합니다.</small></span>
-              <Check v-if="form.approvalMode === 'review'" :size="18" />
-            </button>
-            <button type="button" :class="{ selected: form.approvalMode === 'auto' }" @click="form.approvalMode = 'auto'">
-              <span><strong>조건 충족 시 자동 승인</strong><small>재고와 결제 조건을 통과하면 자동으로 확정합니다.</small></span>
-              <Check v-if="form.approvalMode === 'auto'" :size="18" />
-            </button>
-          </div>
-        </section>
-
-        <section class="policy-card toggle-card">
-          <span class="section-icon"><ShieldCheck :size="19" /></span>
-          <div><h2>환불 관리자 승인</h2><p>환불과 보증금 정산을 완료하기 전에 관리자 확인을 요청합니다.</p></div>
-          <button type="button" class="switch" :class="{ on: form.requireRefundApproval }" :aria-pressed="form.requireRefundApproval" @click="toggle('requireRefundApproval')"><span /></button>
+          <p>관리자 확인 후 승인합니다. 자동 승인과 환불 처리는 지원하지 않습니다.</p>
         </section>
       </template>
 
@@ -135,17 +152,17 @@ onBeforeUnmount(() => {
         <section class="policy-card automation-card">
           <div class="automation-row">
             <span class="section-icon"><Clock3 :size="19" /></span>
-            <div><h2>예외 큐 자동 갱신</h2><p>예약, 수납, 청소와 시설 상태를 주기적으로 확인합니다.</p></div>
+            <div><h2>예외 큐 자동 갱신</h2><p>요청·작업 화면을 열 때 예외 목록을 갱신합니다.</p></div>
             <button type="button" class="switch" :class="{ on: form.exceptionRefresh }" :aria-pressed="form.exceptionRefresh" @click="toggle('exceptionRefresh')"><span /></button>
           </div>
           <div class="automation-row">
             <span class="section-icon"><Sparkles :size="19" /></span>
-            <div><h2>퇴실 후 청소 업무 준비</h2><p>체크아웃 완료 시 청소 업무를 생성할 준비 상태를 표시합니다.</p></div>
+            <div><h2>퇴실 후 청소 업무 준비</h2><p>퇴실을 완료하면 해당 객실의 청소 작업을 자동 등록합니다.</p></div>
             <button type="button" class="switch" :class="{ on: form.cleaningTaskAutomation }" :aria-pressed="form.cleaningTaskAutomation" @click="toggle('cleaningTaskAutomation')"><span /></button>
           </div>
           <div class="automation-row">
             <span class="section-icon"><BellRing :size="19" /></span>
-            <div><h2>결제 기한 알림 생성</h2><p>기한 임박과 미납 상태를 예외·할 일에 표시합니다.</p></div>
+            <div><h2>결제 기한 알림 생성</h2><p>목록 갱신 시 납부 기한이 지난 예약 청구를 작업에 추가합니다.</p></div>
             <button type="button" class="switch" :class="{ on: form.paymentReminder }" :aria-pressed="form.paymentReminder" @click="toggle('paymentReminder')"><span /></button>
           </div>
         </section>
@@ -159,13 +176,13 @@ onBeforeUnmount(() => {
           </nav>
         </section>
       </template>
-    </main>
+    </fieldset>
 
     <Transition name="notice">
       <p v-if="savedNotice" class="saved-notice" role="status"><Check :size="15" />{{ savedNotice }}</p>
     </Transition>
 
-    <p class="frontend-note">현재는 프런트 UI 단계이며 변경사항은 서버에 저장되지 않습니다.</p>
+    <p v-if="loaded && !canEdit">정책 변경은 관리자만 가능합니다.</p>
   </div>
 </template>
 

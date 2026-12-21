@@ -7,6 +7,7 @@ type SearchVariant = "hero" | "compact";
 const props = withDefaults(
   defineProps<{
     variant?: SearchVariant;
+    stays?: readonly { district: string; buildingName: string }[];
   }>(),
   {
     variant: "hero",
@@ -14,8 +15,10 @@ const props = withDefaults(
 );
 
 const route = useRoute();
-const dataMode = String(useRuntimeConfig().public.dataMode ?? "mock");
-const supportsLocationSearch = dataMode !== "api";
+const locations = computed(() => [...new Set((props.stays ?? []).map(stay =>
+  stay.district && stay.district !== "위치 정보 미제공" ? stay.district : stay.buildingName,
+))]);
+const supportsLocationSearch = computed(() => locations.value.length > 0 || location.value !== "전체 지역");
 const defaultPeriod = createDefaultStayPeriod();
 
 const queryValue = (value: unknown, fallback: string) => {
@@ -26,17 +29,15 @@ const queryValue = (value: unknown, fallback: string) => {
   return fallback;
 };
 
-const location = ref(
-  supportsLocationSearch
-    ? queryValue(route.query.location, "서울 전체")
-    : "서울 전체",
-);
+const location = ref(queryValue(route.query.location, "전체 지역"));
+watch(() => route.query.location, value => { location.value = queryValue(value, "전체 지역"); });
 const checkIn = ref(queryValue(route.query.checkIn, defaultPeriod.checkIn));
 const checkOut = ref(queryValue(route.query.checkOut, defaultPeriod.checkOut));
 const guests = ref(queryValue(route.query.guests, "1"));
 
 const minimumCheckOut = computed(() => {
   const date = new Date(`${checkIn.value}T00:00:00Z`);
+  if (!Number.isFinite(date.getTime())) return defaultPeriod.checkOut;
   date.setUTCDate(date.getUTCDate() + 1);
   return date.toISOString().slice(0, 10);
 });
@@ -45,7 +46,7 @@ const submitSearch = async () => {
   await navigateTo({
     path: "/stays",
     query: {
-      location: location.value,
+      location: location.value === "전체 지역" ? undefined : location.value,
       checkIn: checkIn.value,
       checkOut: checkOut.value,
       guests: guests.value,
@@ -68,12 +69,10 @@ const submitSearch = async () => {
         name="location"
         aria-label="지역 선택"
         :disabled="!supportsLocationSearch"
-        :title="supportsLocationSearch ? undefined : '현재 공개 API는 지역 필터를 제공하지 않습니다.'"
       >
-        <option>서울 전체</option>
-        <option>성수</option>
-        <option>연남</option>
-        <option>신림</option>
+        <option>전체 지역</option>
+        <option v-if="location !== '전체 지역' && !locations.includes(location)">{{ location }}</option>
+        <option v-for="place in locations" :key="place">{{ place }}</option>
       </select>
     </label>
 

@@ -12,6 +12,12 @@ import {
   X,
 } from "@lucide/vue";
 import type { Component } from "vue";
+import type { OperatorWorkspaceAdapter, WorkspaceBillingSnapshot } from "~/adapters/operator/workspace-adapter";
+import type { WorkspaceNotificationPreference } from "~/features/operator/workspace/types";
+import type { WorkspaceMember } from "~/features/operator/members/types";
+import { operatorRoutes } from "~/routes/operator-routes";
+import { canManageWorkspace } from "~/types/workspace";
+import ChangePasswordDialog from "~/features/identity/components/ChangePasswordDialog.vue";
 
 type SettingsTab =
   | "account"
@@ -66,20 +72,55 @@ const settingsNavigation: SettingsNavigationItem[] = [
   },
 ];
 
-const form = reactive({
-  adminName: "운영 관리자",
-  adminEmail: "admin@flexiblestay.kr",
-  adminPhone: "010-0000-0000",
-  emailNotification: true,
-  messageNotification: false,
+const identity = useIdentity();
+const { activeMembership } = useOperatorWorkspace();
+const slug = computed(() => activeMembership.value?.workspace.slug ?? "");
+const canEdit = computed(() => !!activeMembership.value && canManageWorkspace(activeMembership.value.role));
+const isApi = useRuntimeConfig().public.dataMode === "api";
+const { $workspaceAdapter: api } = useNuxtApp() as unknown as { $workspaceAdapter?: OperatorWorkspaceAdapter };
+const form = reactive({ contactName: "", contactEmail: "", contactPhone: "" });
+const members = ref<readonly WorkspaceMember[]>([]);
+const notifications = ref<WorkspaceNotificationPreference[]>([]);
+const billing = ref<WorkspaceBillingSnapshot>();
+const loading = ref(false);
+const saving = ref(false);
+const contactForm = ref<HTMLFormElement>();
+const passwordOpen = ref(false);
+const loadError = ref("");
+const saveError = ref("");
+const roleLabels = { OWNER: "소유자", ADMIN: "관리자", MANAGER: "매니저", STAFF: "스태프", VIEWER: "조회 전용" };
+const statusLabels = { ACTIVE: "활성", INVITED: "초대 대기", SUSPENDED: "중지" };
+let request = 0;
+const editable = computed(() => canEdit.value && ["account", "notifications"].includes(activeTab.value));
+async function load() {
+  const id = ++request;
+  savedNotice.value = saveError.value = loadError.value = "";
+  loading.value = true;
+  try {
+    if (!api || !slug.value) throw new Error();
+    if (activeTab.value === "account") {
+      const { contactName, contactEmail, contactPhone } = await api.getProfile(slug.value);
+      if (id === request) Object.assign(form, { contactName, contactEmail, contactPhone });
+    } else if (activeTab.value === "members") {
+      const rows = await api.listMembers(slug.value);
+      if (id === request) members.value = rows;
+    } else if (activeTab.value === "notifications") {
+      const rows = await api.getNotificationPreferences(slug.value);
+      if (id === request) notifications.value = [...rows];
+    } else if (activeTab.value === "system") {
+      const result = await api.getBilling(slug.value);
+      if (id === request) billing.value = result;
+    }
+  } catch {
+    if (id === request) loadError.value = "설정을 불러오지 못했습니다. 지점과 계정 권한을 확인해 주세요.";
+  } finally {
+    if (id === request) loading.value = false;
+  }
+}
+watch([settingsOpen, slug, activeTab], ([open]) => {
+  if (open) void load();
+  else ++request;
 });
-
-const roles = [
-  { name: "운영사 관리자", scope: "전체 지점·설정", tone: "primary" },
-  { name: "PM·매니저", scope: "허용 지점 운영", tone: "blue" },
-  { name: "현장 담당자", scope: "작업·객실 상태", tone: "green" },
-  { name: "회계 담당", scope: "결제·정산", tone: "amber" },
-];
 
 const integrations = [
   { name: "가상계좌·결제", description: "입금 확인과 대사 자동화", status: "연결 전" },
@@ -93,15 +134,32 @@ const activeTabLabel = computed(
 );
 
 function closeSettings() {
-  settingsOpen.value = false;
+  if (!saving.value && !passwordOpen.value) settingsOpen.value = false;
 }
 
-function saveSettings() {
-  savedNotice.value = `${activeTabLabel.value} 변경사항을 프런트 시안에 반영했습니다.`;
-  if (savedNoticeTimer) clearTimeout(savedNoticeTimer);
-  savedNoticeTimer = setTimeout(() => {
-    savedNotice.value = "";
-  }, 2600);
+async function saveSettings() {
+  if (!api || saving.value || !editable.value || loading.value || loadError.value) return;
+  const id = request;
+  saving.value = true;
+  savedNotice.value = saveError.value = "";
+  try {
+    if (activeTab.value === "account") {
+      const result = await api.updateProfile({ workspaceSlug: slug.value, patch: { ...form } });
+      if (id !== request) return;
+      Object.assign(form, { contactName: result.contactName, contactEmail: result.contactEmail, contactPhone: result.contactPhone });
+    } else {
+      const rows = await api.updateNotificationPreferences(slug.value, notifications.value);
+      if (id !== request) return;
+      notifications.value = [...rows];
+    }
+    savedNotice.value = isApi ? activeTabLabel.value + " 설정을 저장했습니다." : "데모에만 적용했습니다.";
+    if (savedNoticeTimer) clearTimeout(savedNoticeTimer);
+    savedNoticeTimer = setTimeout(() => { savedNotice.value = ""; }, 2600);
+  } catch {
+    if (id === request) saveError.value = "저장하지 못했습니다. 입력값과 계정 권한을 확인해 주세요.";
+  } finally {
+    saving.value = false;
+  }
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -164,7 +222,7 @@ onBeforeUnmount(() => {
                 :key="item.id"
                 type="button"
                 :class="{ active: activeTab === item.id }"
-                @click="activeTab = item.id"
+                :disabled="saving" @click="activeTab = item.id"
               >
                 <span class="navigation-icon" aria-hidden="true">
                   <component :is="item.icon" :size="18" />
@@ -177,76 +235,65 @@ onBeforeUnmount(() => {
 
               <div class="settings-note">
                 <ShieldCheck :size="18" aria-hidden="true" />
-                <strong>프런트 UI 시안</strong>
-                <p>현재 변경사항은 서버에 저장되지 않습니다.</p>
+                <strong>{{ activeMembership?.workspace.name }}</strong>
+                <p>{{ isApi ? "로그인한 계정의 운영 공간" : "데모 환경" }} · {{ activeMembership && roleLabels[activeMembership.role] }}</p>
               </div>
             </nav>
 
             <main class="settings-content">
-              <template v-if="activeTab === 'account'">
+              <p v-if="loading" role="status">설정을 불러오는 중입니다.</p>
+              <p v-else-if="loadError" role="alert">{{ loadError }} <button type="button" @click="load">다시 시도</button></p>
+              <template v-else-if="activeTab === 'account'">
                 <div class="content-heading">
                   <span class="heading-icon"><UserRound :size="20" /></span>
-                  <div><h3>관리자 계정</h3><p>현재 로그인한 관리자의 프로필과 보안 정보를 관리합니다.</p></div>
+                  <div><h3>{{ identity.user.value?.name }}</h3><p>{{ identity.user.value?.email }}</p></div>
                 </div>
-
+                <section class="settings-card account-actions" v-if="identity.canChangePassword">
+                  <div><span class="row-icon"><ShieldCheck :size="18" /></span><div><h4>로그인 보안</h4><p>현재 계정의 비밀번호를 변경합니다.</p></div></div>
+                  <button type="button" @click="passwordOpen = true">비밀번호 변경</button>
+                </section>
                 <section class="settings-card">
-                  <div class="card-heading"><h4>프로필 정보</h4><p>운영 화면과 활동 기록에 표시되는 정보입니다.</p></div>
-                  <div class="field-grid">
-                    <label><span>이름</span><input v-model="form.adminName" type="text" /></label>
-                    <label><span>연락처</span><input v-model="form.adminPhone" type="tel" /></label>
-                    <label class="full-field"><span>이메일</span><input v-model="form.adminEmail" type="email" /></label>
-                  </div>
+                  <div class="card-heading"><h4>운영 공간 담당자</h4><p>구성원과 공유하는 업무 연락처입니다. 로그인 이메일은 바뀌지 않습니다.</p></div>
+                  <form ref="contactForm" class="field-grid" @submit.prevent="saveSettings">
+                    <label><span>담당자 이름</span><input v-model="form.contactName" maxlength="200" :disabled="!canEdit || saving" /></label>
+                    <label><span>연락처</span><input v-model="form.contactPhone" maxlength="80" type="tel" :disabled="!canEdit || saving" /></label>
+                    <label class="full-field"><span>담당자 이메일</span><input v-model="form.contactEmail" maxlength="320" type="email" :disabled="!canEdit || saving" /></label>
+                  </form>
                 </section>
-
-                <section class="settings-card account-actions">
-                  <div>
-                    <span class="row-icon"><ShieldCheck :size="18" /></span>
-                    <div><h4>비밀번호·보안</h4><p>비밀번호 변경과 로그인 세션을 확인합니다.</p></div>
-                  </div>
-                  <button type="button">보안 설정 열기</button>
-                </section>
+                <NuxtLink class="secondary-action" :to="operatorRoutes.settings(slug)" @click="closeSettings">운영 공간 정보 보기</NuxtLink>
               </template>
-
               <template v-else-if="activeTab === 'members'">
-                <div class="content-heading">
-                  <span class="heading-icon"><UsersRound :size="20" /></span>
-                  <div><h3>구성원·권한</h3><p>업무 역할에 따라 접근 가능한 기능을 구분합니다.</p></div>
-                </div>
+                <div class="content-heading"><h3>구성원·권한 {{ members.length }}명</h3></div>
                 <section class="settings-card role-list">
-                  <div v-for="role in roles" :key="role.name" class="role-row">
-                    <span class="role-dot" :data-tone="role.tone" />
-                    <div><strong>{{ role.name }}</strong><small>{{ role.scope }}</small></div>
-                    <button type="button">권한 보기</button>
+                  <div v-for="member in members" :key="member.id" class="role-row">
+                    <span class="role-dot" data-tone="primary" />
+                    <div><strong>{{ member.name }}</strong><small>{{ member.email }}</small></div>
+                    <span>{{ roleLabels[member.role] }} · {{ statusLabels[member.status] }}</span>
                   </div>
                 </section>
-                <button type="button" class="secondary-action"><UsersRound :size="16" /> 구성원 관리 화면 열기</button>
+                <NuxtLink class="secondary-action" :to="operatorRoutes.members(slug)" @click="closeSettings">구성원 관리 화면 열기</NuxtLink>
               </template>
-
               <template v-else-if="activeTab === 'notifications'">
-                <div class="content-heading">
-                  <span class="heading-icon"><Bell :size="20" /></span>
-                  <div><h3>알림 설정</h3><p>운영 알림을 받을 관리자 채널을 선택합니다.</p></div>
-                </div>
-                <section class="settings-card">
-                  <div class="card-heading"><h4>관리자 수신 채널</h4><p>예약 변경과 중요 예외가 발생했을 때 사용할 채널입니다.</p></div>
+                <div class="content-heading"><div><h3>알림 설정</h3><p>운영 공간의 수신 설정을 저장합니다. 실제 발송은 외부 서비스 연결이 필요합니다.</p></div></div>
+                <section v-for="item in notifications" :key="item.id" class="settings-card">
+                  <div class="card-heading"><h4>{{ item.label }}</h4><p>{{ item.description }}</p></div>
                   <div class="channel-grid">
-                    <button type="button" :class="{ selected: form.emailNotification }" @click="form.emailNotification = !form.emailNotification"><span><Mail :size="15" /> 이메일</span><Check v-if="form.emailNotification" :size="16" /></button>
-                    <button type="button" :class="{ selected: form.messageNotification }" @click="form.messageNotification = !form.messageNotification"><span><Bell :size="15" /> 문자·카카오</span><Check v-if="form.messageNotification" :size="16" /></button>
+                    <button type="button" :disabled="!canEdit || saving" :aria-pressed="item.email" :class="{ selected: item.email }" @click="item.email = !item.email"><span><Mail :size="15" /> 이메일</span><Check v-if="item.email" :size="16" /></button>
+                    <button type="button" :disabled="!canEdit || saving" :aria-pressed="item.sms" :class="{ selected: item.sms }" @click="item.sms = !item.sms"><span><Bell :size="15" /> 문자</span><Check v-if="item.sms" :size="16" /></button>
                   </div>
                 </section>
               </template>
-
               <template v-else-if="activeTab === 'integrations'">
                 <div class="content-heading">
                   <span class="heading-icon"><PlugZap :size="20" /></span>
-                  <div><h3>외부 연동</h3><p>결제, 예약 채널, 메시지와 회계 서비스를 연결합니다.</p></div>
+                  <div><h3>외부 연동</h3><p>별도 계약과 인증이 필요한 외부 서비스입니다.</p></div>
                 </div>
                 <div class="integration-grid">
                   <article v-for="integration in integrations" :key="integration.name" class="integration-card">
                     <span class="integration-icon"><PlugZap :size="18" /></span>
                     <div><h4>{{ integration.name }}</h4><p>{{ integration.description }}</p></div>
                     <span class="connection-status">{{ integration.status }}</span>
-                    <button type="button">연결 준비</button>
+
                   </article>
                 </div>
               </template>
@@ -256,35 +303,37 @@ onBeforeUnmount(() => {
                   <span class="heading-icon"><CreditCard :size="20" /></span>
                   <div><h3>구독·시스템</h3><p>이용 범위와 시스템 활동 기록을 확인합니다.</p></div>
                 </div>
-                <section class="plan-card">
-                  <span>현재 환경</span>
-                  <strong>프런트 UI 시안</strong>
-                  <p>백엔드 구독 정보와 결제 기능은 아직 연결하지 않았습니다.</p>
-                  <div><span>활성 객실 <b>—</b></span><span>다음 청구일 <b>연결 전</b></span></div>
+                <section v-if="billing" class="plan-card">
+                  <span>운영 공간 이용 현황</span>
+                  <strong>{{ billing.subscription.planName }}</strong>
+                  <p>활성 객실 {{ billing.subscription.activeRooms }}실 · 청구서 {{ billing.invoices.length }}건</p>
+                  <p>실제 결제는 연결되어 있지 않습니다.</p>
                 </section>
-                <section class="settings-card system-list">
-                  <button type="button"><span><strong>감사 로그</strong><small>사용자와 자동화 처리 기록</small></span><span>준비 중</span></button>
-                  <button type="button"><span><strong>데이터 내보내기</strong><small>운영 데이터를 파일로 내려받기</small></span><span>준비 중</span></button>
-                </section>
+                <NuxtLink class="secondary-action" :to="operatorRoutes.billing(slug)" @click="closeSettings">구독 상세 보기</NuxtLink>
               </template>
             </main>
           </div>
 
           <footer class="settings-footer">
             <Transition name="notice"><span v-if="savedNotice" class="saved-notice"><Check :size="15" />{{ savedNotice }}</span></Transition>
-            <span v-if="!savedNotice" class="footer-hint">이 화면의 변경사항은 현재 브라우저에서만 확인됩니다.</span>
+            <span v-if="saveError" role="alert">{{ saveError }}</span>
+            <span v-else-if="!savedNotice" class="footer-hint">{{ canEdit ? activeMembership?.workspace.name : "조회 전용" }}</span>
             <div>
-              <button type="button" class="cancel-button" @click="closeSettings">닫기</button>
-              <button type="button" class="save-button" @click="saveSettings"><Save :size="16" /> 변경사항 적용</button>
+              <button type="button" class="cancel-button" :disabled="saving" @click="closeSettings">닫기</button>
+              <button v-if="editable && !loadError" type="button" class="save-button" :disabled="loading || saving" @click="activeTab === 'account' ? contactForm?.requestSubmit() : saveSettings()"><Save :size="16" /> {{ saving ? "저장 중…" : "저장" }}</button>
             </div>
           </footer>
         </section>
       </div>
     </Transition>
   </Teleport>
+  <ChangePasswordDialog v-if="passwordOpen" @close="passwordOpen = false" />
 </template>
 
 <style scoped>
+[role="alert"] { color: #ac342b; }
+.settings-dialog :disabled { opacity: .6; }
+.role-row, .content-heading { overflow-wrap: anywhere; }
 .settings-backdrop {
   position: fixed;
   inset: 0;

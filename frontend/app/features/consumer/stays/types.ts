@@ -18,6 +18,8 @@ export type StayQuote = {
 };
 
 export type Stay = {
+  checkInTime?: string;
+  checkOutTime?: string;
   id: string;
   buildingSlug: string;
   buildingName: string;

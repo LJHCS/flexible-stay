@@ -60,6 +60,12 @@ export type AvailabilityRoomApiResponse = {
 };
 
 export type AvailabilityItemApiResponse = {
+  neighborhood?: string | null;
+  overview?: string | null;
+  overview_image?: string | null;
+  area?: number | null;
+  check_in_time?: string | null;
+  check_out_time?: string | null;
   building_id: string;
   building_name: string;
   room_type_id: string;
@@ -142,16 +148,19 @@ export const normalizeAvailabilityItem = (
       ? "low"
       : "available";
 
+  const image = item.overview_image?.startsWith("https://") ? item.overview_image : "/og.png";
   return {
     id: `${item.building_id}:${item.room_type_id}`,
     buildingSlug: item.building_id,
     buildingName: item.building_name,
-    district: "위치 정보 미제공",
+    district: item.neighborhood || item.building_name,
     roomTypeSlug: item.room_type_id,
     roomTypeName: item.room_type_name,
-    tagline: "공개 API가 제공한 기간별 재고와 서버 견적입니다.",
+    tagline: item.overview || item.building_name,
+    checkInTime: item.check_in_time ?? undefined,
+    checkOutTime: item.check_out_time ?? undefined,
     capacity: item.capacity,
-    area: null,
+    area: item.area ?? null,
     bath: null,
     station: null,
     availableRoomCount: item.available_room_count,
@@ -163,8 +172,8 @@ export const normalizeAvailabilityItem = (
     availableFrom: checkIn,
     availability,
     unavailableReason,
-    image: "/og.png",
-    gallery: ["/og.png"],
+    image,
+    gallery: [image],
     features: [`예약 가능 객실 ${item.available_room_count}실`],
   };
 };

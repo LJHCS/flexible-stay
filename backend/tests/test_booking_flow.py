@@ -400,6 +400,9 @@ def test_guest_can_request_available_room_and_operator_can_approve() -> None:
 def test_operator_can_check_in_check_out_and_cancel_reservations() -> None:
     organization_id, _building_id, room_type_id = create_catalog()
 
+    policy = f"/api/v1/admin/organizations/{organization_id}/workspace/policy"
+    assert client.get(policy).json()["cleaningTaskAutomation"] is False
+    assert client.patch(policy, json={"cleaningTaskAutomation": True}).status_code == 200
     request_response = client.post(
         "/api/v1/public/reservation-requests",
         json={
@@ -436,6 +439,10 @@ def test_operator_can_check_in_check_out_and_cancel_reservations() -> None:
     assert check_out_response.status_code == 200
     assert check_out_response.json()["status"] == "CHECKED_OUT"
     assert check_out_response.json()["checked_out_at"] is not None
+    tasks = client.get(f"/api/v1/admin/organizations/{organization_id}/operations").json()["tasks"]
+    assert len(tasks) == 1 and tasks[0]["category"] == "청소"
+    assert tasks[0]["status"] == "open"
+
 
     with TestingSessionLocal() as db:
         reservation = db.scalar(select(Reservation).where(Reservation.id == reservation_id))

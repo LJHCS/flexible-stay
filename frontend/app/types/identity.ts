@@ -16,6 +16,7 @@ export type OpsAccess = {
 };
 
 export type IdentitySession = {
+  portal?: Portal;
   user: IdentityUser;
   workspaceMemberships: WorkspaceMembership[];
   opsAccess: OpsAccess | null;

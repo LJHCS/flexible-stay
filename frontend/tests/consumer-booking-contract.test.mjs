@@ -284,5 +284,8 @@ test("consumer booking screens do not restore fake monthly or timer semantics", 
   assert.match(mockAdapter, /stay\.buildingSlug === criteria\.buildingId/);
   assert.match(mockAdapter, /stay\.roomTypeSlug === criteria\.roomTypeId/);
   assert.match(detail, /v-if="!isApiDataMode"/);
-  assert.match(detail, /임의 정보로 채우지 않습니다/);
+  assert.match(detail, /stay.checkInTime/);
+  const home = source("app/pages/index.vue");
+  assert.doesNotMatch(home, /public-stays.mock/);
+  assert.match(home, /await \$consumerAdapter.listStays/);
 });

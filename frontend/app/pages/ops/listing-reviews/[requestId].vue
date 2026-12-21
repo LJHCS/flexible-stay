@@ -14,7 +14,7 @@ const { $opsAdapter } = useNuxtApp() as unknown as {
   $opsAdapter: ReviewAdapter;
 };
 const { data: review } = await useAsyncData(`ops-listing-review-${requestId}`, () =>
-  $opsAdapter.getListingReview(requestId),
+  $opsAdapter.getListingReview(requestId), { server: false },
 );
 useHead({ title: computed(() => `${review.value?.listingName ?? "숙소 심사"} | Flexible Stay Ops`) });
 

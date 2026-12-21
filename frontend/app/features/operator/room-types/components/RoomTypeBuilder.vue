@@ -288,8 +288,8 @@ function resetRatePlanForm() {
   ratePlanForm.baseDailyRent = 0;
   ratePlanForm.defaultDeposit = 0;
   ratePlanForm.defaultCleaningFee = 0;
-  ratePlanForm.defaultCheckInTime = "15:00";
-  ratePlanForm.defaultCheckOutTime = "11:00";
+  ratePlanForm.defaultCheckInTime = policyDefaults.value.checkInTime;
+  ratePlanForm.defaultCheckOutTime = policyDefaults.value.checkOutTime;
   ratePlanForm.status = "ACTIVE";
   ratePlanForm.validFrom = "";
   ratePlanForm.validTo = "";
@@ -384,10 +384,12 @@ onMounted(loadRoomType);
 watch([workspaceSlug, () => props.roomTypeId], () => {
   if (import.meta.client) loadRoomType();
 });
+const { defaults: policyDefaults, warning: policyWarning } = useRatePlanDefaults(workspaceSlug, () => [ratePlanForm]);
 </script>
 
 <template>
   <section v-if="isLoading" class="page-state" aria-live="polite">
+    <p v-if="policyWarning" role="alert">{{ policyWarning }}</p>
     <LoaderCircle class="spin" :size="22" aria-hidden="true" />
     <div><strong>객실 타입을 불러오는 중입니다.</strong><span>공통 구조, 시설, 요금제를 확인하고 있습니다.</span></div>
   </section>

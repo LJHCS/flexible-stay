@@ -18,8 +18,11 @@ test("initial inventory always creates an explicit rate plan with usable stay ti
   assert.match(adapter, /roomType\.baseDailyRent === null/);
   assert.match(adapter, /!Number\.isFinite\(Number\(roomType\.baseDailyRent\)\)/);
   assert.match(adapter, /rate_plan: this\.toRatePlanBody/);
-  assert.match(view, /defaultCheckInTime: "15:00"/);
-  assert.match(view, /defaultCheckOutTime: "11:00"/);
+  const defaults = source("app/features/operator/workspace/types.ts");
+  assert.match(defaults, /checkInTime: "15:00"/);
+  assert.match(defaults, /checkOutTime: "11:00"/);
+  assert.match(view, /defaultCheckInTime: policyDefaults.value.checkInTime/);
+  assert.match(view, /defaultCheckOutTime: policyDefaults.value.checkOutTime/);
   assert.match(adapter, /defaultCheckInTime: roomType\.defaultCheckInTime/);
   assert.match(adapter, /defaultCheckOutTime: roomType\.defaultCheckOutTime/);
   assert.match(adapter, /region: input\.building\.region/);

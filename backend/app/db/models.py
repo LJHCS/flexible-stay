@@ -118,6 +118,13 @@ class Workspace(Base, TimestampMixin):
     )
 
 
+class WorkspacePolicy(Base, TimestampMixin):
+    __tablename__ = "workspace_policy"
+
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), primary_key=True)
+    settings: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
 class WorkspaceMembership(Base):
     __tablename__ = "workspace_memberships"
     __table_args__ = (

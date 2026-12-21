@@ -290,11 +290,11 @@ class AuthService:
         self.repository.revoke_family(current.family_id, now)
         self.repository.commit()
 
-    def get_identity(self, user_id: str) -> IdentityResponse:
+    def get_identity(self, user_id: str, portal: Portal) -> IdentityResponse:
         user = self.repository.get_user(user_id)
         if user is None or not user_authentication_allowed(user):
             raise AuthenticationError
-        return self._identity_response(user)
+        return self._identity_response(user, portal)
 
     def _resolve_identifier(self, identifier: str) -> str | None:
         normalized = normalize_email(identifier)
@@ -341,13 +341,14 @@ class AuthService:
         return AccessResponse(
             access_token=create_access_token(user.id, portal),
             expires_in=settings.auth_access_token_ttl_seconds,
-            identity=self._identity_response(user),
+            identity=self._identity_response(user, portal),
         )
 
-    def _identity_response(self, user: User) -> IdentityResponse:
+    def _identity_response(self, user: User, portal: Portal) -> IdentityResponse:
         memberships = self.repository.list_workspace_memberships(user.id)
         staff_role = self.repository.get_platform_staff_role(user.id)
         return IdentityResponse(
+            portal=portal,
             id=user.id,
             email=user.email,
             name=user.name,

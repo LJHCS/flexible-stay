@@ -4,7 +4,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
   if (import.meta.server) return;
   const identity = useIdentity();
   await identity.bootstrap();
-  if (!identity.isAuthenticated.value) {
+  if (!identity.signedInFor("operator")) {
     return navigateTo({
       path: operatorRoutes.login,
       query: { redirect: to.fullPath },

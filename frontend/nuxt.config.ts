@@ -7,10 +7,10 @@ export default defineNuxtConfig({
   },
   runtimeConfig: {
     public: {
-      authMode: "mock",
-      dataMode: "mock",
+      authMode: "api",
+      dataMode: "api",
       apiBaseUrl: "http://localhost:8000/api/v1",
-      organizationId: "",
+      organizationId: "00000000-0000-0000-0000-000000000001",
     },
   },
   app: {

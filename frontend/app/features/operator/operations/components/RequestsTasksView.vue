@@ -169,13 +169,22 @@ const origins = [
   })),
 ] as { value: TaskOrigin | "all"; label: string }[];
 
-async function loadQueue(refreshSource = false) {
+const { $workspaceAdapter } = useNuxtApp() as unknown as {
+  $workspaceAdapter?: import("~/adapters/operator/workspace-adapter").OperatorWorkspaceAdapter;
+};
+async function loadQueue(refreshSource: boolean | "policy" = false) {
   const sequence = ++requestSequence;
   loading.value = true;
   loadError.value = "";
   try {
     if (!$exceptionAdapter) throw new Error("업무 목록을 불러올 수 없습니다.");
     const slug = workspaceSlug.value;
+    if (refreshSource === "policy") {
+      refreshSource = $workspaceAdapter?.getPolicy
+        ? (await $workspaceAdapter.getPolicy(slug)).exceptionRefresh
+        : true;
+      if (sequence !== requestSequence) return;
+    }
     if (refreshSource) await $exceptionAdapter.refresh(slug);
     const result = await $exceptionAdapter.listOpen(slug, { refresh: false });
     if (sequence === requestSequence) exceptions.value = [...result];
@@ -335,9 +344,9 @@ watch([workspaceSlug, selectedPropertyId], () => {
 });
 watch(workspaceSlug, () => {
   exceptions.value = [];
-  void loadQueue(true);
+  void loadQueue("policy");
 });
-onMounted(() => void loadQueue(true));
+onMounted(() => void loadQueue("policy"));
 onBeforeUnmount(() => {
   requestSequence += 1;
 });

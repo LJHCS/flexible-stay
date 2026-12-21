@@ -1,6 +1,7 @@
+import type { ManagedWorkspace } from "~/features/ops/workspace-management/types";
+import type { SupportUser } from "~/features/ops/user-support/types";
 import type { AuthTokenProvider } from "~/adapters/operator/api-operator-adapter";
 import {
-  MockOpsAdapter,
   type OpsAdapter,
 } from "~/adapters/ops/mock-ops-adapter";
 import type {
@@ -62,12 +63,32 @@ function normalizeReview(response: ListingReviewApiResponse): ListingReviewReque
   };
 }
 
-export class ApiOpsAdapter extends MockOpsAdapter implements OpsAdapter {
+export class ApiOpsAdapter implements OpsAdapter {
   constructor(
     private readonly apiBaseUrl: string,
     private readonly authTokenProvider?: AuthTokenProvider,
-  ) {
-    super();
+  ) {}
+
+  summary() {
+    return this.request<Awaited<ReturnType<OpsAdapter["summary"]>>>("/ops/summary");
+  }
+
+  listWorkspaces() {
+    return this.request<ManagedWorkspace[]>("/ops/workspaces");
+  }
+
+  async getWorkspace(id: string) {
+    const result = await this.request<ManagedWorkspace[]>("/ops/workspaces?workspace_id=" + encodeURIComponent(id));
+    return result[0] ?? null;
+  }
+
+  listUsers() {
+    return this.request<SupportUser[]>("/ops/users");
+  }
+
+  async getUser(id: string) {
+    const result = await this.request<SupportUser[]>("/ops/users?user_id=" + encodeURIComponent(id));
+    return result[0] ?? null;
   }
 
   private async request<T>(
@@ -95,14 +116,14 @@ export class ApiOpsAdapter extends MockOpsAdapter implements OpsAdapter {
     }
   }
 
-  override async listListingReviews(): Promise<readonly ListingReviewRequest[]> {
+  async listListingReviews(): Promise<readonly ListingReviewRequest[]> {
     const response = await this.request<ListingReviewApiResponse[]>(
       "/ops/listing-reviews",
     );
     return response.map(normalizeReview);
   }
 
-  override async getListingReview(
+  async getListingReview(
     requestId: string,
   ): Promise<ListingReviewRequest | null> {
     try {
@@ -116,7 +137,7 @@ export class ApiOpsAdapter extends MockOpsAdapter implements OpsAdapter {
     }
   }
 
-  override async decideListingReview(
+  async decideListingReview(
     requestId: string,
     decision: ListingReviewDecision,
   ): Promise<ListingReviewRequest> {

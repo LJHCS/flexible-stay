@@ -8,7 +8,7 @@ export type SupportUser = {
   status: SupportUserStatus;
   portalAccess: Array<"CONSUMER" | "OPERATOR">;
   workspaceCount: number;
-  openTicketCount: number;
+  openTicketCount?: number;
   createdAt: string;
   lastSeenAt: string | null;
 };

@@ -65,6 +65,8 @@ interface RoomTypeDraft {
   isPublished: boolean;
 }
 
+const { workspaceSlug } = useOperatorWorkspaceRoute();
+const { defaults: policyDefaults, warning: policyWarning } = useRatePlanDefaults(workspaceSlug, (): RoomTypeDraft[] => roomTypeDrafts.value);
 let nextDraftId = 1;
 
 const createRoomTypeDraft = (): RoomTypeDraft => ({
@@ -82,8 +84,8 @@ const createRoomTypeDraft = (): RoomTypeDraft => ({
   baseDailyRent: null,
   defaultDeposit: 0,
   defaultCleaningFee: 0,
-  defaultCheckInTime: "15:00",
-  defaultCheckOutTime: "11:00",
+  defaultCheckInTime: policyDefaults.value.checkInTime,
+  defaultCheckOutTime: policyDefaults.value.checkOutTime,
   ratePlanStatus: "ACTIVE",
   validFrom: "",
   validTo: "",
@@ -97,7 +99,7 @@ const createRoomTypeDraft = (): RoomTypeDraft => ({
   isPublished: true,
 });
 
-const { workspaceSlug } = useOperatorWorkspaceRoute();
+
 const route = useRoute();
 const { $operatorAdapter } = useNuxtApp() as unknown as {
   $operatorAdapter?: OperatorPropertyAdapter;
@@ -519,6 +521,7 @@ async function submitSetup() {
 
 <template>
   <div class="setup-page" :class="{ appending: existing }">
+    <p v-if="policyWarning" role="alert">{{ policyWarning }}</p>
     <header v-if="!existing" class="page-header">
       <div>
         <h1>{{ isFirstProperty ? "첫 지점을 등록하세요" : "새 지점을 추가하세요" }}</h1>

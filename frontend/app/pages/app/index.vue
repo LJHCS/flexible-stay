@@ -6,7 +6,7 @@ const identity = useIdentity();
 
 onMounted(async () => {
   await identity.bootstrap();
-  if (!identity.isAuthenticated.value) {
+  if (!identity.signedInFor("operator")) {
     await navigateTo(operatorRoutes.login);
     return;
   }

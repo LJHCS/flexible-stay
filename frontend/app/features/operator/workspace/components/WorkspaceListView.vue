@@ -17,7 +17,6 @@ const openWorkspace = async (slug: string) => {
         <h1>워크스페이스 선택</h1>
         <p>운영할 공간을 선택하면 해당 워크스페이스의 대시보드로 이동합니다.</p>
       </div>
-      <NuxtLink :to="operatorRoutes.onboarding">새 워크스페이스</NuxtLink>
     </header>
 
     <section v-if="operatorWorkspace.memberships.value.length" class="workspace-grid">

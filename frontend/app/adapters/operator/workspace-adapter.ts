@@ -8,12 +8,13 @@ import type {
 } from "../../features/operator/members/types";
 import type {
   OperatorWorkspaceProfile,
+  OperatingPolicy,
   WorkspaceNotificationPreference,
 } from "../../features/operator/workspace/types";
 
 export type UpdateWorkspaceProfileInput = {
   workspaceSlug: string;
-  patch: Omit<OperatorWorkspaceProfile, "slug">;
+  patch: Partial<Omit<OperatorWorkspaceProfile, "slug">>;
 };
 
 export type WorkspaceBillingSnapshot = {
@@ -22,6 +23,11 @@ export type WorkspaceBillingSnapshot = {
 };
 
 export interface OperatorWorkspaceAdapter {
+  createFirstWorkspace?(input: Pick<OperatorWorkspaceProfile, "name" | "kind"> & {
+    buildingName: string; address: string;
+  }): Promise<{ slug: string; buildingId: string }>;
+  getPolicy?(slug: string): Promise<OperatingPolicy>;
+  savePolicy?(slug: string, policy: OperatingPolicy): Promise<OperatingPolicy>;
   getProfile(workspaceSlug: string): Promise<OperatorWorkspaceProfile>;
   updateProfile(
     input: UpdateWorkspaceProfileInput,

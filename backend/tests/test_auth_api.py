@@ -247,6 +247,7 @@ def test_admin_alias_is_development_only_and_platform_role_is_separate(
     )
     assert operator_login.status_code == 200
     assert decode_access_token(operator_login.json()["accessToken"])["portal"] == "operator"
+    assert operator_login.json()["identity"]["portal"] == "operator"
     membership = operator_login.json()["identity"]["workspaceMemberships"][0]
     assert membership["workspace"]["id"] == ADMIN_WORKSPACE_ID
     assert membership["role"] == "OWNER"
@@ -285,6 +286,7 @@ def test_admin_alias_is_development_only_and_platform_role_is_separate(
         headers={"X-CSRF-Token": token},
     )
     assert ops_allowed.status_code == 200
+    assert ops_allowed.json()["identity"]["portal"] == "ops"
     assert ops_allowed.json()["identity"]["opsAccess"]["role"] == "SUPER_ADMIN"
 
     # Turning off the development switch also blocks the reserved account's
@@ -468,3 +470,38 @@ def test_admin_api_enforces_token_realm_workspace_and_write_role(
         },
     )
     assert viewer_write.status_code == 403
+
+
+def test_operator_can_create_first_workspace_and_only_staff_can_list_platform_data():
+    csrf = {"X-CSRF-Token": csrf_token()}
+    payload = {**signup_payload(), "portal": "operator"}
+    first = client.post("/api/v1/auth/signup", json=payload, headers=csrf).json()
+    operator = {"Authorization": f"Bearer {first['accessToken']}"}
+    create = "/api/v1/admin/workspaces/first"
+    body = {"kind": "BUSINESS", "name": "Test", "buildingName": "Branch", "address": "Seoul"}
+    response = client.post(create, headers=operator, json=body)
+    assert response.status_code == 201
+    assert client.post(create, headers=operator, json=body).status_code == 409
+    me = client.get("/api/v1/auth/me", headers=operator).json()
+    membership, = me["workspaceMemberships"]
+    assert membership["role"] == "OWNER"
+    assert response.json()["slug"] == membership["workspace"]["slug"]
+    policy = f"/api/v1/admin/organizations/{membership['workspace']['id']}/workspace/policy"
+    assert client.patch(policy, headers=operator, json={"checkInTime": "42:00"}).status_code == 422
+    assert client.patch(policy, headers=operator, json={"checkInTime": "16:30"}).status_code == 200
+    assert client.get(policy, headers=operator).json()["checkInTime"] == "16:30"
+    with TestingSessionLocal.begin() as db:
+        db.add(PlatformStaffRole(user_id=me["id"], role="SUPER_ADMIN", active=True))
+        db.scalar(select(WorkspaceMembership)).role = "VIEWER"
+    assert client.patch(policy, headers=operator, json={"checkInTime": "11:30"}).status_code == 403
+    assert client.get("/api/v1/ops/users", headers=operator).status_code == 403
+    login = {"identifier": payload["email"], "password": payload["password"], "portal": "ops"}
+    token = client.post("/api/v1/auth/login", json=login, headers=csrf).json()["accessToken"]
+    ops = {"Authorization": f"Bearer {token}"}
+    assert client.get("/api/v1/ops/summary", headers=ops).json()["active"] == 1
+    assert client.get("/api/v1/ops/users", headers=ops).json()[0]["workspaceCount"] == 1
+    assert client.get("/api/v1/ops/workspaces", headers=ops).json()[0]["listingCount"] == 1
+    with TestingSessionLocal.begin() as db:
+        db.scalar(select(PlatformStaffRole)).role = "REVIEWER"
+    assert client.get("/api/v1/ops/users", headers=ops).status_code == 403
+    assert client.get("/api/v1/ops/workspaces", headers=ops).status_code == 403

@@ -70,7 +70,7 @@ function scheduleNoteLines(note: string) {
         <template v-else>
           <ul v-if="group.rows.length" class="schedule-rows">
             <li v-for="row in group.rows" :key="row.id">
-              <component :is="row.to ? NuxtLink : 'div'" class="schedule-row" :to="row.to" :aria-label="row.to ? `${group.label} ${row.roomLabel}, ${row.statusLabel}, 예약 상세 보기` : undefined">
+              <component :is="row.to ? NuxtLink : 'div'" class="schedule-row" :to="row.to" :aria-label="row.to ? `${group.label} ${row.roomLabel}, ${row.statusLabel}, 상세 보기` : undefined">
                 <span class="schedule-time">{{ row.timeLabel }}</span>
                 <span class="schedule-room">{{ row.roomLabel }}</span>
                 <span class="schedule-status" :data-tone="row.statusTone">{{ row.statusLabel }}</span>
@@ -82,7 +82,7 @@ function scheduleNoteLines(note: string) {
           <p v-if="group.unresolvedCount" class="schedule-incomplete">객실 정보를 확인하지 못한 예약 {{ group.unresolvedCount }}건은 제외했습니다.</p>
         </template>
 
-        <NuxtLink v-if="groupLinks[group.id]" class="group-link" :to="groupLinks[group.id]">객실 일정 보기</NuxtLink>
+        <NuxtLink v-if="groupLinks[group.id]" class="group-link" :to="groupLinks[group.id]">{{ group.id === 'cleaning' ? '요청·작업 보기' : '객실 일정 보기' }}</NuxtLink>
       </section>
     </div>
   </section>

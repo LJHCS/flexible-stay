@@ -124,6 +124,11 @@ export const useIdentity = () => {
       () => state.value.session?.workspaceMemberships ?? [],
     ),
     opsAccess: computed(() => state.value.session?.opsAccess ?? null),
+    signedInFor: (portal: SignInCredentials["portal"]) => {
+      const session = state.value.session;
+      return state.value.status === "authenticated" && !!session &&
+        (!session.portal || session.portal === portal);
+    },
     isAuthenticated: computed(
       () => state.value.status === "authenticated" && !!state.value.session,
     ),

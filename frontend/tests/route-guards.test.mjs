@@ -29,6 +29,9 @@ test("each protected portal has its own capability guard", () => {
   const workspace = source("app/middleware/workspace-context.ts");
   const ops = source("app/middleware/ops-auth.ts");
 
+  assert.match(consumer, /signedInFor\("consumer"\)/);
+  assert.match(operator, /signedInFor\("operator"\)/);
+  assert.match(ops, /signedInFor\("ops"\)/);
   assert.match(consumer, /consumerRoutes\.login/);
   assert.match(operator, /workspaceMemberships\.value\.length/);
   assert.match(operator, /operatorRoutes\.onboarding/);

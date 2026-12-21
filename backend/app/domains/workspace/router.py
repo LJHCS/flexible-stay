@@ -1,15 +1,22 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.db.base import new_id
+from app.db.models import Building, User, Workspace, WorkspaceMembership
 from app.db.session import get_db
 from app.domains.auth.dependencies import (
+    CurrentPrincipal,
     WorkspaceAccessDep,
     WorkspaceManagementAccessDep,
 )
 from app.domains.workspace.repository import WorkspaceRepository
+from app.domains.workspace.policy import read_policy, save_policy
 from app.domains.workspace.schemas import (
+    OperatingPolicy,
+    WorkspaceCreate,
     WorkspaceBillingRead,
     WorkspaceMemberInvite,
     WorkspaceMemberRead,
@@ -30,6 +37,38 @@ def get_workspace_service(db: DbSession) -> WorkspaceService:
 
 
 WorkspaceServiceDep = Annotated[WorkspaceService, Depends(get_workspace_service)]
+
+
+@router.post("/admin/workspaces/first", status_code=201)
+def create_first_workspace(payload: WorkspaceCreate, principal: CurrentPrincipal, db: DbSession):
+    if principal.portal != "operator":
+        raise HTTPException(403, "An operator session is required")
+    # Serialize concurrent first-time submissions without touching existing tenants.
+    db.execute(select(User.id).where(User.id == principal.id).with_for_update())
+    if db.scalar(select(WorkspaceMembership.id).where(
+        WorkspaceMembership.user_id == principal.id, WorkspaceMembership.status == "ACTIVE"
+    )):
+        raise HTTPException(409, "Already a workspace member")
+    workspace_id = new_id()
+    workspace = Workspace(id=workspace_id, slug=f"stay-{workspace_id}", kind=payload.kind,
+                          name=payload.name, status="ACTIVE")
+    building = Building(id=new_id(), organization_id=workspace_id, name=payload.buildingName,
+                        address=payload.address, status="DRAFT")
+    db.add_all([workspace, building, WorkspaceMembership(
+        workspace=workspace, user_id=principal.id, role="OWNER", status="ACTIVE"
+    )])
+    db.commit()
+    return {"slug": workspace.slug, "buildingId": building.id}
+
+
+@router.get("/admin/organizations/{organization_id}/workspace/policy")
+def get_policy(access: WorkspaceAccessDep, db: DbSession) -> OperatingPolicy:
+    return read_policy(db, access.organization_id)
+
+
+@router.patch("/admin/organizations/{organization_id}/workspace/policy")
+def update_policy(payload: OperatingPolicy, access: WorkspaceManagementAccessDep, db: DbSession) -> OperatingPolicy:
+    return save_policy(db, access.organization_id, payload)
 
 
 @router.get(

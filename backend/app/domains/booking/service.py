@@ -13,6 +13,7 @@ from app.db.models import (
     Building,
     ExceptionTask,
     Guest,
+    OperationRecord,
     RatePlan,
     Reservation,
     ReservationCharge,
@@ -22,6 +23,7 @@ from app.db.models import (
     RoomType,
 )
 from app.domains.booking.repository import BookingRepository
+from app.domains.workspace.policy import read_policy
 from app.domains.booking.schemas import (
     AvailabilityItem,
     AvailabilityResponse,
@@ -230,8 +232,17 @@ class AvailabilityService:
                 continue
 
             quote = self.pricing_service.quote(rate_plan, period) if rate_plan else None
+            rule = self.repository.find_best_stay_rule(rate_plan.id, period.nights) if rate_plan else None
             results.append(
                 AvailabilityItem(
+                    neighborhood=building.neighborhood,
+                    overview=building.overview,
+                    overview_image=building.overview_image,
+                    area=room_type.area,
+                    check_in_time=(rule.check_in_time_override if rule else None)
+                    or (rate_plan.default_check_in_time if rate_plan else None),
+                    check_out_time=(rule.check_out_time_override if rule else None)
+                    or (rate_plan.default_check_out_time if rate_plan else None),
                     building_id=building.id,
                     building_name=building.name,
                     room_type_id=room_type.id,
@@ -790,7 +801,9 @@ class ReservationService:
         actor_user_id: str | None,
         reason: str | None = None,
     ) -> Reservation:
-        reservation = self._get_reservation(organization_id, reservation_id)
+        reservation = self.repository.lock_for_checkout(organization_id, reservation_id)
+        if not reservation:
+            raise HTTPException(404, "Reservation not found")
         if reservation.status != CHECKED_IN_STATUS:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -798,6 +811,21 @@ class ReservationService:
             )
         reservation.status = CHECKED_OUT_STATUS
         reservation.checked_out_at = utcnow()
+        if read_policy(self.repository.db, organization_id).cleaningTaskAutomation:
+            room = self.repository.get_room(reservation.room_id)
+            if room is None or room.building.organization_id != organization_id:
+                raise HTTPException(409, "Checkout room unavailable")
+            due = reservation.checked_out_at.astimezone(ZoneInfo("Asia/Seoul")).date()
+            self.repository.add(OperationRecord(
+                building_id=room.building_id,
+                kind="tasks",
+                payload={
+                    "room": room.room_number, "title": "퇴실 후 청소",
+                    "origin": "turnover", "category": "청소", "description": "",
+                    "assignee": "", "dueDate": due.isoformat(), "priority": "normal",
+                    "status": "open", "notes": [], "reservationId": reservation.id,
+                },
+            ))
         if reservation.schedule_block:
             reservation.schedule_block.status = "COMPLETED"
             reservation.schedule_block.reason = reason or reservation.schedule_block.reason

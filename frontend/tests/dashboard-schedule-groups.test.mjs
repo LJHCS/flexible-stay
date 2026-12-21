@@ -115,3 +115,28 @@ test("preview limits and numeric room ordering keep the full count intact", () =
   assert.equal(arrival.count, 4);
   assert.deepEqual(arrival.rows.map((row) => row.roomLabel), ["1호", "2호", "3호"]);
 });
+
+test("server cleaning tasks respect date, branch, task status and detail links", () => {
+  const task = { id:"test", category:"청소", dueDate:asOf, room:"101", buildingId:"building-a", status:"done", title:"퇴실 청소" };
+  const cleaning = build([], { buildingId:"building-a", tasks:[
+    task, {...task, id:"other", buildingId:"building-b"}, {...task, dueDate:"2026-10-26"}, {...task, category:"수리"},
+  ] })[2];
+  assert.equal(cleaning.count, 1);
+  assert.equal(cleaning.rows[0].statusTone, "complete");
+  assert.match(cleaning.rows[0].to, /exceptions\?task_id=test/);
+  assert.equal(build([], {tasks:[]})[2].count, 0);
+  assert.equal(build([], {tasks:null})[2].count, null);
+});
+
+test("monthly report uses Seoul dates, excludes deposits from profit and stops at the report day", async () => {
+  const {monthlyReport} = await import("../app/features/operator/dashboard/cash-flow.ts");
+  const rows = monthlyReport([
+    {kind:"rent", amount:120, deposit:20, payments:[{at:"2026-12-31T16:00:00Z", amount:120}]},
+    {kind:"rent", amount:90, payments:[{at:"2027-01-08T01:00:00Z", amount:90}]}
+  ], [{status:"paid", amount:30, paidAt:"2027-01-02T00:00:00Z"}], "2027-01-04");
+  assert.equal(rows.length, 6);
+  assert.equal(rows[0].profit, 70);
+  assert.equal(rows[0].deposit, 20);
+  assert.equal(rows[1].month, "2026-12");
+  assert.equal(rows[1].received, 0);
+});

@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 WorkspaceKind = Literal["PERSONAL", "BUSINESS"]
@@ -14,6 +14,23 @@ WorkspaceMemberStatus = Literal["ACTIVE", "INVITED", "SUSPENDED"]
 NotificationPreferenceId = Literal["reservation", "move", "listing", "billing"]
 SubscriptionStatus = Literal["TRIAL", "ACTIVE", "PAST_DUE"]
 InvoiceStatus = Literal["PAID", "OPEN", "VOID"]
+
+
+class WorkspaceCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    name: str = Field(min_length=1, max_length=40)
+    kind: WorkspaceKind
+    buildingName: str = Field(min_length=1, max_length=50)
+    address: str = Field(min_length=1, max_length=500)
+
+
+class OperatingPolicy(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    checkInTime: str = Field(default="15:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    checkOutTime: str = Field(default="11:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    cleaningTaskAutomation: bool = False
+    exceptionRefresh: bool = True
+    paymentReminder: bool = True
 
 
 class WorkspaceProfileRead(BaseModel):

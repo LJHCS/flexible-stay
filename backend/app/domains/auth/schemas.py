@@ -101,6 +101,7 @@ class OpsAccessRead(CamelCaseModel):
 
 
 class IdentityResponse(CamelCaseModel):
+    portal: Portal
     id: str
     email: str
     name: str

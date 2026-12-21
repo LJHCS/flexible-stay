@@ -1,6 +1,7 @@
 import type { OperatorRoom } from "../../../adapters/operator/property-adapter";
 import { operatorRoutes } from "../../../routes/operator-routes.ts";
 import type { OperatorReservationSummary } from "../reservations/types";
+import type { OperationTask } from "../operations/types";
 
 export type DashboardScheduleKind = "arrival" | "departure" | "cleaning";
 export type DashboardScheduleLoadState = "loading" | "ready" | "error";
@@ -36,6 +37,7 @@ export interface BuildDashboardScheduleGroupsInput {
   asOf: string;
   reservations: readonly ScheduleReservation[];
   rooms: readonly ScheduleRoom[];
+  tasks?: readonly OperationTask[] | null;
   buildingId?: string;
   previewLimit?: number;
 }
@@ -92,19 +94,21 @@ export function buildDashboardScheduleGroups(
       label: "청소",
       count: null,
       rows: [],
-      unavailable: true,
-      unavailableMessage: "청소 일정 연결 전입니다.",
+      unavailable: !input.tasks,
+      unavailableMessage: input.tasks === null
+        ? "청소 일정을 불러오지 못했습니다. 자금 현황에서 새로고침해 주세요."
+        : "청소 일정을 불러오는 중입니다.",
       unresolvedCount: 0,
     },
   ];
 
   if (!isISODate(input.asOf)) {
-    return groups.map((group) => group.id === "cleaning" ? group : {
+    return groups.map((group) => ({
       ...group,
       count: null,
       unavailable: true,
       unavailableMessage: "일정 기준일을 확인해 주세요.",
-    });
+    }));
   }
 
   const roomsById = new Map(input.rooms.map((room) => [room.id, room]));
@@ -133,6 +137,20 @@ export function buildDashboardScheduleGroups(
       if (buildingId && room.buildingId !== buildingId) continue;
       group.rows.push(makeRow(reservation, room, group.id, input.workspaceSlug));
     }
+  }
+
+  for (const task of input.tasks ?? []) {
+    if (task.category !== "청소" || task.dueDate !== input.asOf) continue;
+    if (buildingId && task.buildingId !== buildingId) continue;
+    groups[2]!.rows.push({
+      id: task.id,
+      timeLabel: "미정",
+      roomLabel: task.room || task.buildingName,
+      statusLabel: { open: "접수", progress: "진행 중", waiting: "대기", done: "완료" }[task.status],
+      statusTone: task.status === "done" ? "complete" : task.status === "progress" ? "in-progress" : "pending",
+      note: [task.title, task.assignee].filter(Boolean).join(" · "),
+      to: operatorRoutes.exceptions(input.workspaceSlug) + "?task_id=" + encodeURIComponent(task.id),
+    });
   }
 
   for (const group of groups) {

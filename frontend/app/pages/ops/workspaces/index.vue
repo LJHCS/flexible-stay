@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { mockOpsAdapter } from "~/adapters/ops/mock-ops-adapter";
+import type { OpsAdapter } from "~/adapters/ops/mock-ops-adapter";
+const { $opsAdapter } = useNuxtApp() as unknown as { $opsAdapter: OpsAdapter };
 import type { ManagedWorkspaceStatus } from "~/features/ops/workspace-management/types";
 import { opsRoutes } from "~/routes/ops-routes";
 
 definePageMeta({ layout: "ops", middleware: ["ops-auth"] });
 useHead({ title: "워크스페이스 관리 | Flexible Stay Ops" });
 
-const { data: workspaces } = await useAsyncData("ops-workspaces", () =>
-  mockOpsAdapter.listWorkspaces(),
-);
+const { error, pending, data: workspaces } = await useAsyncData("ops-workspaces", () =>
+  $opsAdapter.listWorkspaces(), { server: false });
 const search = ref("");
 const status = ref<ManagedWorkspaceStatus | "ALL">("ALL");
 const filteredWorkspaces = computed(() => {
@@ -39,6 +39,9 @@ const formatDate = (value: string) =>
 
 <template>
   <section class="ops-page">
+    <p v-if="pending" role="status">불러오는 중입니다.</p>
+    <p v-else-if="error" role="alert">조회하지 못했습니다. 내부 운영 권한과 연결을 확인해 주세요.</p>
+    <template v-else>
     <header class="ops-page-heading">
       <div><h1>워크스페이스 관리</h1><p>가입한 개인·회사 운영 계정과 서비스 이용 상태를 조회합니다.</p></div>
       <span class="ops-badge">총 {{ workspaces?.length ?? 0 }}개</span>
@@ -71,6 +74,7 @@ const formatDate = (value: string) =>
         </tbody>
       </table>
     </div>
+    </template>
   </section>
 </template>
 

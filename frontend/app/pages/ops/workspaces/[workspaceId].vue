@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { mockOpsAdapter } from "~/adapters/ops/mock-ops-adapter";
+import type { OpsAdapter } from "~/adapters/ops/mock-ops-adapter";
+const { $opsAdapter } = useNuxtApp() as unknown as { $opsAdapter: OpsAdapter };
 import type { ManagedWorkspaceStatus } from "~/features/ops/workspace-management/types";
 import { opsRoutes } from "~/routes/ops-routes";
 
@@ -7,9 +8,8 @@ definePageMeta({ layout: "ops", middleware: ["ops-auth"] });
 
 const route = useRoute();
 const workspaceId = String(route.params.workspaceId);
-const { data: workspace } = await useAsyncData(`ops-workspace-${workspaceId}`, () =>
-  mockOpsAdapter.getWorkspace(workspaceId),
-);
+const { error, pending, data: workspace } = await useAsyncData(`ops-workspace-${workspaceId}`, () =>
+  $opsAdapter.getWorkspace(workspaceId), { server: false });
 useHead({ title: computed(() => `${workspace.value?.name ?? "워크스페이스"} | Flexible Stay Ops`) });
 
 const statusLabel: Record<ManagedWorkspaceStatus, string> = {
@@ -24,6 +24,9 @@ const formatDateTime = (value: string) =>
 
 <template>
   <section class="ops-page">
+    <p v-if="pending" role="status">불러오는 중입니다.</p>
+    <p v-else-if="error" role="alert">조회하지 못했습니다. 내부 운영 권한과 연결을 확인해 주세요.</p>
+    <template v-else>
     <NuxtLink :to="opsRoutes.workspaces" class="ops-back">← 워크스페이스 목록</NuxtLink>
     <template v-if="workspace">
       <header class="ops-page-heading">
@@ -56,6 +59,7 @@ const formatDateTime = (value: string) =>
       </div>
     </template>
     <div v-else class="ops-card ops-empty">워크스페이스를 찾을 수 없습니다.</div>
+    </template>
   </section>
 </template>
 
