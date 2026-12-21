@@ -1,9 +1,11 @@
-from datetime import datetime, timezone
+from calendar import monthrange
+from datetime import UTC, date, datetime
 from typing import Annotated
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -11,6 +13,7 @@ from app.db.models import Building, OperationRecord, Reservation, Room
 from app.db.session import get_db
 from app.domains.auth.dependencies import WorkspaceOperationAccessDep
 from app.domains.operations import schemas as s
+from app.domains.operations.ledger import receive, reservation_bills
 
 router = APIRouter(
     prefix="/admin/organizations/{organization_id}/operations", tags=["operations"]
@@ -18,7 +21,7 @@ router = APIRouter(
 
 
 def now():
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def render(record, name):
@@ -56,12 +59,15 @@ class Operations:
 
     def save(self, record, name, **changes):
         record.payload = {**record.payload, **changes}
+        self.commit()
+        return render(record, name)
+
+    def commit(self):
         try:
             self.db.commit()
         except StaleDataError:
             self.db.rollback()
             raise HTTPException(409, "Record changed. Reload before retrying.")
-        return render(record, name)
 
     def create(self, kind, body, **fields):
         building = self.db.scalar(
@@ -100,6 +106,8 @@ def overview(store: Store, buildingId: UUID | None = None):
     if buildingId:
         query = query.where(OperationRecord.building_id == str(buildingId))
     result = {key: [] for key in ("tasks", "conversations", "charges", "settlements")}
+    query = query.where(OperationRecord.kind.in_(list(result)))
+    result["charges"] = reservation_bills(store, buildingId)
     for record, name in store.db.execute(query):
         result[record.kind].append(render(record, name))
     return {"sampleLoaded": False, **result}
@@ -175,7 +183,7 @@ def record_message(key: UUID, body: s.Message, store: Store):
     thread, name = store.get("conversations", key)
     flags = {}
     if body.direction != "note":
-        flags = dict(unread=body.direction == "in", needsReply=body.direction == "in")
+        flags = {"unread": body.direction == "in", "needsReply": body.direction == "in"}
     return store.save(
         thread,
         name,
@@ -189,15 +197,46 @@ def create_charge(body: s.Charge, store: Store):
     return store.create("charges", body, payments=[])
 
 
+@router.post("/charges/monthly", status_code=201)
+def schedule_charges(body: s.MonthlyCharge, store: Store):
+    building = store.db.scalar(
+        select(Building).where(
+            Building.id == str(body.buildingId), Building.organization_id == store.org
+        )
+    )
+    if not building:
+        raise HTTPException(404, "Building not found")
+    first = body.dueDate
+    if first.year >= 9999:
+        raise HTTPException(422, "Invalid year")
+    payload = body.model_dump(
+        mode="json", exclude={"buildingId", "buildingName", "months"}
+    )
+    items = []
+    for offset in range(body.months):
+        year, month = divmod(first.year * 12 + first.month - 1 + offset, 12)
+        month += 1
+        due = date(year, month, min(first.day, monthrange(year, month)[1]))
+        items.append(
+            OperationRecord(
+                id=str(uuid5(body.batch, f"{building.id}:{offset}")),
+                building_id=building.id,
+                kind="charges",
+                payload={**payload, "dueDate": due.isoformat(), "payments": []},
+            )
+        )
+    store.db.add_all(items)
+    try:
+        store.commit()
+    except IntegrityError:
+        store.db.rollback()
+        raise HTTPException(409, "Already recorded")
+    return [render(item, building.name) for item in items]
+
+
 @router.post("/charges/{key}/payments")
 def record_payment(key: UUID, body: s.Payment, store: Store):
-    charge, name = store.get("charges", key)
-    payments = charge.payload["payments"]
-    if sum(p["amount"] for p in payments) + body.amount > charge.payload["amount"]:
-        raise HTTPException(422, "Payment exceeds balance")
-    return store.save(
-        charge, name, payments=[*payments, {**body.model_dump(), "at": now()}]
-    )
+    return receive(store, key, body.amount, datetime.now(UTC), body.note)
 
 
 @router.post("/settlements", status_code=201)
@@ -212,4 +251,7 @@ def update_settlement(key: UUID, body: s.SettlementUpdate, store: Store):
     next_status = {"review": "approved", "approved": "paid"}
     if current == "paid" or (body.status and body.status != next_status[current]):
         raise HTTPException(409, "Invalid settlement transition")
-    return store.save(item, name, **body.model_dump(exclude_none=True))
+    changes = body.model_dump(exclude_none=True)
+    if body.status == "paid":
+        changes["paidAt"] = now()
+    return store.save(item, name, **changes)

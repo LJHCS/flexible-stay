@@ -123,3 +123,31 @@ the building name and generates IDs and timestamps.
 
 These endpoints record activity only. They do not deliver messages or move funds.
 Reload after a 409 conflict before deciding whether to resubmit.
+
+## Cash dashboard and bank statements
+
+Deploy the API before the frontend. The finance features reuse the operation_record,
+payment and reservation_charge tables. The operations migration above is required
+for databases that predate those tables. Install the Python dependencies in
+pyproject.toml when rebuilding the API.
+
+The receivables view lists manual entries together with confirmed, checked-in and
+checked-out KRW reservation bills. When a reservation total includes a deposit,
+payments cover lodging first and the remaining amount counts towards the deposit.
+Cancelled reservations with previous payments remain visible for review. A monthly
+schedule creates all installments immediately, up to 12 per submission. Missing
+days roll to the end of the month.
+
+Workspace owners, administrators and managers can import a CSV or the first sheet
+of an XLSX file under Operations Home. Use the supplied bank-template.csv header
+and integer KRW values. Use a stable, unique alias per account, one property per
+account, and a bank reference whenever possible. Without a reference, duplicate
+detection uses date and time, counterparty, signed amount and balance. Never submit
+account credentials. Only submit transactions the workspace is allowed to store.
+
+The account balance uses the latest imported entry per alias. It remains unknown
+when that entry lacks a balance or the last timestamp is ambiguous. No live banking
+connection or money transfer is performed. An operator must confirm every receipt.
+Mark previously recorded receipts as reviewed without applying them again. Outgoing
+bank entries require separate expense or settlement records. The dashboard uses
+Seoul payment dates and excludes undated historical entries from monthly totals.

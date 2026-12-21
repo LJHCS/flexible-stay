@@ -43,6 +43,8 @@ export interface OperationConversation {
 }
 
 export interface OperationCharge {
+  deposit?: number;
+  reservationId?: string;
   id: string;
   buildingId: string;
   buildingName: string;
@@ -56,6 +58,7 @@ export interface OperationCharge {
 }
 
 export interface OperationSettlement {
+  paidAt?: string;
   id: string;
   buildingId: string;
   buildingName: string;

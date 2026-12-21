@@ -29,6 +29,7 @@ import type { DashboardOverview } from "../types";
 import { getDashboardMetricValues } from "../metric-values";
 import { buildDashboardScheduleGroups } from "../schedule-groups";
 import { createDashboardPreview } from "../mocks/dashboard-preview.mock";
+import CashOverview from "./CashOverview.vue";
 import DashboardFinanceCard from "./DashboardFinanceCard.vue";
 import DashboardScheduleGroups from "./DashboardScheduleGroups.vue";
 
@@ -485,6 +486,7 @@ function handleException(id: string) {
       </div>
     </header>
 
+    <CashOverview v-if="!isMockDashboard" :key="workspaceSlug" :slug="workspaceSlug" :building-id="selectedBuildingId" :properties="properties" :as-of="overview.asOf" />
     <section class="metrics-grid" aria-label="오늘의 운영 지표">
       <article v-for="metric in metrics" :key="metric.label" class="metric-card" :data-tone="metric.tone">
 
@@ -492,7 +494,7 @@ function handleException(id: string) {
       </article>
     </section>
 
-    <div class="dashboard-grid">
+    <div v-if="isMockDashboard" class="dashboard-grid">
       <DashboardFinanceCard
         :as-of="overview.asOf"
         :scope-label="scopeLabel"

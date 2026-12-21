@@ -79,6 +79,12 @@ class Charge(Scoped):
     dueDate: date
 
 
+class MonthlyCharge(Charge):
+    kind: Literal["rent"]
+    months: int = Field(strict=True, ge=2, le=12)
+    batch: UUID
+
+
 class Settlement(Input):
     buildingId: UUID
     buildingName: str = ""

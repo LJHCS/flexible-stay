@@ -386,6 +386,15 @@ def test_guest_can_request_available_room_and_operator_can_approve() -> None:
     )
     assert approve_response.status_code == 200
     assert approve_response.json()["status"] == "CONFIRMED"
+    ops = f"/api/v1/admin/organizations/{organization_id}/operations"
+    bill = client.get(ops).json()["charges"][0]
+    assert bill["reservationId"] == reservation["id"]
+    assert bill["amount"] == 1470000
+    assert bill["deposit"] > 0
+    path = f"{ops}/charges/{bill['id']}/payments"
+    assert client.post(path, json={"amount": 50000}).status_code == 200
+    assert client.post(path, json={"amount": 1470000}).status_code == 422
+    assert client.get(ops).json()["charges"][0]["payments"][0]["amount"] == 50000
 
 
 def test_operator_can_check_in_check_out_and_cancel_reservations() -> None:

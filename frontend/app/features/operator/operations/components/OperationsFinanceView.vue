@@ -11,6 +11,7 @@ import {
 } from "../types";
 import type { OperationCharge, OperationSettlement } from "../types";
 import OperationBranch from "./OperationBranch.vue";
+import { rentDue } from "../../dashboard/cash-flow";
 import OperationsDialog from "./OperationsDialog.vue";
 import OperationsPreviewNotice from "./OperationsPreviewNotice.vue";
 
@@ -25,6 +26,8 @@ const search = ref("");
 const statusFilter = ref("all");
 const month = ref(dateInSeoul().slice(0, 7));
 const creating = ref(false);
+const months = ref(1);
+const batch = ref("");
 const selectedChargeId = ref<string | null>(null);
 const selectedSettlementId = ref<string | null>(null);
 const paymentAmount = ref<number | string>(0);
@@ -83,7 +86,7 @@ const filteredCharges = computed(() =>
   charges.value.filter((item) => {
     const state = chargeStatus(item, dateInSeoul());
     return (
-      (tab.value !== "deposit" || item.kind === "deposit") &&
+      (tab.value !== "deposit" || item.kind === "deposit" || !!item.deposit) &&
       (!["overdue", "paid"].includes(tab.value) || state === tab.value) &&
       (statusFilter.value === "all" || statusFilter.value === state) &&
       `${item.customer} ${item.room} ${item.title}`
@@ -108,22 +111,29 @@ const summary = computed(() => {
     ? [
         {
           label: "이용료·비용 청구",
-          amount: rent.reduce((sum, item) => sum + item.amount, 0),
+          amount: rent.reduce((sum, item) => sum + rentDue(item), 0),
         },
         {
           label: "이용료·비용 수납",
-          amount: rent.reduce((sum, item) => sum + chargePaid(item), 0),
+          amount: rent.reduce(
+            (sum, item) => sum + Math.min(rentDue(item), chargePaid(item)),
+            0,
+          ),
         },
         {
           label: "이용료·비용 미수금",
-          amount: rent.reduce((sum, item) => sum + chargeBalance(item), 0),
+          amount: rent.reduce(
+            (sum, item) => sum + Math.max(0, rentDue(item) - chargePaid(item)),
+            0,
+          ),
           danger: true,
         },
         {
           label: "보증금 수납",
-          amount: charges.value
-            .filter((item) => item.kind === "deposit")
-            .reduce((sum, item) => sum + chargePaid(item), 0),
+          amount: charges.value.reduce(
+            (sum, item) => sum + Math.max(0, chargePaid(item) - rentDue(item)),
+            0,
+          ),
         },
       ]
     : [
@@ -173,6 +183,8 @@ const registrationLabel = computed(() =>
 );
 
 function openCreate() {
+  months.value = 1;
+  batch.value = crypto.randomUUID();
   Object.assign(createForm, {
     title: "",
     customer: "",
@@ -213,7 +225,22 @@ async function createRecord() {
     dueDate: createForm.dueDate,
   };
   if (!isPreview) {
-    if (isCharges.value) {
+    if (isCharges.value && createForm.kind === "rent" && months.value > 1) {
+      const saved = await preview.request<OperationCharge[]>(
+        "/charges/monthly",
+        "POST",
+        {
+          ...base,
+          kind: "rent",
+          customer: createForm.customer.trim(),
+          room: createForm.room,
+          months: months.value,
+          batch: batch.value,
+        },
+      );
+      if (!saved) return;
+      data.value.charges.unshift(...saved);
+    } else if (isCharges.value) {
       const saved = await preview.request<OperationCharge>("/charges", "POST", {
         ...base,
         customer: createForm.customer.trim(),
@@ -681,6 +708,21 @@ watch([creating, selectedChargeId, selectedSettlementId], () => {
             }}<input v-model="createForm.dueDate" type="date" required
           /></label>
         </div>
+        <template v-if="isCharges && !isPreview && createForm.kind === 'rent'">
+          <label
+            >매월 청구 횟수
+            <select v-model.number="months">
+              <option v-for="n in 12" :key="n" :value="n">
+                {{ n === 1 ? "한 번만" : n + "개월" }}
+              </option>
+            </select>
+          </label>
+          <p v-if="months > 1" class="ops-help">
+            첫 납부일부터 매월 같은 날로 {{ months }}건을 지금 만듭니다. 해당
+            날짜가 없는 달은 말일입니다. 합계
+            {{ won(Number(createForm.amount) * months) }}원
+          </p>
+        </template>
         <label v-if="!isCharges"
           >검토 메모<textarea
             v-model="createForm.note"
@@ -746,8 +788,8 @@ watch([creating, selectedChargeId, selectedSettlementId], () => {
         <div v-if="selectedCharge.payments.length" class="payment-history">
           <strong>수납 이력</strong>
           <p v-for="(payment, index) in selectedCharge.payments" :key="index">
-            {{ dateInSeoul(new Date(payment.at)) }} ·
-            {{ won(payment.amount) }}원<span>{{
+            {{ payment.at ? dateInSeoul(new Date(payment.at)) : "수납일 미상" }}
+            · {{ won(payment.amount) }}원<span>{{
               payment.note || "수납 확인"
             }}</span>
           </p>
