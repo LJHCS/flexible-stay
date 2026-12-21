@@ -40,8 +40,8 @@ test("consumer profile only shows identity fields and has no fake persistence", 
   assert.match(profile, /isMockIdentity/);
   assert.match(profile, /identity\.user\.value\?\.name/);
   assert.match(profile, /identity\.user\.value\?\.email/);
-  assert.match(profile, /\/auth\/me 응답/);
-  assert.match(profile, /프로필 수정과 마케팅 수신 동의 조회·저장 API가 없습니다/);
+  assert.match(profile, /읽기 전용/);
+  assert.match(profile, /연락처 변경과 마케팅 알림 설정을 지원하지 않습니다/);
   assert.doesNotMatch(profile, /consumerProfileMock/);
   assert.doesNotMatch(profile, /saveProfile/);
   assert.doesNotMatch(profile, /marketingConsent/);

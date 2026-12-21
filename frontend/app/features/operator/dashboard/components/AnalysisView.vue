@@ -189,10 +189,14 @@ onBeforeUnmount(() => {
     <template v-else>
       <dl class="analysis-scope" aria-label="보고서 조회 범위">
         <div><dt>조회 지점</dt><dd>{{ scopeLabel }}</dd></div>
-        <div><dt>기준일</dt><dd>{{ reportAsOf ?? '확인 중' }}</dd></div>
+        <div><dt>기준일</dt><dd>{{ reportAsOf ?? (inventory.status === 'error' ? '조회 실패' : '확인 중') }}</dd></div>
       </dl>
 
-      <MonthlyReport :slug="workspaceSlug" :building-id="selectedBuildingId" :as-of="reportAsOf" />
+      <div v-if="!reportAsOf && inventory.status === 'error'" class="analysis-status" role="alert">
+        월별 보고서의 기준일을 가져오지 못했습니다.
+        <button type="button" @click="loadReport">다시 시도</button>
+      </div>
+      <MonthlyReport v-else :slug="workspaceSlug" :building-id="selectedBuildingId" :as-of="reportAsOf" />
 
       <ConfirmedInventoryChart
         :key="`inventory-${workspaceSlug}-${selectedBuildingId ?? 'all'}-${selectedAsOf ?? 'today'}`"

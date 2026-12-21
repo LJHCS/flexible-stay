@@ -349,7 +349,7 @@ function review(row: BankEntry) {
               : "거래내역 없음"
             : won(balance) + "원"
         }}</strong>
-        <span>계좌별 최종 잔액 · 실시간 연결 안 됨</span>
+        <span>등록한 거래내역의 마지막 잔액 · 은행 자동 조회 미지원</span>
         <button @click="open('bank')">
           미확인 입금 {{ unresolved.length }}건 · 거래내역 보기
         </button>

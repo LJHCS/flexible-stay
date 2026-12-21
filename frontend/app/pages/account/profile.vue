@@ -29,10 +29,10 @@ onMounted(() => {
         <div>
           <p class="eyebrow">Profile</p>
           <h1>프로필</h1>
-          <p>현재 인증 시스템에서 확인할 수 있는 계정 정보입니다.</p>
+          <p>로그인한 계정의 이름과 이메일을 확인하세요.</p>
         </div>
         <UiBadge :tone="isMockIdentity ? 'warning' : 'info'" size="small">
-          {{ isMockIdentity ? "Mock identity" : "API · 읽기 전용" }}
+          {{ isMockIdentity ? "미리보기" : "내 계정" }}
         </UiBadge>
       </header>
 
@@ -40,7 +40,7 @@ onMounted(() => {
         <div class="section-heading">
           <div>
             <h2 id="identity-information-title">기본 정보</h2>
-            <p>{{ isMockIdentity ? "Mock 인증 세션" : "/auth/me 응답" }}에서 제공된 값만 표시합니다.</p>
+            <p v-if="isMockIdentity">미리보기용 계정입니다.</p>
           </div>
           <span>읽기 전용</span>
         </div>
@@ -52,11 +52,7 @@ onMounted(() => {
 
       <section class="unsupported-card" aria-labelledby="unsupported-profile-title">
         <h2 id="unsupported-profile-title">연락처 및 알림 설정</h2>
-        <p>현재 백엔드 계약에는 소비자 프로필 수정과 마케팅 수신 동의 조회·저장 API가 없습니다.</p>
-        <dl>
-          <div><dt>연락처</dt><dd>인증 API에서 제공하지 않음</dd></div>
-          <div><dt>혜택 및 소식 알림</dt><dd>설정 기능 미지원</dd></div>
-        </dl>
+        <p>현재 프로필에서는 연락처 변경과 마케팅 알림 설정을 지원하지 않습니다.</p>
       </section>
 
       <aside class="read-only-notice">

@@ -14,7 +14,8 @@ export function useOperationsPreview() {
   const isPreview = String(useRuntimeConfig().public.dataMode) !== "api";
   const { $operationsApi } = useNuxtApp();
   const error = ref("");
-  const busy = ref(false);
+  // The initial API request is pending during SSR and client hydration.
+  const busy = ref(!isPreview);
   const loaded = ref(false);
   const branches = computed(() =>
     properties.value.filter((p) => p.id !== "all"),
