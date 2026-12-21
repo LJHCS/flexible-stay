@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.db.models import Building, OperationRecord
+from app.db.models import BankConnection, Building, OperationRecord
 from app.domains.auth.dependencies import WorkspaceManagementAccessDep
 from app.domains.operations.ledger import receive
 from app.domains.operations.router import Store, render
@@ -56,6 +56,10 @@ def import_statement(body: Upload, store: Store, access: WorkspaceManagementAcce
         raise HTTPException(422, "파일 형식을 확인해 주세요.")
     entries = parse_statement(raw)
     account = " ".join(body.account.split())
+    if store.db.scalar(select(BankConnection.id).where(
+        BankConnection.workspace_id == store.org, BankConnection.alias_key == account.casefold()
+    )):
+        raise HTTPException(409, "자동 조회에 사용하는 계좌 별칭입니다. 중복 등록 여부를 확인하세요.")
     existing = {
         r.id: r
         for r, _ in store.db.execute(store.query.where(OperationRecord.kind == "bank"))

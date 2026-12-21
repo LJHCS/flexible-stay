@@ -2,6 +2,12 @@ export default defineNuxtConfig({
   compatibilityDate: "2026-07-28",
   devtools: { enabled: true },
   css: ["~/assets/css/main.css"],
+  routeRules: {
+    "/app/bank/callback": {
+      ssr: false,
+      headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex" },
+    },
+  },
   pages: {
     pattern: "**/*.vue",
   },

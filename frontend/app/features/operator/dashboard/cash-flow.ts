@@ -2,6 +2,7 @@ import type { OperationCharge, OperationSettlement } from "../operations/types";
 
 export interface BankEntry {
   id: string;
+  connectionId?: string;
   buildingId: string;
   buildingName: string;
   account: string;
@@ -11,6 +12,41 @@ export interface BankEntry {
   balance: number | null;
   chargeId?: string;
   reviewed?: boolean;
+}
+
+export interface BankLink {
+  id: string;
+  buildingId: string;
+  alias: string;
+  label: string;
+  syncedAt: string | null;
+  active: boolean;
+  balance: number | null;
+  problem: string | null;
+}
+
+export interface BankPreference {
+  buildingId: string;
+  alias: string;
+  days: number;
+}
+
+export interface BankStatus {
+  preferences: BankPreference[];
+  configured: boolean;
+  sandbox: boolean;
+  interval: number;
+  connections: BankLink[];
+}
+
+export function bankBalances(rows: BankEntry[], links: BankLink[]) {
+  // A balance inquiry includes accounts with no transactions. Never add
+  // potentially overlapping spreadsheet balances to the connected balance.
+  const connected = links.filter(link => link.active);
+  if (connected.length) return connected.map(link => ({
+    id: link.id, account: link.alias, balance: link.balance, at: link.syncedAt,
+  }));
+  return latestBalances(rows.filter(row => !row.connectionId));
 }
 
 export function paidTotal(charge: OperationCharge) {

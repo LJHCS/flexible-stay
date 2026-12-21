@@ -7,6 +7,7 @@ from app.domains.dashboard.router import router as dashboard_router
 from app.domains.exceptions.router import router as exceptions_router
 from app.domains.listing_reviews.router import router as listing_reviews_router
 from app.domains.operations.bank import router as bank_router
+from app.domains.operations.bank_links import router as bank_links_router
 from app.domains.operations.router import router as operations_router
 from app.domains.room_operations.router import router as room_operations_router
 from app.domains.workspace.router import router as workspace_router
@@ -24,3 +25,4 @@ api_router.include_router(workspace_router)
 api_router.include_router(platform_router)
 api_router.include_router(operations_router)
 api_router.include_router(bank_router)
+api_router.include_router(bank_links_router)

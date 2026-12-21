@@ -5,6 +5,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     Date,
@@ -116,6 +117,45 @@ class Workspace(Base, TimestampMixin):
         back_populates="workspace",
         cascade="all, delete-orphan",
     )
+
+
+class BankPreference(Base):
+    __tablename__ = "bank_preference"
+    building_id: Mapped[str] = mapped_column(ForeignKey("building.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    alias: Mapped[str] = mapped_column(String(48))
+    days: Mapped[int] = mapped_column(Integer)
+
+
+class BankApproval(Base):
+    __tablename__ = "bank_approval"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    building_id: Mapped[str] = mapped_column(ForeignKey("building.id"))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    alias: Mapped[str] = mapped_column(String(48))
+    days: Mapped[int] = mapped_column(Integer)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    sealed: Mapped[str | None] = mapped_column(Text)
+
+
+class BankConnection(Base, TimestampMixin):
+    __tablename__ = "bank_connection"
+    __table_args__ = (UniqueConstraint("workspace_id", "alias_key"),)
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"))
+    building_id: Mapped[str] = mapped_column(ForeignKey("building.id"))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    fingerprint: Mapped[str] = mapped_column(String(64), unique=True)
+    alias: Mapped[str] = mapped_column(String(48))
+    alias_key: Mapped[str] = mapped_column(String(96))
+    label: Mapped[str] = mapped_column(String(120))
+    sealed: Mapped[str | None] = mapped_column(Text)
+    balance: Mapped[int | None] = mapped_column(BigInteger)
+    start_date: Mapped[date] = mapped_column(Date)
+    synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    next_sync: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    problem: Mapped[str | None] = mapped_column(String(32))
 
 
 class WorkspacePolicy(Base, TimestampMixin):

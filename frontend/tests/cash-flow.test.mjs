@@ -2,9 +2,21 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   monthlyFlow,
+  bankBalances,
   latestBalances,
   matchingCharges,
 } from "../app/features/operator/dashboard/cash-flow.ts";
+
+test("a connected account with no new payments uses its balance inquiry, never a duplicate statement", () => {
+  const upload = { id: "u", account: "file", balance: 25, at: "2026-11-01" };
+  const auto = { id: "b", connectionId: "a", account: "live", balance: 50, at: "2026-11-02" };
+  const link = { id: "a", alias: "live", balance: 0, syncedAt: "2026-11-03", active: true };
+  assert.deepEqual(bankBalances([upload, auto], [link]), [
+    { id: "a", account: "live", balance: 0, at: "2026-11-03" },
+  ]);
+  assert.deepEqual(bankBalances([upload, auto], [{ ...link, active: false }]), [upload]);
+  assert.equal(bankBalances([], [link])[0].balance, 0);
+});
 
 const charge = {
   buildingId: "A",

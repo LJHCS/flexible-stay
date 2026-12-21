@@ -11,7 +11,10 @@ import OperationsDialog from "../../operations/components/OperationsDialog.vue";
 import {
   monthlyFlow,
   matchingCharges,
-  latestBalances,
+  bankBalances,
+  type BankStatus,
+  type BankPreference,
+  type BankLink,
   unpaid,
   type BankEntry,
 } from "../cash-flow";
@@ -84,7 +87,15 @@ const forecast = computed(() => {
       .reduce((sum, s) => sum + s.amount, 0),
   };
 });
-const accounts = computed(() => latestBalances(entries.value));
+const bank = ref<BankStatus>();
+const links = computed(() => bank.value?.connections ?? []);
+const connected = computed(() => links.value.some(link => link.active));
+const accounts = computed(() => bankBalances(entries.value, links.value));
+const days = ref(7);
+const removing = ref("");
+const timestamp = (at: string | null) => at
+  ? new Date(at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", hour12: false })
+  : "조회 전";
 const balance = computed(() =>
   accounts.value.length && accounts.value.every((a) => a.balance !== null)
     ? accounts.value.reduce((sum, a) => sum + a.balance!, 0)
@@ -102,7 +113,7 @@ const busy = ref(false),
   failure = ref(""),
   dialogError = ref(""),
   message = ref("");
-const panel = ref<"import" | "bank" | "due" | null>(null);
+const panel = ref<"import" | "bank" | "due" | "connect" | null>(null);
 const account = ref(""),
   branch = ref(""),
   file = ref("");
@@ -151,13 +162,13 @@ async function load() {
     ledger.value = data;
     emit("tasks", data.tasks);
     if (management.value) {
-      const rows = await api.operations<BankEntry[]>(
-        props.slug,
-        "/bank" + suffix,
-        {},
-      );
+      const [rows, status] = await Promise.all([
+        api.operations<BankEntry[]>(props.slug, "/bank" + suffix, {}),
+        api.operations<BankStatus>(props.slug, "/bank/connections" + suffix, {}),
+      ]);
       if (id !== seq) return;
       entries.value = rows;
+      bank.value = status;
       loadedBank.value = true;
     }
   } catch {
@@ -172,6 +183,7 @@ watch(
   [() => props.slug, () => props.buildingId, management],
   () => {
     panel.value = null;
+    bank.value = undefined;
     message.value = "";
     busy.value = false;
     if (import.meta.client) void load();
@@ -182,6 +194,7 @@ onBeforeUnmount(() => {
   ++seq;
 });
 function open(mode: typeof panel.value) {
+  removing.value = "";
   dialogError.value = "";
   message.value = "";
   chosen.value = undefined;
@@ -193,6 +206,51 @@ function open(mode: typeof panel.value) {
   account.value = "";
   preview.value = undefined;
   panel.value = mode;
+  if (mode === "connect") restoreSetup();
+}
+function restoreSetup() {
+  const item = bank.value?.preferences.find(p => p.buildingId === branch.value);
+  account.value = item?.alias ?? "";
+  days.value = item?.days ?? 7;
+  message.value = "";
+}
+watch(branch, () => { if (panel.value === "connect") restoreSetup(); });
+function connect() {
+  if (!bank.value) return;
+  if ((account.value.match(/\d/g) ?? []).length > 4) {
+    dialogError.value = "계좌번호를 입력하지 마세요. 별칭에는 숫자를 4자리까지만 사용할 수 있습니다.";
+    return;
+  }
+  const setup = { alias: account.value, buildingId: branch.value, days: days.value };
+  if (!bank.value.configured) {
+    void post<BankPreference>("/connections/preferences", setup, (saved) => {
+      if (!bank.value) return;
+      bank.value.preferences = [...bank.value.preferences.filter(p => p.buildingId !== saved.buildingId), saved];
+      message.value = "내 설정을 저장했습니다. 서비스가 준비되면 여기서 계좌 인증을 완료하세요.";
+    });
+    return;
+  }
+  void post<{ state: string; url: string }>("/connections/authorize", setup, ({ state, url }) => {
+    const target = new URL(url);
+    if (!["https://openapi.openbanking.or.kr", "https://testapi.openbanking.or.kr"].includes(target.origin)
+      || target.pathname !== "/oauth/2.0/authorize" || target.searchParams.get("state") !== state) {
+      dialogError.value = "인증 주소를 확인할 수 없습니다.";
+      return;
+    }
+    sessionStorage.setItem("bank-approval", JSON.stringify({ state, slug: props.slug }));
+    window.location.assign(target.href);
+  });
+}
+function updateLink(link: BankLink, action: "sync" | "disconnect") {
+  message.value = "";
+  void post<{ count?: number; connection?: BankLink }>("/connections/" + link.id + "/" + action, {}, (result) => {
+    removing.value = "";
+    message.value = action === "disconnect" ? "연결을 해제했습니다."
+      : result.connection?.problem ? "조회에 실패했습니다. 마지막으로 확인한 내역을 유지합니다."
+      : "조회 완료 · 새 거래 " + result.count + "건";
+    busy.value = false;
+    void load();
+  });
 }
 watch([branch, account, file], () => {
   preview.value = undefined;
@@ -308,8 +366,9 @@ function review(row: BankEntry) {
       <button type="button" @click="load" aria-label="새로고침">
         <RefreshCw :size="16" />
       </button>
-      <button v-if="management" class="action" @click="open('import')">
-        <Landmark :size="16" />거래내역 가져오기
+      <button v-if="management" @click="open('import')">거래내역 가져오기</button>
+      <button v-if="management" class="action" @click="open('connect')">
+        <Landmark :size="16" />{{ links.length ? "계좌 연결 관리" : "계좌 연결" }}
       </button>
     </div>
     <p v-if="failure" role="alert">{{ failure }}</p>
@@ -344,12 +403,15 @@ function review(row: BankEntry) {
         <b>계좌 잔액</b
         ><strong>{{
           balance === null
-            ? entries.length
+            ? accounts.length
               ? "잔액 미확인"
               : "거래내역 없음"
             : won(balance) + "원"
         }}</strong>
-        <span>등록한 거래내역의 마지막 잔액 · 은행 자동 조회 미지원</span>
+        <span v-if="connected">연결 계좌만 합산 ·
+          {{ links.some(l => l.active && l.problem) ? "조회 오류 · 이전 잔액" : "마지막 조회 기준" }}
+        </span>
+        <span v-else>{{ links.length ? "자동 조회 중단 · " : "" }}업로드한 거래내역 기준</span>
         <button @click="open('bank')">
           미확인 입금 {{ unresolved.length }}건 · 거래내역 보기
         </button>
@@ -390,7 +452,7 @@ function review(row: BankEntry) {
       :busy="busy"
       :error="dialogError"
       :title="
-        panel === 'import'
+        panel === 'connect' ? '계좌 연결 관리' : panel === 'import'
           ? '통장 거래내역 가져오기'
           : panel === 'bank'
             ? '계좌별 거래내역'
@@ -398,6 +460,49 @@ function review(row: BankEntry) {
       "
       @close="open(null)"
     >
+      <div v-if="panel === 'connect'" class="bank-form">
+        <p v-if="!bank" role="status">{{ failure || "계좌 연결 상태를 확인하고 있습니다." }}</p>
+        <template v-else>
+          <p v-if="message" role="status">{{ message }}</p>
+          <article v-for="link in links" :key="link.id" class="line">
+            <b>{{ link.alias }} · {{ link.label }}</b>
+            <small>{{ properties.find(p => p.id === link.buildingId)?.name }} ·
+              {{ link.active ? timestamp(link.syncedAt) : "연결 중단" }}</small>
+            <strong v-if="link.active && link.balance !== null">{{ won(link.balance) }}원</strong>
+            <p v-if="!link.active">다시 연결하려면 같은 지점과 별칭으로 인증하세요.</p>
+            <p v-else-if="link.problem" role="alert">조회 실패 · 마지막 조회 기록을 표시합니다.</p>
+            <div v-if="removing === link.id" class="line">
+              <p>이 서비스에서 조회 권한을 삭제하고 자동 조회를 중단합니다. 기존 거래내역은 유지됩니다.</p>
+              <button :disabled="busy" @click="updateLink(link, 'disconnect')">연결 해제 확인</button>
+              <button :disabled="busy" @click="removing = ''">취소</button>
+            </div>
+            <div v-else-if="link.active" class="link-actions">
+              <button :disabled="busy || !bank.configured" @click="updateLink(link, 'sync')">지금 조회</button>
+              <button :disabled="busy" @click="removing = link.id">연결 해제</button>
+            </div>
+          </article>
+          <div v-if="!bank.configured" class="bank-guide">
+            <b>금융결제원 오픈뱅킹 설정이 필요합니다</b>
+            <p>서비스 운영자가 조회 API를 등록하면 여기서 본인 인증 후 계좌를 선택할 수 있습니다.</p>
+            <p>지금은 은행에서 받은 거래내역 파일로 잔액과 입출금을 확인할 수 있습니다.</p>
+            <button @click="open('import')">엑셀·CSV 가져오기</button>
+          </div>
+          <form class="bank-form" @submit.prevent="connect">
+            <b>{{ !bank.configured ? "내 계좌 연결 설정 미리 저장" : bank.sandbox ? "테스트 계좌 연결" : "금융결제원 오픈뱅킹" }}</b>
+            <p>계좌번호와 비밀번호는 이곳에 입력하지 마세요. 실제 계좌는 금융결제원에서 인증한 뒤 선택합니다.</p>
+            <label>지점<select v-model="branch" required :disabled="!!buildingId">
+              <option disabled value="">지점 선택</option>
+              <option v-for="p in properties" :key="p.id" :value="p.id">{{ p.name }}</option>
+            </select></label>
+            <label>계좌 별칭<input v-model.trim="account" required maxlength="48" placeholder="예) 성수점 운영비" /></label>
+            <label>처음 가져올 기간<select v-model="days">
+              <option :value="1">오늘</option><option :value="7">최근 7일</option><option :value="30">최근 30일</option>
+            </select></label>
+            <small>계좌 인증 후 서버 가동 중 약 {{ bank.interval }}분마다 잔액과 입출금 내역을 조회합니다. 이체 권한은 요청하지 않습니다. 이미 올린 파일과 기간이 겹치지 않도록 선택하세요.</small>
+            <button class="action" :disabled="busy || !branch || !account">{{ bank.configured ? "금융결제원에서 인증하기" : "내 설정 저장" }}</button>
+          </form>
+        </template>
+      </div>
       <form
         v-if="panel === 'import'"
         @submit.prevent="upload"
@@ -474,7 +579,7 @@ function review(row: BankEntry) {
             {{
               row.balance === null ? "잔액 미확인" : won(row.balance) + "원"
             }}</b
-          ><small>{{ row.at.slice(0, 16).replace("T", " ") }} 기준</small>
+          ><small>{{ timestamp(row.at) }}</small>
         </div>
         <p>
           입금자명과 남은 금액이 같은 청구가 한 건이면 자동 선택합니다. 이미
@@ -657,6 +762,9 @@ function review(row: BankEntry) {
   border-top: 1px solid var(--op-rule);
   padding: 14px 0;
 }
+.link-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.bank-guide { display: grid; gap: 12px; background: var(--op-bg, #f3f7f6); padding: 16px; border-radius: 12px; }
+.bank-guide p { margin: 0; }
 @media (max-width: 1050px) {
   .cash-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

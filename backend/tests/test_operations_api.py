@@ -217,6 +217,7 @@ def test_staff_cannot_read_or_import_bank_data(operations):
 
     client.app.dependency_overrides[require_workspace_access] = staff
     assert client.get(url + "/bank").status_code == 403
+    assert client.get(url + "/bank/connections").status_code == 403
     body = {"buildingId": building, "account": "test", "file": "YQ=="}
     assert client.post(url + "/bank/import", json=body).status_code == 403
     assert client.get(url).status_code == 200
