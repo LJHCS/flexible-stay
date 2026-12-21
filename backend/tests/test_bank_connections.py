@@ -1,12 +1,12 @@
+import json
 from datetime import timedelta
 from types import SimpleNamespace
-from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -15,7 +15,8 @@ from app.db.base import Base, utcnow
 from app.db.models import BankConnection, Building, User, Workspace, WorkspaceMembership
 from app.db.session import get_db
 from app.domains.auth.dependencies import require_workspace_access
-from app.domains.operations import bank_sync, openbank
+from app.domains.operations import bank_sync
+from app.domains.operations import popbill_bank as bank
 from app.main import create_app
 
 
@@ -59,7 +60,7 @@ def bank_app(monkeypatch):
     app = create_app()
     app.dependency_overrides[get_db] = session
     app.dependency_overrides[require_workspace_access] = access
-    monkeypatch.setattr(settings, "openbank_client_id", "")
+    monkeypatch.setattr(settings, "popbill_link_id", "")
     with TestClient(app) as client:
         yield (
             client,
@@ -71,36 +72,109 @@ def bank_app(monkeypatch):
     engine.dispose()
 
 
-def setup(monkeypatch):
+def setup(monkeypatch, base, actor):
     from pydantic import SecretStr
 
-    origin = "https://example.test"
-    monkeypatch.setattr(settings, "cors_origins", [origin])
+    org = base.split("/organizations/")[1].split("/")[0]
+    monkeypatch.setattr(settings, "popbill_link_id", "EXAMPLE")
+    monkeypatch.setattr(settings, "popbill_secret_key", SecretStr("not-a-key"))
     monkeypatch.setattr(
-        settings, "openbank_redirect_uri", origin + "/app/bank/callback"
+        settings, "popbill_vault_key", SecretStr(Fernet.generate_key().decode())
     )
-    monkeypatch.setattr(settings, "openbank_client_id", "app")
-    monkeypatch.setattr(settings, "openbank_client_secret", SecretStr("secret"))
     monkeypatch.setattr(
-        settings, "openbank_token_key", SecretStr(Fernet.generate_key().decode())
+        settings,
+        "popbill_members",
+        SecretStr(
+            json.dumps(
+                {
+                    org: {
+                        "corpNum": "1234567890",
+                        "userId": "member",
+                        "operatorId": actor.id,
+                    }
+                }
+            )
+        ),
     )
-    monkeypatch.setattr(settings, "openbank_institution_code", "F123456789")
+    sdk = FakePopbill()
+    monkeypatch.setattr(bank, "service", lambda: sdk)
+    return sdk
+
+
+class FakePopbill:
+    popup_url = "https://www.popbill.com/App/API?example"
+    enabled = True
+    finished = True
+    duplicate = False
+    empty = False
+    jobs = 0
+    in_progress = "3"
+
+    def getBankAccountMgtURL(self, corp, user):
+        assert (corp, user) == ("1234567890", "member")
+        return self.popup_url
+
+    def listBankAccount(self, corp, user):
+        assert (corp, user) == ("1234567890", "member")
+        return [
+            SimpleNamespace(
+                bankCode="0004",
+                accountNumber="123456781234",
+                state=1,
+                contractState=1,
+                useRestrictYN=not self.enabled,
+            )
+        ]
+
+    def requestJob(self, corp, code, num, start, end, user):
+        assert (corp, code, num, user) == (
+            "1234567890",
+            "0004",
+            "123456781234",
+            "member",
+        )
+        self.start, self.end = start, end
+        self.jobs += 1
+        return str(self.jobs).zfill(18)
+
+    def getJobState(self, corp, job, user):
+        return SimpleNamespace(
+            jobID=job,
+            jobState=self.in_progress,
+            errorCode=1 if self.finished else -1,
+            startDate=self.start,
+            endDate=self.end,
+        )
+
+    def search(self, corp, job, types, query, page, limit, order, user):
+        assert not types and limit == 1000 and order == "A"
+        if self.empty:
+            return SimpleNamespace(
+                code=1, total=0, pageCount=0, pageNum=1, balance="0", list=[]
+            )
+        row = SimpleNamespace(
+            tid="deposit" if page == 1 or self.duplicate else "out",
+            trdt=self.end + "010000",
+            accIn="100" if page == 1 else "0",
+            accOut="100" if page == 2 else "0",
+            balance="5000",
+            remark1="Kim",
+        )
+        return SimpleNamespace(
+            code=1, total=2, pageCount=2, pageNum=page, balance="7000", list=[row]
+        )
 
 
 def test_no_credentials_and_private_validation(bank_app):
     client, url, branch, _, _ = bank_app
     url += "/connections"
     assert client.get(url).json()["configured"] is False
-    assert (
-        client.post(
-            url + "/authorize", json={"alias": "A", "days": 1, "buildingId": branch}
-        ).status_code
-        == 503
-    )
+    for path in ("/popup", "/accounts"):
+        assert client.post(url + path).status_code == 503
     response = client.post(
-        url + "/exchange", json={"state": "bad", "code": "hidden-code"}
+        url + "/activate", json={"buildingId": branch, "number": "hidden-value"}
     )
-    assert response.status_code == 422 and "hidden-code" not in response.text
+    assert response.status_code == 422 and "hidden-value" not in response.text
 
 
 def test_settings_are_private_and_do_not_start_sync(bank_app):
@@ -122,109 +196,115 @@ def test_settings_are_private_and_do_not_start_sync(bank_app):
     )
 
 
-def test_self_service_sync_and_disconnect(bank_app, monkeypatch):
-    client, base, branch, actor, factory = bank_app
-    setup(monkeypatch)
+def test_popbill_popup_and_member_binding(bank_app, monkeypatch):
+    client, base, branch, actor, _ = bank_app
+    sdk = setup(monkeypatch, base, actor)
     url = base + "/connections"
-    params = {"alias": "내집", "days": 7, "buildingId": branch}
+    assert client.get(url).json()["configured"]
+    response = client.post(url + "/popup")
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json()["url"] == sdk.popup_url
+    sdk.popup_url = "https://www.popbill.com.example.org/App/API?secret"
+    response = client.post(url + "/popup")
+    assert response.status_code == 502 and "secret" not in response.text
+    sdk.enabled = False
+    choice = client.post(url + "/accounts").json()[0]
+    assert not choice["enabled"]
     assert (
         client.post(
-            url + "/authorize", json={**params, "buildingId": str(uuid4())}
+            url + "/activate",
+            json={
+                "choice": choice["id"],
+                "confirm": True,
+                "buildingId": branch,
+                "days": 1,
+                "alias": "Shop",
+            },
+        ).status_code
+        == 409
+    )
+    actor.id = str(uuid4())
+    assert client.get(url).json()["configured"] is False
+    for path in ("/popup", "/accounts"):
+        assert (
+            client.post(url + path, json={"corpNum": "1234567890"}).status_code == 503
+        )
+
+
+def activate(client, url, branch):
+    response = client.post(url + "/accounts")
+    assert response.status_code == 200 and "12345678" not in response.text
+    account = response.json()[0]
+    assert account["label"] == "국민은행 •••• 1234" and not account["linked"]
+    body = {
+        "buildingId": branch,
+        "alias": "내집",
+        "days": 7,
+        "choice": account["id"],
+        "confirm": True,
+    }
+    assert (
+        client.post(
+            url + "/activate", json={**body, "buildingId": str(uuid4())}
         ).status_code
         == 404
     )
     assert (
-        client.post(url + "/authorize", json={**params, "alias": "1234567"}).status_code
+        client.post(url + "/activate", json={**body, "alias": "1234567"}).status_code
         == 422
     )
-    prep = client.post(url + "/authorize", json=params).json()
-    assert parse_qs(urlsplit(prep["url"]).query)["scope"] == ["login inquiry"]
-    payload = {"state": prep["state"], "code": "example"}
-    owner = actor.id
-    actor.id = str(uuid4())
-    assert client.post(url + "/exchange", json=payload).status_code == 400
-    actor.id = owner
-    number = "1" * 24
-    calls = []
-    incomplete = False
-
-    def request(path, data, token=None):
-        calls.append(path)
-        if path.endswith("/token"):
-            return {
-                "access_token": "private-access",
-                "expires_in": 3600,
-                "user_seq_no": "usr",
-                "refresh_token": "private-refresh",
-            }
-        if path.endswith("/me"):
-            return {
-                "res_list": [
-                    {
-                        "fintech_use_num": number,
-                        "inquiry_agree_yn": "Y",
-                        "bank_name": "예시은행",
-                        "account_num_masked": "567890123",
-                    }
-                ]
-            }
-        common = {"bank_rsp_code": "000", "fintech_use_num": number}
-        if "balance" in path:
-            return {**common, "balance_amt": "7000"}
-        second = bool(data.get("befor_inquiry_trace_info"))
-        row = {
-            "tran_date": data["to_date"],
-            "tran_time": "090000",
-            "inout_type": "출금" if second else "입금",
-            "tran_amt": "100",
-            "after_balance_amt": "5000",
-            "print_content": "Kim",
-        }
-        return {
-            **common,
-            "next_page_yn": "N" if second and not incomplete else "Y",
-            "befor_inquiry_trace_info": "cursor",
-            "page_record_cnt": "1",
-            "res_list": [row],
-        }
-
-    monkeypatch.setattr(openbank, "request", request)
-    result = client.post(url + "/exchange", json=payload)
     assert (
-        result.status_code == 200
-        and number not in result.text
-        and "private-" not in result.text
+        client.post(url + "/activate", json={**body, "confirm": False}).status_code
+        == 422
     )
-    assert "567890123" not in result.text
-    assert client.post(url + "/exchange", json=payload).status_code == 400
-    choice = result.json()["choices"][0]["id"]
-    activation = {"state": prep["state"], "choice": choice}
-    key = client.post(url + "/activate", json=activation).json()["id"]
-    assert client.post(url + "/activate", json=activation).status_code == 400
+    assert (
+        client.post(
+            url + "/activate", json={**body, "corpNum": "1234567890"}
+        ).status_code
+        == 422
+    )
+    key = client.post(url + "/activate", json=body).json()["id"]
+    assert client.post(url + "/activate", json=body).status_code == 409
+    return key
+
+
+def due(factory, key):
+    with factory() as db:
+        db.get(BankConnection, key).next_sync = utcnow() - timedelta(seconds=1)
+        db.commit()
+    bank_sync.sweep(factory)
+
+
+def test_popbill_collection_retry_and_disconnect(bank_app, monkeypatch):
+    client, base, branch, actor, factory = bank_app
+    sdk = setup(monkeypatch, base, actor)
+    url = base + "/connections"
+    key = activate(client, url, branch)
+    bank_sync.sweep(factory)
+    assert sdk.jobs == 1
     with factory() as db:
         link = db.get(BankConnection, key)
-        assert "private-" not in link.sealed and number not in link.sealed
-    bank_sync.sweep(factory)
+        assert "12345678" not in link.sealed
+        assert link.problem == "collecting"
+    sdk.in_progress = "2"
+    due(factory, key)
+    assert sdk.jobs == 1 and not client.get(base).json()
+    sdk.in_progress = "3"
+    due(factory, key)
     link = client.get(url).json()["connections"][0]
-    assert link["balance"] == 7000 and "sealed" not in link
+    assert link["balance"] == 7000 and not link["problem"] and "sealed" not in link
     assert client.get(url + "?buildingId=" + str(uuid4())).json()["connections"] == []
     rows = client.get(base).json()
     assert sorted(r["amount"] for r in rows) == [-100, 100]
     deposit = next(r for r in rows if r["amount"] > 0)
     client.post(base + "/" + deposit["id"] + "/review")
-
-    def due():
-        with factory() as db:
-            db.get(BankConnection, key).next_sync = utcnow() - timedelta(minutes=1)
-            db.commit()
-
-    due()
-    bank_sync.sweep(factory)
+    due(factory, key)
+    due(factory, key)
     rows = client.get(base).json()
     assert len(rows) == 2 and next(r for r in rows if r["amount"] > 0)["reviewed"]
-    incomplete = True
-    due()
-    bank_sync.sweep(factory)
+    sdk.duplicate = True
+    due(factory, key)
+    due(factory, key)
     link = client.get(url).json()["connections"][0]
     assert link["problem"] == "incomplete" and link["balance"] == 7000
     assert client.post(url + "/" + key + "/disconnect").status_code == 200
@@ -232,3 +312,20 @@ def test_self_service_sync_and_disconnect(bank_app, monkeypatch):
     with factory() as db:
         assert db.get(BankConnection, key).sealed is None
     assert len(client.get(base).json()) == 2
+
+
+def test_zero_balance_and_lost_membership(bank_app, monkeypatch):
+    client, base, branch, actor, factory = bank_app
+    sdk = setup(monkeypatch, base, actor)
+    sdk.empty = True
+    url = base + "/connections"
+    key = activate(client, url, branch)
+    bank_sync.sweep(factory)
+    due(factory, key)
+    assert client.get(url).json()["connections"][0]["balance"] == 0
+    with factory() as db:
+        db.scalar(select(WorkspaceMembership)).role = "STAFF"
+        db.commit()
+    due(factory, key)
+    assert not client.get(url).json()["connections"][0]["active"]
+    assert sdk.jobs == 1

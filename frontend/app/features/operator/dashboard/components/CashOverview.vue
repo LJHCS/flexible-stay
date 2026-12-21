@@ -15,6 +15,7 @@ import {
   type BankStatus,
   type BankPreference,
   type BankLink,
+  type PopbillAccount,
   unpaid,
   type BankEntry,
 } from "../cash-flow";
@@ -92,6 +93,19 @@ const links = computed(() => bank.value?.connections ?? []);
 const connected = computed(() => links.value.some(link => link.active));
 const accounts = computed(() => bankBalances(entries.value, links.value));
 const days = ref(7);
+const popbillAccounts = ref<PopbillAccount[]>();
+const choice = ref("");
+const consent = ref(false);
+const selectedAccount = computed(() => popbillAccounts.value?.find(a => a.id === choice.value));
+const collecting = computed(() => links.value.some(l => l.active && l.problem === "collecting"));
+const collectionFailed = computed(() => links.value.some(l => l.active && l.problem && l.problem !== "collecting"));
+const setupPending = computed(() => !bank.value?.configured || bank.value.provider !== "popbill");
+const accountProblem = (problem: string) => {
+  if (problem === "history") return "조회 가능 기간이 지났습니다. 누락 내역을 확인하고 다시 연결하세요.";
+  if (problem === "binding" || problem === "key") return "팝빌 연동회원 설정을 확인해 주세요.";
+  if (problem === "account") return "팝빌에서 계좌와 정액제 사용 상태를 확인해 주세요.";
+  return "조회 실패 · 마지막으로 확인한 내역을 유지합니다.";
+};
 const removing = ref("");
 const timestamp = (at: string | null) => at
   ? new Date(at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", hour12: false })
@@ -141,7 +155,38 @@ const eligible = computed(() =>
   ),
 );
 let seq = 0;
+let timer: ReturnType<typeof setTimeout> | undefined;
+function scheduleRefresh() {
+  clearTimeout(timer);
+  if (!collecting.value) return;
+  const id = seq;
+  timer = setTimeout(async () => {
+    if (id !== seq || !api) return;
+    if (busy.value || document.hidden) {
+      scheduleRefresh();
+      return;
+    }
+    const suffix = props.buildingId ? "?buildingId=" + encodeURIComponent(props.buildingId) : "";
+    try {
+      const status = await api.operations<BankStatus>(props.slug, "/bank/connections" + suffix, {});
+      if (id !== seq || busy.value) return;
+      if (links.value.some(l => l.problem === "collecting" &&
+          !status.connections.some(n => n.id === l.id && n.problem === "collecting"))) {
+        const rows = await api.operations<BankEntry[]>(props.slug, "/bank" + suffix, {});
+        if (id !== seq || busy.value) return;
+        entries.value = rows;
+        if (!status.connections.some(l => l.problem === "collecting")) message.value = "";
+      }
+      bank.value = status;
+    } catch {
+      if (id === seq) failure.value = "팝빌 수집 상태를 확인하지 못했습니다. 새로고침해 주세요.";
+    } finally {
+      if (id === seq) scheduleRefresh();
+    }
+  }, 12000);
+}
 async function load() {
+  clearTimeout(timer);
   const id = ++seq;
   if (!api) return;
   const suffix = props.buildingId
@@ -170,6 +215,7 @@ async function load() {
       entries.value = rows;
       bank.value = status;
       loadedBank.value = true;
+      scheduleRefresh();
     }
   } catch {
     if (id === seq && !ledger.value) emit("tasks", null);
@@ -191,10 +237,14 @@ watch(
   { immediate: true },
 );
 onBeforeUnmount(() => {
+  clearTimeout(timer);
   ++seq;
 });
 function open(mode: typeof panel.value) {
   removing.value = "";
+  choice.value = "";
+  consent.value = false;
+  popbillAccounts.value = undefined;
   dialogError.value = "";
   message.value = "";
   chosen.value = undefined;
@@ -215,6 +265,43 @@ function restoreSetup() {
   message.value = "";
 }
 watch(branch, () => { if (panel.value === "connect") restoreSetup(); });
+watch([branch, account, days, choice], () => { consent.value = false; });
+function registerAtPopbill() {
+  if (busy.value || !api || setupPending.value) return;
+  const popup = window.open("about:blank", "_blank", "width=1550,height=680,resizable=yes,scrollbars=yes");
+  if (!popup) {
+    dialogError.value = "팝업을 허용한 뒤 다시 시도하세요.";
+    return;
+  }
+  popup.opener = null;
+  const id = seq;
+  busy.value = true;
+  dialogError.value = "";
+  message.value = "";
+  api.operations<{ url: string }>(props.slug, "/bank/connections/popup", { method: "POST", body: {} })
+    .then(({ url }) => {
+      const target = new URL(url);
+      const origins = bank.value?.sandbox ? ["https://test.popbill.com"] : ["https://www.popbill.com", "https://popbill.com"];
+      if (id !== seq || popup.closed || !origins.includes(target.origin) || !target.pathname.startsWith("/App/")) {
+        throw new Error();
+      }
+      popup.location.replace(target.href);
+      message.value = "팝빌에서 계좌 등록을 마친 뒤 ‘등록 계좌 불러오기’를 누르세요.";
+    })
+    .catch(() => {
+      popup.close();
+      if (id === seq) dialogError.value = "팝빌 계좌 등록 창을 열지 못했습니다. 연동회원 설정과 팝업 차단 여부를 확인하세요.";
+    })
+    .finally(() => { if (id === seq) busy.value = false; });
+}
+function fetchAccounts() {
+  choice.value = "";
+  message.value = "";
+  popbillAccounts.value = undefined;
+  void post<PopbillAccount[]>("/connections/accounts", {}, (items) => {
+    popbillAccounts.value = items;
+  });
+}
 function connect() {
   if (!bank.value) return;
   if ((account.value.match(/\d/g) ?? []).length > 4) {
@@ -222,7 +309,7 @@ function connect() {
     return;
   }
   const setup = { alias: account.value, buildingId: branch.value, days: days.value };
-  if (!bank.value.configured) {
+  if (setupPending.value) {
     void post<BankPreference>("/connections/preferences", setup, (saved) => {
       if (!bank.value) return;
       bank.value.preferences = [...bank.value.preferences.filter(p => p.buildingId !== saved.buildingId), saved];
@@ -230,15 +317,16 @@ function connect() {
     });
     return;
   }
-  void post<{ state: string; url: string }>("/connections/authorize", setup, ({ state, url }) => {
-    const target = new URL(url);
-    if (!["https://openapi.openbanking.or.kr", "https://testapi.openbanking.or.kr"].includes(target.origin)
-      || target.pathname !== "/oauth/2.0/authorize" || target.searchParams.get("state") !== state) {
-      dialogError.value = "인증 주소를 확인할 수 없습니다.";
-      return;
-    }
-    sessionStorage.setItem("bank-approval", JSON.stringify({ state, slug: props.slug }));
-    window.location.assign(target.href);
+  if (!selectedAccount.value?.enabled || selectedAccount.value.linked || !consent.value) return;
+  void post<{ id: string }>("/connections/activate", {
+    ...setup, choice: choice.value, confirm: consent.value,
+  }, () => {
+    choice.value = "";
+    consent.value = false;
+    popbillAccounts.value = undefined;
+    message.value = "계좌를 연결했습니다. 팝빌에서 첫 거래내역을 수집합니다.";
+    busy.value = false;
+    void load();
   });
 }
 function updateLink(link: BankLink, action: "sync" | "disconnect") {
@@ -246,6 +334,7 @@ function updateLink(link: BankLink, action: "sync" | "disconnect") {
   void post<{ count?: number; connection?: BankLink }>("/connections/" + link.id + "/" + action, {}, (result) => {
     removing.value = "";
     message.value = action === "disconnect" ? "연결을 해제했습니다."
+      : result.connection?.problem === "collecting" ? "팝빌에서 거래내역을 수집하고 있습니다."
       : result.connection?.problem ? "조회에 실패했습니다. 마지막으로 확인한 내역을 유지합니다."
       : "조회 완료 · 새 거래 " + result.count + "건";
     busy.value = false;
@@ -409,7 +498,7 @@ function review(row: BankEntry) {
             : won(balance) + "원"
         }}</strong>
         <span v-if="connected">연결 계좌만 합산 ·
-          {{ links.some(l => l.active && l.problem) ? "조회 오류 · 이전 잔액" : "마지막 조회 기준" }}
+          {{ collectionFailed ? "조회 오류 · 이전 잔액" : collecting ? "팝빌 수집 중" : "팝빌 마지막 조회 기준" }}
         </span>
         <span v-else>{{ links.length ? "자동 조회 중단 · " : "" }}업로드한 거래내역 기준</span>
         <button @click="open('bank')">
@@ -452,7 +541,7 @@ function review(row: BankEntry) {
       :busy="busy"
       :error="dialogError"
       :title="
-        panel === 'connect' ? '계좌 연결 관리' : panel === 'import'
+        panel === 'connect' ? '팝빌 계좌 연결' : panel === 'import'
           ? '통장 거래내역 가져오기'
           : panel === 'bank'
             ? '계좌별 거래내역'
@@ -469,27 +558,52 @@ function review(row: BankEntry) {
             <small>{{ properties.find(p => p.id === link.buildingId)?.name }} ·
               {{ link.active ? timestamp(link.syncedAt) : "연결 중단" }}</small>
             <strong v-if="link.active && link.balance !== null">{{ won(link.balance) }}원</strong>
-            <p v-if="!link.active">다시 연결하려면 같은 지점과 별칭으로 인증하세요.</p>
-            <p v-else-if="link.problem" role="alert">조회 실패 · 마지막 조회 기록을 표시합니다.</p>
+            <p v-if="!link.active">다시 연결하려면 같은 지점과 별칭을 선택하세요.</p>
+            <p v-else-if="link.problem === 'collecting'" role="status">입출금 내역 수집 중 · 완료되면 자동으로 표시됩니다.</p>
+            <p v-else-if="link.problem" role="alert">{{ accountProblem(link.problem) }}</p>
             <div v-if="removing === link.id" class="line">
-              <p>이 서비스에서 조회 권한을 삭제하고 자동 조회를 중단합니다. 기존 거래내역은 유지됩니다.</p>
+              <p>자동 조회를 중단하고 기존 거래내역은 유지합니다. 팝빌 정액제 해지는 팝빌에서 별도로 신청하세요.</p>
               <button :disabled="busy" @click="updateLink(link, 'disconnect')">연결 해제 확인</button>
               <button :disabled="busy" @click="removing = ''">취소</button>
             </div>
             <div v-else-if="link.active" class="link-actions">
-              <button :disabled="busy || !bank.configured" @click="updateLink(link, 'sync')">지금 조회</button>
+              <button :disabled="busy || setupPending || link.problem === 'collecting'" @click="updateLink(link, 'sync')">지금 조회</button>
               <button :disabled="busy" @click="removing = link.id">연결 해제</button>
             </div>
           </article>
-          <div v-if="!bank.configured" class="bank-guide">
-            <b>금융결제원 오픈뱅킹 설정이 필요합니다</b>
-            <p>서비스 운영자가 조회 API를 등록하면 여기서 본인 인증 후 계좌를 선택할 수 있습니다.</p>
-            <p>지금은 은행에서 받은 거래내역 파일로 잔액과 입출금을 확인할 수 있습니다.</p>
+          <div class="bank-guide">
+            <b>{{ bank.sandbox ? "팝빌 테스트 계좌" : "팝빌 계좌조회" }}</b>
+            <p>은행에서 빠른조회를 신청한 뒤 팝빌에 계좌를 등록하세요. 계좌 비밀번호는 팝빌 등록 창에서만 입력합니다.</p>
+            <a href="https://developers.popbill.com/guide/easyfinbank/introduction/regist-bank-account"
+              target="_blank" rel="noopener noreferrer">은행별 빠른조회 신청 방법 ↗</a>
+            <small>계좌별로 팝빌 정액제 요금이 발생할 수 있습니다. 등록 전에 요금과 자동 연장 조건을 확인하세요.</small>
+          </div>
+          <div v-if="setupPending" class="bank-guide">
+            <b>{{ bank.partnerReady ? "팝빌 연동회원 확인이 필요합니다" : "팝빌 파트너 설정 대기 중" }}</b>
+            <p>{{ bank.partnerReady ? "서비스 운영자에게 이 운영 공간의 팝빌 회원 등록을 요청하세요." : "서비스 운영자가 팝빌 파트너 계약과 연동회원 설정을 완료하면 계좌를 직접 등록할 수 있습니다." }}</p>
             <button @click="open('import')">엑셀·CSV 가져오기</button>
           </div>
+          <template v-else>
+            <div class="link-actions">
+              <button type="button" :disabled="busy" @click="registerAtPopbill">팝빌에서 계좌 등록 ↗</button>
+              <button type="button" :disabled="busy" @click="fetchAccounts">등록 계좌 불러오기</button>
+            </div>
+            <small>이미 팝빌에 등록했다면 계좌를 바로 불러오세요.</small>
+            <p v-if="popbillAccounts && !popbillAccounts.length" role="status">등록한 계좌가 없습니다. 팝빌에서 등록한 뒤 다시 불러오세요.</p>
+          </template>
           <form class="bank-form" @submit.prevent="connect">
-            <b>{{ !bank.configured ? "내 계좌 연결 설정 미리 저장" : bank.sandbox ? "테스트 계좌 연결" : "금융결제원 오픈뱅킹" }}</b>
-            <p>계좌번호와 비밀번호는 이곳에 입력하지 마세요. 실제 계좌는 금융결제원에서 인증한 뒤 선택합니다.</p>
+            <b>{{ setupPending ? "지점별 조회 설정 미리 저장" : "계좌와 지점 연결" }}</b>
+            <label v-if="popbillAccounts?.length">등록 계좌
+              <select v-model="choice" required>
+                <option disabled value="">연결할 계좌 선택</option>
+                <option v-for="item in popbillAccounts" :key="item.id" :value="item.id" :disabled="!item.enabled || item.linked">
+                  {{ item.label }}{{ item.linked ? " · 연결됨" : item.enabled ? "" : " · 팝빌 이용 상태 확인" }}
+                </option>
+              </select>
+            </label>
+            <small v-if="selectedAccount?.previous">다시 연결하려면
+              {{ properties.find(p => p.id === selectedAccount?.previous?.buildingId)?.name ?? "기존 지점" }}에서
+              ‘{{ selectedAccount.previous.alias }}’ 별칭을 사용하세요.</small>
             <label>지점<select v-model="branch" required :disabled="!!buildingId">
               <option disabled value="">지점 선택</option>
               <option v-for="p in properties" :key="p.id" :value="p.id">{{ p.name }}</option>
@@ -498,8 +612,14 @@ function review(row: BankEntry) {
             <label>처음 가져올 기간<select v-model="days">
               <option :value="1">오늘</option><option :value="7">최근 7일</option><option :value="30">최근 30일</option>
             </select></label>
-            <small>계좌 인증 후 서버 가동 중 약 {{ bank.interval }}분마다 잔액과 입출금 내역을 조회합니다. 이체 권한은 요청하지 않습니다. 이미 올린 파일과 기간이 겹치지 않도록 선택하세요.</small>
-            <button class="action" :disabled="busy || !branch || !account">{{ bank.configured ? "금융결제원에서 인증하기" : "내 설정 저장" }}</button>
+            <small>연결 후 서버 가동 중 약 {{ bank.interval }}분마다 잔액과 입출금 내역을 가져옵니다. 이미 올린 파일과 기간이 겹치지 않도록 선택하세요.</small>
+            <label v-if="!setupPending && choice" class="share-consent">
+              <input v-model="consent" type="checkbox" required />
+              이 계좌의 잔액과 입출금 내역을 자동 조회하고 운영 공간의 소유자·관리자·매니저와 공유하는 데 동의합니다. 연결을 해제해도 기존 거래내역은 남습니다.
+            </label>
+            <button class="action" :disabled="busy || !branch || !account || (!setupPending && (!choice || !consent))">
+              {{ setupPending ? "내 설정 저장" : "계좌 연결 및 자동 조회 시작" }}
+            </button>
           </form>
         </template>
       </div>
@@ -765,6 +885,8 @@ function review(row: BankEntry) {
 .link-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .bank-guide { display: grid; gap: 12px; background: var(--op-bg, #f3f7f6); padding: 16px; border-radius: 12px; }
 .bank-guide p { margin: 0; }
+.bank-form label.share-consent { grid-template-columns: 20px 1fr; align-items: start; }
+.bank-form .share-consent input { width: 18px; height: 18px; min-height: 0; margin: 2px 0; padding: 0; }
 @media (max-width: 1050px) {
   .cash-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

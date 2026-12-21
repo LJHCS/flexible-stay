@@ -31,7 +31,17 @@ export interface BankPreference {
   days: number;
 }
 
+export interface PopbillAccount {
+  id: string;
+  label: string;
+  enabled: boolean;
+  linked: boolean;
+  previous: { buildingId: string; alias: string } | null;
+}
+
 export interface BankStatus {
+  provider: "popbill";
+  partnerReady: boolean;
   preferences: BankPreference[];
   configured: boolean;
   sandbox: boolean;

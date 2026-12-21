@@ -1,24 +1,21 @@
-import hashlib
-import secrets
 from datetime import UTC, timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Response
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import settings
 from app.db.base import utcnow
 from app.db.models import (
-    BankApproval,
     BankConnection,
     BankPreference,
     Building,
     OperationRecord,
 )
 from app.domains.auth.dependencies import WorkspaceManagementAccessDep
-from app.domains.operations import openbank as bank
+from app.domains.operations import popbill_bank as bank
 from app.domains.operations.bank_sync import sync
 from app.domains.operations.router import Store
 
@@ -35,47 +32,25 @@ class Begin(BaseModel):
     days: int = Field(ge=1, le=30)
 
 
-class State(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    state: str = Field(pattern=r"^[a-f0-9]{32}$")
+class SelectAccount(Begin):
+    choice: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirm: bool = Field(strict=True)
 
 
-class Exchange(State):
-    code: SecretStr = Field(min_length=1, max_length=2048)
+def verified_member(store, access):
+    owner = bank.member(store.org, access.user.id)
+    if not owner:
+        raise HTTPException(503, "서비스 운영자에게 팝빌 연동회원 설정을 요청하세요.")
+    return owner
 
 
-class SelectAccount(State):
-    choice: str = Field(pattern=r"^[a-f0-9]{24}$")
-
-
-def require_config():
-    if not bank.configured():
+def read_accounts(owner):
+    try:
+        return bank.accounts(bank.service(), owner)
+    except (bank.BankError, TypeError, AttributeError, ValueError):
         raise HTTPException(
-            503, "서비스 운영자의 금융결제원 오픈뱅킹 설정이 필요합니다."
-        )
-
-
-def digest(value):
-    return hashlib.sha256(value.encode()).hexdigest()
-
-
-def pending(store, access, state, exchanged):
-    row = store.db.scalar(
-        select(BankApproval)
-        .join(Building)
-        .where(
-            BankApproval.id == digest(state),
-            BankApproval.user_id == access.user.id,
-            Building.organization_id == store.org,
-            BankApproval.expires_at > utcnow(),
-        )
-        .with_for_update(of=BankApproval)
-    )
-    if not row or bool(row.sealed) != exchanged:
-        raise HTTPException(
-            400, "연결 요청이 만료되었거나 이미 사용되었습니다. 다시 시작하세요."
-        )
-    return row
+            502, "팝빌 계좌 목록을 가져오지 못했습니다. 연동회원 정보를 확인하세요."
+        ) from None
 
 
 def scoped(store):
@@ -138,9 +113,11 @@ def list_connections(
             {"buildingId": item.building_id, "alias": item.alias, "days": item.days}
             for item in store.db.scalars(prefs)
         ],
-        "configured": bank.configured(),
-        "interval": settings.openbank_interval_minutes,
-        "sandbox": settings.openbank_sandbox,
+        "provider": "popbill",
+        "configured": bool(bank.member(store.org, access.user.id)),
+        "partnerReady": bank.configured(),
+        "interval": settings.popbill_interval_minutes,
+        "sandbox": settings.popbill_sandbox,
         "connections": [
             info(row) for row in store.db.scalars(query.order_by(BankConnection.alias))
         ],
@@ -173,94 +150,67 @@ def preferences(body: Begin, store: Store, access: WorkspaceManagementAccessDep)
     return {"buildingId": branch, "alias": alias, "days": body.days}
 
 
-@router.post("/authorize")
-def authorize(
-    body: Begin, store: Store, access: WorkspaceManagementAccessDep, response: Response
+@router.post("/popup")
+def registration_popup(
+    store: Store, access: WorkspaceManagementAccessDep, response: Response
 ):
-    require_config()
+    owner = verified_member(store, access)
     response.headers["Cache-Control"] = "no-store"
-    branch, alias = check_setup(body, store)
-    state = secrets.token_hex(16)
-    store.db.add(
-        BankApproval(
-            id=digest(state),
-            building_id=branch,
-            user_id=access.user.id,
-            alias=alias,
-            days=body.days,
-            expires_at=utcnow() + timedelta(minutes=15),
-        )
-    )
-    store.commit()
-    return {"state": state, "url": bank.authorize_url(state)}
-
-
-@router.post("/exchange")
-def exchange(
-    body: Exchange,
-    store: Store,
-    access: WorkspaceManagementAccessDep,
-    response: Response,
-):
-    require_config()
-    response.headers["Cache-Control"] = "no-store"
-    row = pending(store, access, body.state, False)
     try:
-        creds = bank.grant(utcnow(), code=body.code.get_secret_value())
-        accounts = bank.choices(creds)
-    except bank.BankError:
-        store.db.delete(row)
-        store.commit()
+        return {"url": bank.popup(owner)}
+    except (bank.BankError, ValueError, TypeError):
         raise HTTPException(
-            502, "조회 동의한 계좌를 확인할 수 없습니다. 다시 인증하세요."
+            502, "팝빌 계좌 등록 창을 열지 못했습니다. 연동회원 정보를 확인하세요."
         ) from None
-    row.sealed = bank.seal({"credentials": creds, "accounts": accounts})
-    row.expires_at = utcnow() + timedelta(minutes=5)
-    result = {
-        "alias": row.alias,
-        "days": row.days,
-        "choices": [{"id": a["id"], "label": a["label"]} for a in accounts],
-    }
-    store.commit()
+
+
+@router.post("/accounts")
+def list_accounts(
+    store: Store, access: WorkspaceManagementAccessDep, response: Response
+):
+    owner = verified_member(store, access)
+    response.headers["Cache-Control"] = "no-store"
+    registered = {row.fingerprint: row for row in store.db.scalars(scoped(store))}
+    result = []
+    for account in read_accounts(owner):
+        link = registered.get(account.fingerprint)
+        result.append(
+            {
+                "id": account.choice,
+                "label": account.label,
+                "enabled": account.enabled,
+                "linked": bool(link and link.sealed),
+                "previous": {"buildingId": link.building_id, "alias": link.alias}
+                if link and not link.sealed
+                else None,
+            }
+        )
     return result
-
-
-@router.post("/cancel")
-def cancel(body: State, store: Store, access: WorkspaceManagementAccessDep):
-    store.db.delete(pending(store, access, body.state, True))
-    store.commit()
-    return {"cancelled": True}
 
 
 @router.post("/activate")
 def activate(body: SelectAccount, store: Store, access: WorkspaceManagementAccessDep):
-    require_config()
-    approval = pending(store, access, body.state, True)
-    try:
-        data = bank.unseal(approval.sealed)
-    except bank.BankError:
-        raise HTTPException(409, "다시 인증하세요.") from None
-    selected = next((a for a in data["accounts"] if a["id"] == body.choice), None)
-    if not selected:
-        raise HTTPException(422, "조회할 계좌를 다시 선택하세요.")
-    fingerprint = digest(f"{store.org}:{selected['number']}")
+    owner = verified_member(store, access)
+    branch, alias = check_setup(body, store)
+    if not body.confirm:
+        raise HTTPException(422, "계좌 조회와 운영 공간 내 공유에 동의해 주세요.")
+    selected = next((a for a in read_accounts(owner) if a.choice == body.choice), None)
+    if not selected or not selected.enabled:
+        raise HTTPException(409, "선택한 계좌의 팝빌 등록 상태를 확인하세요.")
+    fingerprint = selected.fingerprint
     link = store.db.scalar(
         scoped(store)
         .where(BankConnection.fingerprint == fingerprint)
         .with_for_update(of=BankConnection)
     )
-    if link and (
-        link.sealed
-        or link.building_id != approval.building_id
-        or link.alias != approval.alias
-    ):
+    if link and (link.sealed or link.building_id != branch or link.alias != alias):
         raise HTTPException(
             409,
             "이미 등록된 계좌입니다. 기존 연결을 끊고 원래 지점과 별칭으로 다시 연결하세요.",
         )
     if not link:
         if any(
-            r.payload["account"].casefold() == approval.alias.casefold()
+            r.payload["account"].casefold() == alias.casefold()
             for r, _ in store.db.execute(
                 store.query.where(OperationRecord.kind == "bank")
             )
@@ -270,21 +220,31 @@ def activate(body: SelectAccount, store: Store, access: WorkspaceManagementAcces
             )
         link = BankConnection(
             workspace_id=store.org,
-            building_id=approval.building_id,
-            alias=approval.alias,
-            alias_key=approval.alias.casefold(),
+            building_id=branch,
+            alias=alias,
+            alias_key=alias.casefold(),
             fingerprint=fingerprint,
         )
         store.db.add(link)
-    link.sealed = bank.seal({**data["credentials"], "number": selected["number"]})
-    link.label = selected["label"]
+    link.sealed = bank.seal(
+        {
+            "provider": "popbill",
+            "binding": owner.tag("member", owner.actor, owner.contact),
+        }
+    )
+    link.label = selected.label
     link.user_id = access.user.id
     link.start_date = utcnow().astimezone(bank.KST).date() - timedelta(
-        days=approval.days - 1
+        days=body.days - 1
     )
-    link.synced_at = link.balance = link.problem = None
+    link.synced_at = link.balance = None
+    link.problem = "collecting"
     link.next_sync = utcnow()
-    store.db.delete(approval)
+    store.db.merge(
+        BankPreference(
+            building_id=branch, user_id=access.user.id, alias=alias, days=body.days
+        )
+    )
     try:
         store.commit()
     except IntegrityError:
@@ -295,12 +255,20 @@ def activate(body: SelectAccount, store: Store, access: WorkspaceManagementAcces
 
 @router.post("/{key}/sync")
 def sync_now(key: UUID, store: Store, access: WorkspaceManagementAccessDep):
-    require_config()
+    verified_member(store, access)
     link = connection(store, key)
     if not link.sealed:
         raise HTTPException(409, "계좌를 다시 연결하세요.")
-    if link.synced_at and utcnow() - link.synced_at.replace(tzinfo=UTC) < timedelta(
-        seconds=30
+    if (
+        link.problem == "collecting"
+        and link.next_sync
+        and link.next_sync.replace(tzinfo=UTC) > utcnow()
+    ):
+        return {"count": 0, "connection": info(link)}
+    if (
+        not link.problem
+        and link.synced_at
+        and utcnow() - link.synced_at.replace(tzinfo=UTC) < timedelta(seconds=30)
     ):
         return {"count": 0, "connection": info(link)}
     count = sync(store.db, link)

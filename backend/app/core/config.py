@@ -21,13 +21,12 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./flexible_stay_dev.db"
     cors_origins: list[str] = Field(default_factory=list)
     auto_create_tables: bool = False
-    openbank_client_id: str = ""
-    openbank_client_secret: SecretStr = SecretStr("")
-    openbank_institution_code: str = ""
-    openbank_redirect_uri: str = ""
-    openbank_token_key: SecretStr = SecretStr("")
-    openbank_sandbox: bool = False
-    openbank_interval_minutes: int = Field(default=60, ge=15, le=1440)
+    popbill_link_id: str = ""
+    popbill_secret_key: SecretStr = SecretStr("")
+    popbill_vault_key: SecretStr = SecretStr("")
+    popbill_members: SecretStr = SecretStr("{}")
+    popbill_sandbox: bool = False
+    popbill_interval_minutes: int = Field(default=60, ge=15, le=1440)
     enable_hold_expiration_worker: bool = False
     hold_expiration_worker_interval_seconds: int = 60
     auth_jwt_secret: str = Field(default=_DEFAULT_AUTH_JWT_SECRET, min_length=32)

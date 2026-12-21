@@ -1,7 +1,6 @@
 import asyncio
 import logging
-from collections import Counter
-from datetime import UTC, timedelta
+from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid5
 
 from sqlalchemy import delete, select
@@ -19,7 +18,7 @@ from app.db.models import (
 )
 from app.db.session import SessionLocal
 from app.domains.auth.dependencies import WORKSPACE_MANAGEMENT_ROLES
-from app.domains.operations import openbank as bank
+from app.domains.operations import popbill_bank as bank
 
 logger = logging.getLogger(__name__)
 
@@ -43,33 +42,86 @@ def still_authorized(db, link):
 
 
 def collect(db, link, now):
-    creds = bank.unseal(link.sealed)
-    if creds["expires"] <= now.timestamp() + 120:
-        renewed = bank.grant(now, previous=creds)
-        if renewed["user"] != creds["user"]:
-            raise bank.BankError("consent")
-        creds.update(renewed)
-        link.sealed = bank.seal(creds)
-
+    owner = bank.member(link.workspace_id, link.user_id)
+    if not owner:
+        raise bank.BankError("binding")
+    state = bank.unseal(link.sealed)
+    if state["binding"] != owner.tag("member", owner.actor, owner.contact):
+        raise bank.BankError("binding")
+    sdk = bank.service()
     today = now.astimezone(bank.KST).date()
-    start = link.start_date
-    if link.synced_at:
-        previous = link.synced_at.replace(tzinfo=UTC).astimezone(bank.KST).date()
-        start = max(start, previous - timedelta(days=1))
+    job = state.get("job")
+    if job and now.timestamp() - job["requested"] > 1200:
+        job = None
+    if not job:
+        start = link.start_date
+        if state.get("cursor"):
+            start = date.fromisoformat(state["cursor"])
+        elif link.synced_at:
+            previous = link.synced_at.replace(tzinfo=UTC).astimezone(bank.KST).date()
+            start = max(start, previous - timedelta(days=1))
+        if (today - start).days > 89:
+            raise bank.BankError("history")
+        account = next(
+            (a for a in bank.accounts(sdk, owner) if a.fingerprint == link.fingerprint),
+            None,
+        )
+        if not account or not account.enabled:
+            raise bank.BankError("account")
+        first = start.strftime("%Y%m%d")
+        last = min(today, start + timedelta(days=27)).strftime("%Y%m%d")
+        ident = bank.call(
+            sdk.requestJob,
+            owner.corp,
+            account.code,
+            account.number,
+            first,
+            last,
+            owner.contact,
+        )
+        if not isinstance(ident, str) or not ident.isalnum() or len(ident) != 18:
+            raise bank.BankError("invalid")
+        state["job"] = {
+            "id": ident,
+            "start": first,
+            "end": last,
+            "requested": now.timestamp(),
+        }
+        link.sealed = bank.seal(state)
+        link.problem = "collecting"
+        link.next_sync = now + timedelta(seconds=10)
+        return 0
 
-    rows = {}
-    counts = Counter()
-    while start <= today:
-        end = min(today, start + timedelta(days=29))
-        for row in bank.transactions(creds, start, end):
-            # KFTC has no durable per-row id. Preserve repeated identical events
-            # and reread complete calendar days so each occurrence is stable.
-            key = f"{row['at']}:{row['amount']}:{row['balance']}"
-            counts[key] += 1
-            ident = str(uuid5(UUID(link.id), f"{key}:{counts[key]}"))
-            rows[ident] = row
-        start = end + timedelta(days=1)
-    balance = bank.amount(bank.inquiry("balance", creds).get("balance_amt"))
+    progress = bank.call(sdk.getJobState, owner.corp, job["id"], owner.contact)
+    if progress.jobID != job["id"]:
+        raise bank.BankError("invalid")
+    if str(progress.jobState) in {"0", "1", "2"}:
+        link.next_sync = now + timedelta(seconds=15)
+        link.problem = "collecting"
+        return 0
+    if str(progress.jobState) != "3" or int(progress.errorCode) != 1:
+        state.pop("job")
+        link.sealed = bank.seal(state)
+        raise bank.BankError("collection")
+    if (progress.startDate, progress.endDate) != (job["start"], job["end"]):
+        raise bank.BankError("invalid")
+
+    details, balance = bank.fetch(sdk, owner, job)
+    rows = {
+        str(uuid5(UUID(link.id), "popbill:" + tid)): row for tid, row in details.items()
+    }
+    end = date.fromisoformat(job["end"])
+    state.pop("job")
+    if end < today:
+        state["cursor"] = (end + timedelta(days=1)).strftime("%Y%m%d")
+        link.next_sync = now + timedelta(seconds=10)
+        link.problem = "collecting"
+    else:
+        state.pop("cursor", None)
+        link.balance = balance
+        link.synced_at = datetime.fromtimestamp(job["requested"], UTC)
+        link.problem = None
+    link.sealed = bank.seal(state)
     existing = set()
     ids = list(rows)
     for i in range(0, len(ids), 500):
@@ -95,16 +147,13 @@ def collect(db, link, now):
                     },
                 )
             )
-    link.balance = balance
-    link.synced_at = now
-    link.problem = None
     return len(rows) - len(existing)
 
 
 def sync(db, link):
     # Caller holds a row lock, shared by manual sync, worker and disconnect.
     now = utcnow()
-    link.next_sync = now + timedelta(minutes=settings.openbank_interval_minutes)
+    link.next_sync = now + timedelta(minutes=settings.popbill_interval_minutes)
     if not still_authorized(db, link):
         link.sealed = link.next_sync = None
         link.problem = "consent"
@@ -113,8 +162,11 @@ def sync(db, link):
         return collect(db, link, now)
     except bank.BankError as error:
         link.problem = str(error)
-        if link.problem == "consent":
-            link.sealed = link.next_sync = None
+        if link.problem in {"binding", "history", "account", "key"}:
+            link.next_sync = None
+        return 0
+    except (ValueError, TypeError, AttributeError, KeyError, OverflowError):
+        link.problem = "invalid"
         return 0
 
 
@@ -153,4 +205,4 @@ async def worker():
             await asyncio.to_thread(sweep)
         except Exception:  # noqa: BLE001 - keep the periodic task alive after transient errors
             logger.warning("Bank sync scan deferred")
-        await asyncio.sleep(60)
+        await asyncio.sleep(15)
